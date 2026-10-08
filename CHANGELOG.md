@@ -33,6 +33,11 @@ Fixes only, taken from the next version (0.15).
 ### macOS
 
 - A crash in a web page (welcome page, Plugin Store, agent chat) no longer closes SciQLop: web pages now run in their own process, as on Linux and Windows.
+- On recent macOS versions, SciQLop could crash when the mouse cursor changed to the wait or move cursor. That was a bug in Qt 6.11.1.
+
+### Dependencies
+
+- SciQLopPlots 0.49.0 (from 0.47.1), with Qt and PySide6 6.11.2 and PySide6-QtAds 5.1.1. A line plotted from one column can now be coloured by a third variable and shows a colour scale, like multi-column lines (SciQLopPlots#113). Plots of plain arrays, colour maps and waterfalls now fit their data when first shown. N-D projection plots can be saved as PNG, JPG, BMP or PDF.
 
 ## v0.14.1 — 2026-10-06
 
