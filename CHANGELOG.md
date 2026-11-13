@@ -12,6 +12,12 @@ Fixes only, taken from the next version (0.15).
 - Adding a newer wheel of a package to a workspace replaces the older one, and two packages given by URL are both kept.
 - "Restart now", opening another workspace and the store's restart now ask about unsaved catalog changes, like closing the window does. They used to quit directly and the edits were lost.
 
+### Catalogs
+
+- Quitting SciQLop while a catalog operation was still running (opening the catalog database at startup, a save) made it crash on exit. It now waits for that operation to finish.
+- SciQLop could crash a moment after the "Events without a catalog" dialog was closed while a deletion was still running.
+- A local catalog operation that failed in the background was never reported, and it blocked catalog refreshes until restart. The failure now shows right away, and the catalogs keep refreshing.
+
 ### Agent chat
 
 - The opencode, Kimi and Antigravity chats start again. They install agent-client-protocol, whose version 1.0 removed a module SciQLop used. Versions 0.12 to 1.x now work.
