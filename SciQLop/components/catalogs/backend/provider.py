@@ -150,6 +150,9 @@ class CatalogProvider(QObject):
     """Abstract base class for catalog data providers."""
 
     CATALOG_WORD: ClassVar[str] = "catalog"  # how its menus and rows spell it ("catalogue" for some)
+    # Names of providers SciQLop no longer has, whose catalogues this one took in: an old notebook path
+    # ("My Catalogs//X") still reaches them, in this provider's default folder.
+    FORMER_NAMES: ClassVar[tuple[str, ...]] = ()
 
     catalog_added = Signal(object)
     catalog_removed = Signal(object)

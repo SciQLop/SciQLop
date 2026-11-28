@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 import uuid as _uuid
+from collections import Counter
 from functools import wraps
 from typing import Any
 
@@ -77,6 +78,23 @@ def _build_path_string(provider_name: str, path: list[str], catalog_name: str) -
     return "//".join(parts)
 
 
+def _shown_names(provider: CatalogProvider) -> dict[str, str]:
+    """Top-level folder id -> the name the tree shows (a cocat-rs project's), when no other folder shows it."""
+    named = {f[0]: provider.folder_display_name(f) for f in provider.folders() if len(f) == 1}
+    counts = Counter(named.values())
+    return {fid: name for fid, name in named.items() if name and counts[name] == 1 and name not in named}
+
+
+def _to_ids(provider: CatalogProvider, segments: list[str]) -> list[str]:
+    by_name = {name: fid for fid, name in _shown_names(provider).items()}
+    return [by_name.get(segments[0], segments[0]), *segments[1:]] if segments else segments
+
+
+def _to_names(provider: CatalogProvider, path: list[str]) -> list[str]:
+    names = _shown_names(provider)
+    return [names.get(path[0], path[0]), *path[1:]] if path else path
+
+
 def _event_to_speasy(event: CatalogEvent) -> SpeasyEvent:
     meta = {**event.meta, _UUID_KEY: event.uuid}
     return SpeasyEvent(event.start, event.stop, meta=meta)
@@ -131,10 +149,21 @@ class CatalogService:
         return CatalogRegistry.instance()
 
     def _find_provider(self, provider_name: str) -> CatalogProvider:
-        for p in self._registry().providers():
-            if p.name == provider_name:
-                return p
-        raise KeyError(f"Provider not found: {provider_name!r}")
+        providers = self._registry().providers()
+        found = next((p for p in providers if p.name == provider_name), None) \
+            or next((p for p in providers if provider_name in p.FORMER_NAMES), None)
+        if found is None:
+            names = ", ".join(repr(p.name) for p in providers)
+            raise KeyError(f"Provider not found: {provider_name!r}. The catalogue providers are: {names}")
+        return found
+
+    def _locate(self, provider_name: str, segments: list[str]) -> tuple[CatalogProvider, list[str]]:
+        """The provider, and the folder ids the segments mean. Old paths (a former provider name) had no
+        project: their folders are in the default one. Otherwise a project may be named as the tree shows it."""
+        provider = self._find_provider(provider_name)
+        if provider.name != provider_name:
+            return provider, provider.default_folder() + segments
+        return provider, _to_ids(provider, segments)
 
     def _find_catalog(self, provider: CatalogProvider, path: list[str], name: str) -> Catalog | None:
         for cat in provider.catalogs():
@@ -154,7 +183,7 @@ class CatalogService:
     def _target(self, path: str) -> tuple[CatalogProvider, list[str], str]:
         """The provider, folder and name a path means; no folder means the provider's default one."""
         provider_name, segments, name = _parse_path(path)
-        provider = self._find_provider(provider_name)
+        provider, segments = self._locate(provider_name, segments)
         return provider, segments or provider.default_folder(), name
 
     def _resolve(self, path: str) -> tuple[CatalogProvider, Catalog]:
@@ -217,7 +246,7 @@ class CatalogService:
         prefix : str, optional
             If given, only catalogs whose path starts with this prefix are
             returned.  E.g. ``"Catalogs (cocat-rs)"`` lists your own catalogs,
-            ``"cocat//room_id"`` lists catalogs in a specific cocat room.
+            ``"Catalogs (cocat-rs)//My catalogues"`` lists one project's.
 
         Returns
         -------
@@ -225,18 +254,16 @@ class CatalogService:
             Fully-qualified ``//``-separated catalog paths.
         """
         if prefix is None:
-            return [
-                _build_path_string(p.name, cat.path, cat.name)
-                for p in self._registry().providers()
-                for cat in p.catalogs()
-            ]
+            return [path for p in self._registry().providers() for path in self._paths(p, [])]
         provider_name, path_prefix = _parse_prefix(prefix)
-        provider = self._find_provider(provider_name)
-        return [
-            _build_path_string(provider.name, cat.path, cat.name)
-            for cat in provider.catalogs()
-            if cat.path[:len(path_prefix)] == path_prefix
-        ]
+        provider, path_prefix = self._locate(provider_name, path_prefix)
+        return self._paths(provider, path_prefix)
+
+    @staticmethod
+    def _paths(provider: CatalogProvider, prefix: list[str]) -> list[str]:
+        """Each catalogue's path under *prefix* (folder ids), with its project named as the tree shows it."""
+        return [_build_path_string(provider.name, _to_names(provider, cat.path), cat.name)
+                for cat in provider.catalogs() if cat.path[:len(prefix)] == prefix]
 
     @_on_main_thread_once_loaded
     def get(self, path: str) -> SpeasyCatalog:

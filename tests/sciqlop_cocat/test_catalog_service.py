@@ -38,6 +38,11 @@ def path(provider):
     return lambda name: f"{PROVIDER}//{project}//{name}"
 
 
+def listed(name):
+    """How catalogs.list() shows a catalogue of the signed-out provider: its project by name."""
+    return f"{PROVIDER}//My catalogues//{name}"
+
+
 TWO = [("2020-01-01", "2020-01-02"), ("2020-06-01", "2020-06-15")]
 
 
@@ -73,13 +78,13 @@ def test_save_replaces_the_events(catalogs, path):
 
 def test_list_and_remove(catalogs, path, provider):
     catalogs.create(path("t"), TWO[:1])
-    assert path("t") in catalogs.list(PROVIDER)
+    assert listed("t") in catalogs.list(PROVIDER)
     removed = []
     provider.catalog_removed.connect(lambda catalog: removed.append(catalog.name))
 
     catalogs.remove(path("t"))
 
-    assert removed == ["t"] and path("t") not in catalogs.list(PROVIDER)
+    assert removed == ["t"] and listed("t") not in catalogs.list(PROVIDER)
 
 
 def test_create_twice_raises(catalogs, path):
@@ -108,7 +113,7 @@ def test_a_path_without_a_project_means_the_default_one(catalogs, path, provider
     catalogs.create(f"{PROVIDER}//shocks", TWO)
 
     assert len(catalogs.get(f"{PROVIDER}//shocks")) == 2
-    assert catalogs.list(PROVIDER) == [path("All events"), path("shocks")]  # listed with its project
+    assert catalogs.list(PROVIDER) == [listed("All events"), listed("shocks")]  # listed with its project
     catalogs.add_events(f"{PROVIDER}//shocks", [("2021-01-01", "2021-01-02")])
     assert len(catalogs.get(path("shocks"))) == 3
 
@@ -117,7 +122,7 @@ def test_save_and_remove_without_a_project(catalogs, path):
     catalogs.save(f"{PROVIDER}//shocks", TWO)
     assert len(catalogs.get(path("shocks"))) == 2
     catalogs.remove(f"{PROVIDER}//shocks")
-    assert catalogs.list(PROVIDER) == [path("All events")]
+    assert catalogs.list(PROVIDER) == [listed("All events")]
 
 
 def test_without_a_project_it_is_the_default_one_signed_in(qapp, tmp_path):
@@ -254,3 +259,38 @@ def test_set_search_rule_of_remove_search_and_freeze(catalogs, path, provider, q
     assert frozen == path("t frozen") and catalogs.search_of(frozen) is None and len(catalogs.get(frozen)) == 1
     catalogs.remove_search(path("t"))
     assert catalogs.search_of(path("t")) is None and catalogs.rule_of(path("t")) is None
+
+
+# Old notebooks name the tscat provider; its catalogues were imported into the cocat-rs default project.
+FORMER = "Old catalogues under test"
+
+
+@pytest.fixture
+def former_name(provider):
+    provider.FORMER_NAMES = (FORMER,)
+    return FORMER
+
+
+def test_an_old_tscat_path_reaches_the_imported_catalogue(catalogs, path, provider, former_name):
+    catalogs.create(path("Bow shocks"), TWO)
+    [project] = provider._room_infos
+    catalogs.create(f"{PROVIDER}//{project}//2019//Jets", TWO[:1])
+    assert len(catalogs.get(f"{former_name}//Bow shocks")) == 2
+    assert len(catalogs.get(f"{former_name}//2019//Jets")) == 1
+
+
+def test_a_project_can_be_named_as_the_tree_shows_it(catalogs, path, provider):
+    catalogs.create(f"{PROVIDER}//My catalogues//t", TWO)
+    assert len(catalogs.get(path("t"))) == 2
+    assert len(catalogs.get(f"{PROVIDER}//My catalogues//t")) == 2
+
+
+def test_list_shows_the_project_names(catalogs, path):
+    catalogs.create(path("t"), TWO)
+    assert listed("t") in catalogs.list(PROVIDER)
+    assert catalogs.list(f"{PROVIDER}//My catalogues") == [listed("All events"), listed("t")]
+
+
+def test_an_unknown_provider_names_the_ones_there_are(catalogs, provider):
+    with pytest.raises(KeyError, match=PROVIDER):
+        catalogs.get("My Catalogs of another life//t")

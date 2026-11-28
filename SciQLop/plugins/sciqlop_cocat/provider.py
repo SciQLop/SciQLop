@@ -213,6 +213,7 @@ def _default_project(infos) -> str | None:
 
 class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following, Linking, Submitting, ImportingTscat, CatalogProvider):
     NAME = PROVIDER_NAME
+    FORMER_NAMES = ("My Catalogs", "Tscat Catalogs")  # the tscat provider and plugin: imported at first start
     CATALOG_WORD = "catalogue"
     DESCRIPTION = "Your catalogues, and the projects shared with you, through cocat-rs."
 

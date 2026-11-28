@@ -35,8 +35,10 @@ Usage::
 
 Paths use ``//`` as separator: ``"provider//optional//sub//path//catalog_name"``.
 Drag-and-drop from the catalog tree generates these paths automatically. In
-"Catalogs (cocat-rs)" the first folder is a project, named by its id as
-``catalogs.list()`` prints it; a path without one means your default project.
+"Catalogs (cocat-rs)" the first folder is a project, named as the Catalogs pane
+shows it (as ``catalogs.list()`` prints it) or by its id; a path without one
+means your default project. Old tscat paths (``"My Catalogs//name"``) still
+reach the catalogues imported from tscat.
 
 Input data for ``save``/``create`` accepts a ``speasy.Catalog``, an iterable of
 ``(start, stop)`` tuples, or an iterable of ``(start, stop, meta_dict)`` tuples.

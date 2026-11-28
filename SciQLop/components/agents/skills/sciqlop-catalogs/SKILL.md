@@ -26,8 +26,10 @@ for e in cat:
 ```
 
 - **Paths** are `"<provider>//<project>//<name>"`, with `//` between levels
-  and no single `/` inside a name. The project is named by its id, as
-  `catalogs.list()` prints it. Leave it out (`"Catalogs (cocat-rs)//shocks"`)
+  and no single `/` inside a name. The project is named as the Catalogs pane
+  shows it ("My catalogues"), as `catalogs.list()` prints it, or by its id.
+  Old tscat paths (`"My Catalogs//shocks"`) still work: their catalogues were
+  imported into the default project. Leave the project out (`"Catalogs (cocat-rs)//shocks"`)
   to mean the user's default project: their account's own project when signed
   in, "My catalogues" otherwise.
 - **Providers:** `Catalogs (cocat-rs)` holds the user's catalogs, in
