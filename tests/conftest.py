@@ -464,6 +464,17 @@ def _offline_store_lookup(monkeypatch):
     monkeypatch.setattr(install_offer, "fetch_index", lambda *a, **k: [])
 
 
+FAKE_MAIN_SHA = "feedfacefeedfacefeedfacefeedfacefeedface"
+
+
+@pytest.fixture(autouse=True)
+def _offline_github_commits(monkeypatch):
+    """A dev checkout installs SciQLop main by commit, asked from GitHub at each workspace
+    preparation: keep tests off the network with a fixed commit."""
+    from SciQLop.components.workspaces.backend import github_archive
+    monkeypatch.setattr(github_archive, "resolve_commit", lambda owner, repo, ref, timeout=15: FAKE_MAIN_SHA)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_catalog_registry():
     """Snapshot/restore the global CatalogRegistry around each test.

@@ -3,6 +3,25 @@ name: Tests
 on: [ push ]
 
 jobs:
+  install-main-without-git:
+    # Most Windows machines have no git, and uv needs it for git+https
+    # requirements: a workspace following main must install from a zip.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install the launcher only
+        run: python -m pip install .
+      - name: Prepare a workspace that follows main, with git removed from PATH
+        shell: pwsh
+        run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\\Git\\' }) -join ';'
+          if (Get-Command git -ErrorAction SilentlyContinue) { throw "git is still on PATH" }
+          python scripts/install_main_without_git.py
+          if ($LASTEXITCODE -ne 0) { throw "installing main without git failed ($LASTEXITCODE)" }
+
   build:
     runs-on: ${{ matrix.os }}
     strategy:

@@ -11,13 +11,17 @@ import re
 from importlib.metadata import PackageNotFoundError, version
 
 from SciQLop.components.workspaces import workspaces_manager_instance
+from SciQLop.components.workspaces.backend import github_archive
 from SciQLop.components.plugins.plugin_registry import package_name_from_pip
 
 _GITHUB_REPO = re.compile(r"^(?:gh:|https://github\.com/)([\w.-]+)/([\w.-]+?)(?:\.git)?(@[\w./-]+)?/?$")
 
 
 def _expand_github(spec: str) -> str:
-    """``gh:owner/repo[@ref]`` or a GitHub URL → ``repo @ git+https://github.com/owner/repo[@ref]``.
+    """``gh:owner/repo[@ref]`` or a GitHub URL → ``repo @ <zip of the commit ref points to>``.
+
+    A zip, not ``git+``: uv needs the git program for that, and Windows rarely has it.
+    Without a ref, the default branch.
 
     simplify: the package name is guessed from the repo name; a repo whose
     distribution is named differently needs the full PEP 508 spec.
@@ -26,7 +30,7 @@ def _expand_github(spec: str) -> str:
     if match is None:
         return spec
     owner, repo, ref = match.groups()
-    return f"{repo} @ git+https://github.com/{owner}/{repo}{ref or ''}"
+    return github_archive.archive_requirement(repo, owner, repo, ref[1:] if ref else "HEAD")
 
 
 def _installed_version(dist_name: str) -> str | None:
@@ -62,7 +66,10 @@ def install_packages(*specs: str) -> dict:
     if wm is None or not getattr(wm, "has_workspace", False):
         return {"ok": False, "installed": [],
                 "already_present": [], "error": "no active workspace"}
-    specs = [_expand_github(s) for s in specs]
+    try:
+        specs = [_expand_github(s) for s in specs]
+    except github_archive.GitHubUnreachable as error:
+        return {"ok": False, "installed": [], "already_present": [], "error": str(error)}
     dist_names = [n for n in map(package_name_from_pip, specs) if n]
     before = {d: _installed_version(d) for d in dist_names}
     result = wm.workspace.add_packages(specs)

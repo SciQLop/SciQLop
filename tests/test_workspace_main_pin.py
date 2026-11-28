@@ -1,4 +1,4 @@
-"""Picking "main (development)" for a workspace must install from git main.
+"""Picking "main (development)" for a workspace must install from main.
 
 The picker sent an empty version, and an empty pin falls back to the running
 launcher's version: from an installed SciQLop 0.13.0, choosing main quietly
@@ -13,7 +13,8 @@ import pytest
 from SciQLop.components.workspaces.backend import workspace_project as wp
 from SciQLop.components.workspaces.backend.workspace_manifest import WorkspaceManifest
 
-GIT_MAIN = "sciqlop[all] @ git+https://github.com/SciQLop/SciQLop.git@main"
+# conftest answers every GitHub commit lookup with this sha.
+MAIN = "sciqlop[all] @ https://github.com/SciQLop/SciQLop/archive/feedfacefeedfacefeedfacefeedfacefeedface.zip"
 
 
 @pytest.fixture
@@ -21,8 +22,35 @@ def released_launcher(monkeypatch):
     monkeypatch.setattr(wp, "running_sciqlop_version", lambda: "0.13.0")
 
 
-def test_main_pin_installs_git_main_from_a_released_launcher(released_launcher):
-    assert wp.sciqlop_requirement("main") == GIT_MAIN
+def test_main_pin_installs_main_from_a_released_launcher(released_launcher):
+    assert wp.sciqlop_requirement("main") == MAIN
+
+
+@pytest.fixture
+def github_unreachable(monkeypatch):
+    from SciQLop.components.workspaces.backend import github_archive
+
+    def unreachable(owner, repo, ref, timeout=15):
+        raise github_archive.GitHubUnreachable("no network")
+
+    monkeypatch.setattr(github_archive, "resolve_commit", unreachable)
+
+
+@pytest.mark.parametrize("previous", [
+    "sciqlop[all] @ https://github.com/SciQLop/SciQLop/archive/0123456789abcdef0123456789abcdef01234567.zip",
+    "sciqlop[all] @ git+https://github.com/SciQLop/SciQLop.git@main",
+])
+def test_offline_main_keeps_the_commit_the_workspace_has(github_unreachable, tmp_path, previous):
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(f'[project]\nname = "w"\ndependencies = [\n    "{previous}",\n    "jupyqt",\n]\n')
+    wp.generate_pyproject_toml(WorkspaceManifest(name="Dev", sciqlop_version="main"), [], pyproject)
+    assert previous in pyproject.read_text()
+
+
+def test_offline_main_on_a_new_workspace_says_github_is_unreachable(github_unreachable, tmp_path):
+    with pytest.raises(RuntimeError, match="GitHub"):
+        wp.generate_pyproject_toml(WorkspaceManifest(name="Dev", sciqlop_version="main"), [],
+                                   tmp_path / "pyproject.toml")
 
 
 def test_main_pin_counts_as_a_dev_build_so_uv_refreshes_it():

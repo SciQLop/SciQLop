@@ -3,7 +3,7 @@
 _NETWORK_MARKERS = (
     "dns error", "error sending request", "failed to fetch", "could not connect", "connection refused",
     "connection reset", "timed out", "name resolution", "network is unreachable", "tls handshake",
-    "certificate", "proxy",
+    "certificate", "proxy", "githubunreachable",
 )
 
 _NETWORK = (

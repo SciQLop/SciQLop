@@ -81,11 +81,14 @@ Write-Host "Installing SciQLop launcher $Version..."
 # shipped alongside needs a launcher package that understands its handoff
 # (SCIQLOP_STARTUP_READY_FILE) — an older release would show its own Python
 # splash on top of the native one. Same rule prepare_workspace() applies to
-# the workspace venv (git main for .dev versions, the pinned release
-# otherwise). The git form needs a `git` on PATH, like the dev workspace
-# install already does.
+# the workspace venv (main's current commit for .dev versions, the pinned
+# release otherwise). Main comes as that commit's zip, not git+https: uv needs
+# the git program for that, and most Windows machines have none.
 if ($Version -match '\.dev') {
-    $SciQLopSpec = "sciqlop @ git+https://github.com/SciQLop/SciQLop@main"
+    $MainSha = (Invoke-RestMethod -Uri "https://api.github.com/repos/SciQLop/SciQLop/commits/main" `
+        -Headers @{ Accept = "application/vnd.github.sha" }).Trim()
+    if ($MainSha -notmatch '^[0-9a-f]{40}$') { throw "GitHub gave no commit for SciQLop main: $MainSha" }
+    $SciQLopSpec = "sciqlop @ https://github.com/SciQLop/SciQLop/archive/$MainSha.zip"
 } else {
     $SciQLopSpec = "sciqlop==$Version"
 }

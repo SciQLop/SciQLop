@@ -6,6 +6,8 @@ import pytest
 import SciQLop.user_api.packages as pkgs
 
 VDF = "sciqlop-vdf @ git+https://github.com/nicolasaunai/sciqlop-vdf@v0.3.0"
+# conftest answers every GitHub commit lookup with this sha.
+VDF_ZIP = "sciqlop-vdf @ https://github.com/nicolasaunai/sciqlop-vdf/archive/feedfacefeedfacefeedfacefeedfacefeedface.zip"
 
 
 def test_no_active_workspace(monkeypatch):
@@ -90,14 +92,39 @@ def test_an_unchanged_version_needs_neither_load_nor_restart(venv):
 
 
 @pytest.mark.parametrize("shorthand, expected", [
-    ("gh:nicolasaunai/sciqlop-vdf@v0.3.0", VDF),
-    ("gh:nicolasaunai/sciqlop-vdf", "sciqlop-vdf @ git+https://github.com/nicolasaunai/sciqlop-vdf"),
-    ("https://github.com/nicolasaunai/sciqlop-vdf@v0.3.0", VDF),
-    ("https://github.com/nicolasaunai/sciqlop-vdf.git",
-     "sciqlop-vdf @ git+https://github.com/nicolasaunai/sciqlop-vdf"),
+    ("gh:nicolasaunai/sciqlop-vdf@v0.3.0", VDF_ZIP),
+    ("gh:nicolasaunai/sciqlop-vdf", VDF_ZIP),
+    ("https://github.com/nicolasaunai/sciqlop-vdf@v0.3.0", VDF_ZIP),
+    ("https://github.com/nicolasaunai/sciqlop-vdf.git", VDF_ZIP),
     ("scipy>=1.11", "scipy>=1.11"),
     (VDF, VDF),
 ])
-def test_github_shorthand_expands_to_a_pep508_spec(venv, shorthand, expected):
+def test_github_shorthand_expands_to_a_commit_archive_not_git(venv, shorthand, expected):
+    """uv needs the git program for git+https, and most Windows machines have none."""
     pkgs.install_packages(shorthand)
     venv["workspace"].add_packages.assert_called_once_with([expected])
+
+
+@pytest.mark.parametrize("shorthand, ref", [
+    ("gh:nicolasaunai/sciqlop-vdf@v0.3.0", "v0.3.0"),
+    ("gh:nicolasaunai/sciqlop-vdf", "HEAD"),
+])
+def test_github_shorthand_pins_the_commit_its_ref_points_to(venv, monkeypatch, shorthand, ref):
+    from SciQLop.components.workspaces.backend import github_archive
+    asked = []
+    monkeypatch.setattr(github_archive, "resolve_commit",
+                        lambda owner, repo, r, timeout=15: asked.append((owner, repo, r)) or "f" * 40)
+    pkgs.install_packages(shorthand)
+    assert asked == [("nicolasaunai", "sciqlop-vdf", ref)]
+
+
+def test_github_shorthand_without_github_says_so(venv, monkeypatch):
+    from SciQLop.components.workspaces.backend import github_archive
+
+    def unreachable(owner, repo, ref, timeout=15):
+        raise github_archive.GitHubUnreachable("Cannot ask GitHub which commit nicolasaunai/sciqlop-vdf@HEAD is")
+
+    monkeypatch.setattr(github_archive, "resolve_commit", unreachable)
+    result = pkgs.install_packages("gh:nicolasaunai/sciqlop-vdf")
+    assert result["ok"] is False and "GitHub" in result["error"]
+    venv["workspace"].add_packages.assert_not_called()

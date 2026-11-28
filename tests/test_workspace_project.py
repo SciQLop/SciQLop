@@ -289,7 +289,7 @@ class TestGeneratePyprojectToml:
                 data = tomllib.load(f)
             assert "sciqlop[all]==0.13.0" in data["project"]["dependencies"]
 
-    def test_dev_versions_install_from_git_main(self):
+    def test_dev_versions_install_from_main(self):
         """A .dev version exists on no index, so pinning it or leaving it
         fully unpinned (which would resolve the latest PyPI release) both
         defeat testing a pre-release build: install straight from the
@@ -298,8 +298,8 @@ class TestGeneratePyprojectToml:
         from SciQLop.components.workspaces.backend.workspace_project import (
             sciqlop_requirement,
         )
-        assert sciqlop_requirement("0.13.0.dev0") == (
-            "sciqlop[all] @ git+https://github.com/SciQLop/SciQLop.git@main"
+        assert sciqlop_requirement("0.13.0.dev0") == (  # the commit conftest answers for main
+            "sciqlop[all] @ https://github.com/SciQLop/SciQLop/archive/feedfacefeedfacefeedfacefeedfacefeedface.zip"
         )
         assert sciqlop_requirement("0.13.0") == "sciqlop[all]==0.13.0"
 
@@ -362,7 +362,7 @@ class TestGeneratePyprojectToml:
 
     @pytest.mark.parametrize("pinned, expected_core", [
         ("0.13.0", "sciqlop[all]==0.13.0"),
-        ("0.13.0.dev0", "sciqlop[all] @ git+https://github.com/SciQLop/SciQLop.git@main"),
+        ("0.13.0.dev0", "sciqlop[all] @ https://github.com/SciQLop/SciQLop/archive/feedfacefeedfacefeedfacefeedfacefeedface.zip"),
     ])
     def test_plugin_json_sciqlop_line_never_replaces_the_core_requirement(
         self, pinned, expected_core
@@ -436,11 +436,8 @@ class TestGeneratePyprojectToml:
 
 
 class TestIsDevBuildVersion:
-    """A ``git+...@main`` requirement string never changes between pushes,
-    so uv's lockfile treats it as already resolved and never re-fetches new
-    commits on its own (see workspace_setup's ``upgrade_package``). Callers
-    need to know, from a manifest's pinned version alone, whether the
-    workspace is on that never-changing git-main requirement."""
+    """Callers need to know, from a manifest's pinned version alone, whether
+    the workspace follows main rather than a release."""
 
     def test_empty_version_is_a_dev_build(self):
         from SciQLop.components.workspaces.backend.workspace_project import is_dev_build_version

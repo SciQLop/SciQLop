@@ -201,14 +201,9 @@ def _sync_appstore_plugin_pins(
     write_text_atomic(checked_path, resolved_version)
 
 
-def _try_sync(
-    venv: WorkspaceVenv, *, locked: bool, upgrade_package: str | None = None, on_output
-) -> Exception | None:
-    # A locked sync (archive import) means to reproduce the shipped lock
-    # exactly, so it never requests an upgrade -- see WorkspaceVenv.sync.
-    kwargs = {"upgrade_package": upgrade_package} if upgrade_package and not locked else {}
+def _try_sync(venv: WorkspaceVenv, *, locked: bool, on_output) -> Exception | None:
     try:
-        venv.sync(locked=locked, on_output=on_output, **kwargs)
+        venv.sync(locked=locked, on_output=on_output)
         return None
     except Exception as exc:
         return exc
@@ -228,7 +223,6 @@ def _shrink_culprits(
     culprits: list[str],
     pyproject_path: Path,
     on_output: Callable[[str], None] | None,
-    upgrade_package: str | None,
 ) -> list[str]:
     """Narrow a text-matched culprit list to the ones actually needed.
 
@@ -254,7 +248,7 @@ def _shrink_culprits(
         trial_kept_out = [c for c in kept_out if c != candidate]
         trial_deps = [dep for dep in optional_deps if dep not in trial_kept_out]
         generate_pyproject_toml(manifest, trial_deps, pyproject_path)
-        exc = _try_sync(venv, locked=False, upgrade_package=upgrade_package, on_output=None)
+        exc = _try_sync(venv, locked=False, on_output=None)
         if exc is None:
             kept_out = trial_kept_out
             if on_output is not None:
@@ -269,7 +263,6 @@ def _retry_without_culprits(
     droppable: list[str],
     pyproject_path: Path,
     on_output: Callable[[str], None] | None,
-    upgrade_package: str | None,
     error: Exception,
 ) -> list[str] | None:
     """Retry the sync with just the deps ``culprit_dependencies`` names dropped.
@@ -296,13 +289,11 @@ def _retry_without_culprits(
     if on_output is not None:
         on_output(f"Retrying without {', '.join(culprits)} (suspected incompatible)...")
     generate_pyproject_toml(manifest, remaining, pyproject_path)
-    exc = _try_sync(venv, locked=False, upgrade_package=upgrade_package, on_output=on_output)
+    exc = _try_sync(venv, locked=False, on_output=on_output)
     if exc is not None:
         _report_sync_failure(exc, on_output, core_only=False)
         return None
-    return _shrink_culprits(
-        venv, manifest, optional_deps, culprits, pyproject_path, on_output, upgrade_package,
-    )
+    return _shrink_culprits(venv, manifest, optional_deps, culprits, pyproject_path, on_output)
 
 
 def _sync_workspace_venv(
@@ -313,7 +304,6 @@ def _sync_workspace_venv(
     locked: bool,
     on_output: Callable[[str], None] | None,
     strict: bool = False,
-    upgrade_package: str | None = None,
 ) -> bool:
     """Sync the workspace venv, isolating a broken plugin/appstore dependency.
 
@@ -355,7 +345,7 @@ def _sync_workspace_venv(
     old one".
     """
     workspace_dir = pyproject_path.parent
-    exc = _try_sync(venv, locked=locked, upgrade_package=upgrade_package, on_output=on_output)
+    exc = _try_sync(venv, locked=locked, on_output=on_output)
     if exc is None:
         _clear_dropped_dependencies(workspace_dir)
         return True
@@ -364,10 +354,7 @@ def _sync_workspace_venv(
     if locked:
         if on_output is not None:
             on_output("Archive lockfile could not be honored, resolving fresh")
-        return _sync_workspace_venv(
-            venv, manifest, optional_deps, pyproject_path, False, on_output, strict,
-            upgrade_package,
-        )
+        return _sync_workspace_venv(venv, manifest, optional_deps, pyproject_path, False, on_output, strict)
 
     if optional_deps:
         first_failure = exc
@@ -377,8 +364,7 @@ def _sync_workspace_venv(
         # both the generated project name and the core sciqlop[all] pin).
         droppable = strip_host_provided(optional_deps)
         dropped = _retry_without_culprits(
-            venv, manifest, optional_deps, droppable, pyproject_path, on_output,
-            upgrade_package, exc,
+            venv, manifest, optional_deps, droppable, pyproject_path, on_output, exc,
         )
         if dropped is None:
             if on_output is not None:
@@ -387,7 +373,7 @@ def _sync_workspace_venv(
                     "dependencies)..."
                 )
             generate_pyproject_toml(manifest, [], pyproject_path)
-            exc = _try_sync(venv, locked=False, upgrade_package=upgrade_package, on_output=on_output)
+            exc = _try_sync(venv, locked=False, on_output=on_output)
             if exc is None:
                 # Same shrink pass as the narrowed-culprit path: uv's error
                 # can name every optional dep at once (a big transitive
@@ -395,8 +381,7 @@ def _sync_workspace_venv(
                 # ever narrowing -- so a perfectly installable bystander
                 # (e.g. tscat) would otherwise stay dropped for no reason.
                 dropped = _shrink_culprits(
-                    venv, manifest, optional_deps, droppable, pyproject_path,
-                    on_output, upgrade_package,
+                    venv, manifest, optional_deps, droppable, pyproject_path, on_output,
                 )
             else:
                 _report_sync_failure(exc, on_output, core_only=True)
@@ -444,7 +429,6 @@ def _sync_or_move_to_running_release(
     on_output: Callable[[str], None] | None,
     *,
     strict: bool,
-    upgrade_package: str | None,
     manifest_path: Path | None,
 ) -> bool:
     """Sync the venv; if the workspace cannot start at all on its pinned SciQLop,
@@ -460,10 +444,7 @@ def _sync_or_move_to_running_release(
     save the new pin; ``None`` keeps it in memory.
     """
     try:
-        return _sync_workspace_venv(
-            venv, manifest, deps, pyproject_path, locked, on_output,
-            strict=strict, upgrade_package=upgrade_package,
-        )
+        return _sync_workspace_venv(venv, manifest, deps, pyproject_path, locked, on_output, strict=strict)
     except Exception:
         target = None if strict else _newer_running_release(manifest.sciqlop_version)
         if target is None:
@@ -475,10 +456,7 @@ def _sync_or_move_to_running_release(
     manifest.sciqlop_version = target
     generate_pyproject_toml(manifest, deps, pyproject_path)
     try:
-        synced = _sync_workspace_venv(
-            venv, manifest, deps, pyproject_path, False, on_output,
-            strict=False, upgrade_package=None,
-        )
+        synced = _sync_workspace_venv(venv, manifest, deps, pyproject_path, False, on_output, strict=False)
     except Exception:
         manifest.sciqlop_version = pinned
         generate_pyproject_toml(manifest, deps, pyproject_path)
@@ -648,17 +626,10 @@ def prepare_workspace(
     # Step 6: Ensure venv exists and sync
     venv = WorkspaceVenv(workspace_dir, slot=venv_slot)
     venv.ensure(on_output=on_output)
-    # A dev-build workspace's SciQLop dependency is `git+...@main` -- text
-    # that never changes between pushes, so plain `uv sync` would otherwise
-    # keep honoring whatever commit uv.lock first resolved, forever (see
-    # pitfall-uv-lock-freezes-git-main-forever). Force a fresh resolve of
-    # just that one package on every launch instead.
-    upgrade_package = "sciqlop" if is_dev_build_version(resolved_version) else None
-    with startup_timing.phase(f"workspace uv sync{' (upgrading sciqlop from git)' if upgrade_package else ''}"):
+    with startup_timing.phase("workspace uv sync"):
         synced = _sync_or_move_to_running_release(
             venv, manifest, plugin_deps + appstore_deps, pyproject_path, effective_locked, on_output,
-            strict=strict, upgrade_package=upgrade_package,
-            manifest_path=manifest_path if manifest_on_disk else None,
+            strict=strict, manifest_path=manifest_path if manifest_on_disk else None,
         )
     if synced and import_marker.exists():
         try:

@@ -211,9 +211,7 @@ class TestPrepareWorkspaceVenv:
 
         patches["WorkspaceVenv"].assert_called_once_with(workspace_dir, slot=None)
         patches["venv"].ensure.assert_called_once_with(on_output=None)
-        patches["venv"].sync.assert_called_once_with(
-            locked=False, on_output=None, upgrade_package="sciqlop"
-        )
+        patches["venv"].sync.assert_called_once_with(locked=False, on_output=None)
 
     def test_locked_sync(self, workspace_dir, patches):
         from SciQLop.components.workspaces.backend.workspace_setup import prepare_workspace
@@ -258,9 +256,7 @@ class TestPrepareWorkspaceCallback:
         prepare_workspace(workspace_dir, workspace_name="Test", on_output=cb)
 
         patches["venv"].ensure.assert_called_once_with(on_output=cb)
-        patches["venv"].sync.assert_called_once_with(
-            locked=False, on_output=cb, upgrade_package="sciqlop"
-        )
+        patches["venv"].sync.assert_called_once_with(locked=False, on_output=cb)
 
     def test_no_callback_by_default(self, workspace_dir, patches):
         from SciQLop.components.workspaces.backend.workspace_setup import prepare_workspace
@@ -268,88 +264,7 @@ class TestPrepareWorkspaceCallback:
         prepare_workspace(workspace_dir, workspace_name="Test")
 
         patches["venv"].ensure.assert_called_once_with(on_output=None)
-        patches["venv"].sync.assert_called_once_with(
-            locked=False, on_output=None, upgrade_package="sciqlop"
-        )
-
-
-class TestPrepareWorkspaceDevBuildUpgrade:
-    """A dev build's workspace pins SciQLop to `git+...@main`
-    (workspace_project.sciqlop_requirement) -- a requirement string that
-    never changes between pushes, so plain `uv sync` keeps honoring whatever
-    commit was first resolved into uv.lock forever, no matter how many new
-    commits land on main afterward (see
-    memory/pitfall-uv-lock-freezes-git-main-forever.md). `--upgrade-package`
-    is what forces uv to re-fetch main's current tip on every launch."""
-
-    def test_dev_build_workspace_upgrades_the_pinned_git_main_commit(
-        self, workspace_dir, patches
-    ):
-        from SciQLop.components.workspaces.backend.workspace_setup import prepare_workspace
-
-        # No manifest.sciqlop_version pin -- the running dev checkout leaves
-        # it empty (see prepare_workspace's default-manifest step).
-        prepare_workspace(workspace_dir, workspace_name="Test")
-
-        patches["venv"].sync.assert_called_once_with(
-            locked=False, on_output=None, upgrade_package="sciqlop"
-        )
-
-    def test_pinned_release_workspace_does_not_force_an_upgrade(self, workspace_dir, patches):
-        from SciQLop.components.workspaces.backend.workspace_setup import prepare_workspace
-
-        manifest = WorkspaceManifest(name="Pinned", sciqlop_version="0.13.0")
-
-        prepare_workspace(workspace_dir, manifest=manifest)
-
         patches["venv"].sync.assert_called_once_with(locked=False, on_output=None)
-
-    def test_locked_sync_never_gets_the_upgrade_flag(self, workspace_dir, patches):
-        """Even for a dev-build workspace, an archive import's locked sync
-        must reproduce the shipped lock exactly, not fetch a newer main."""
-        from SciQLop.components.workspaces.backend.workspace_setup import prepare_workspace
-
-        prepare_workspace(workspace_dir, workspace_name="Test", locked=True)
-
-        patches["venv"].sync.assert_called_once_with(locked=True, on_output=None)
-
-    def test_core_only_retry_still_upgrades_the_pinned_commit(self, workspace_dir, patches):
-        """The plugin-isolation retry only drops plugin/appstore deps -- the
-        SciQLop requirement itself is unchanged, so the retry must still
-        request the upgrade, or it would silently re-pin whatever stale
-        commit is already sitting in uv.lock."""
-        from SciQLop.components.workspaces.backend.workspace_setup import prepare_workspace
-
-        venv = patches["venv"]
-        venv.sync.side_effect = [
-            RuntimeError("No solution found"),
-            None,
-            RuntimeError("No solution found"),
-            RuntimeError("No solution found"),
-        ]
-
-        prepare_workspace(workspace_dir, workspace_name="Test")
-
-        assert venv.sync.call_count == 4
-        assert venv.sync.call_args_list[1].kwargs.get("upgrade_package") == "sciqlop"
-
-    def test_locked_fallback_to_unlocked_still_upgrades_the_pinned_commit(
-        self, workspace_dir, patches
-    ):
-        """A failed archive-lock sync falls back to a fresh unlocked resolve
-        -- for a dev-build workspace that fresh resolve must target main's
-        current tip, not silently keep the stale commit the unhonorable
-        shipped lock was pinned to."""
-        from SciQLop.components.workspaces.backend.workspace_setup import prepare_workspace
-
-        venv = patches["venv"]
-        venv.sync.side_effect = [RuntimeError("archive lock stale"), None]
-
-        prepare_workspace(workspace_dir, workspace_name="Test", locked=True)
-
-        assert venv.sync.call_count == 2
-        assert venv.sync.call_args_list[0].kwargs.get("upgrade_package") is None
-        assert venv.sync.call_args_list[1].kwargs.get("upgrade_package") == "sciqlop"
 
 
 class TestPrepareWorkspaceOffline:

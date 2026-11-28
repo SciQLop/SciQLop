@@ -14,12 +14,14 @@ import logging
 import os
 import re
 import sys
+import tomllib
 import urllib.request
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Optional, List, Sequence, Union
 
 import packaging.version
 
+from SciQLop.components.workspaces.backend import github_archive
 from SciQLop.components.workspaces.backend.workspace_manifest import WorkspaceManifest
 from SciQLop.core.common.files import write_text_atomic
 
@@ -51,8 +53,9 @@ _PINNED_BASE_PACKAGES = (
 # resolve the latest actual release from PyPI instead — silently testing the
 # installer against old code. Installing from the tip of main instead lets a
 # pre-release build exercise the workspace/install flow against the code it
-# was actually built from.
-_DEV_BUILD_REQUIREMENT = "sciqlop[all] @ git+https://github.com/SciQLop/SciQLop.git@main"
+# was actually built from. From main's current commit as a zip, not
+# ``git+``: uv needs the git program for that, and Windows rarely has it.
+_SCIQLOP_REPO = ("SciQLop", "SciQLop")
 
 # The pin a user picks to follow main. Not "": an empty pin means "no pin,
 # follow the launcher" -- what workspaces created before pinning existed hold.
@@ -162,16 +165,13 @@ def is_dev_build_version(pinned_version: str) -> bool:
 
     An empty version (no pin, and a dev launcher), one containing ``.dev``, or
     the explicit ``MAIN_PIN`` all mean the workspace has no real PyPI release
-    to install, so it installs from ``git+...@main`` instead -- see
-    ``sciqlop_requirement``. Exposed
-    separately because callers outside pyproject generation (workspace_setup's
-    ``uv sync --upgrade-package``, see
-    ``pitfall-uv-lock-freezes-git-main-forever``) need the same test.
+    to install, so it installs main's current commit instead -- see
+    ``sciqlop_requirement``.
     """
     return not pinned_version or ".dev" in pinned_version or pinned_version == MAIN_PIN
 
 
-def sciqlop_requirement(pinned_version: str = "") -> str:
+def sciqlop_requirement(pinned_version: str = "", previous: str | None = None) -> str:
     """The workspace's SciQLop dependency.
 
     ``[all]`` because the bare package is only the launcher — a workspace venv
@@ -183,11 +183,35 @@ def sciqlop_requirement(pinned_version: str = "") -> str:
     a dev build to test the installer/workspace flow ahead of a release.
     Released versions pin exactly, which is what makes a workspace
     reproducible.
+
+    *previous* is the workspace's current SciQLop dependency: following main
+    while GitHub cannot be reached keeps it.
     """
     version = pinned_version or running_sciqlop_version()
     if is_dev_build_version(version):
-        return _DEV_BUILD_REQUIREMENT
+        return _main_requirement(previous)
     return f"sciqlop[all]=={version}"
+
+
+def _main_requirement(previous: str | None) -> str:
+    try:
+        return github_archive.archive_requirement("sciqlop[all]", *_SCIQLOP_REPO, "main")
+    except github_archive.GitHubUnreachable as error:
+        if previous:
+            log.warning("%s; keeping %s", error, previous)
+            return previous
+        raise github_archive.GitHubUnreachable(
+            f"SciQLop main is installed from GitHub, which cannot be reached ({error}). "
+            "Check the network connection, or choose a released SciQLop version.") from error
+
+
+def _current_sciqlop_requirement(pyproject_path: Path) -> str | None:
+    """The SciQLop dependency of the pyproject already at *pyproject_path*, if any."""
+    try:
+        deps = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"]["dependencies"]
+    except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError):
+        return None
+    return next((dep for dep in deps if _extract_package_name(dep) == "sciqlop"), None)
 
 
 def _toml_string(value: str) -> str:
@@ -338,7 +362,8 @@ def generate_pyproject_toml(
     # RECORD-based uninstall (no refcounting) means removing or upgrading
     # either package guts the other's files (see lab_assets.repair_lab_assets,
     # which heals venvs already damaged in the field).
-    core_requirement = sciqlop_requirement(manifest.sciqlop_version)
+    core_requirement = sciqlop_requirement(manifest.sciqlop_version,
+                                           previous=_current_sciqlop_requirement(Path(output_path)))
     implicit_deps = [core_requirement, "jupyqt"]
     # Strip the SciQLop lines plugins declare for the loader's compat gate:
     # dedup keeps the last entry per package, so an unstripped
@@ -479,7 +504,7 @@ def validate_core_version(version: str, available: Sequence[str]) -> bool:
     """True if *version* is safe to write into a workspace manifest.
 
     Accepts the empty string (no pin: follow the launcher's version),
-    ``MAIN_PIN`` (install from ``git+...@main``), an exact match against *available* (which
+    ``MAIN_PIN`` (install from main), an exact match against *available* (which
     should come from ``fetch_available_versions()``), or any string shaped
     like a bare release version (digits and dots, optionally a/b/rc and digits) even when it isn't
     in *available* -- covers a workspace whose pin is older than the

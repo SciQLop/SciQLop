@@ -24,6 +24,14 @@ def test_a_network_failure_says_the_first_start_needs_the_network():
     assert "Reset" not in text  # a reset offline leaves nothing to start with
 
 
+def test_github_out_of_reach_for_main_counts_as_a_network_failure():
+    text = explain_preparation_failure(
+        "SciQLop.components.workspaces.backend.github_archive.GitHubUnreachable: SciQLop main is installed "
+        "from GitHub, which cannot be reached (Cannot ask GitHub which commit SciQLop/SciQLop@main is: "
+        "HTTP Error 403: rate limit exceeded).")
+    assert "could not download" in text
+
+
 def test_any_other_failure_points_to_reset_environment():
     text = explain_preparation_failure(OTHER_FAILURE)
     assert "could not prepare this workspace" in text

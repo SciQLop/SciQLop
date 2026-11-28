@@ -41,6 +41,7 @@
 
 ### Fixes before the release
 
+- Workspaces: following SciQLop main no longer needs git, so it works on Windows machines without it. SciQLop main now comes from GitHub as a zip of its current commit, and the workspace records that commit. Without network, a workspace keeps the commit it has; a new one says GitHub cannot be reached. `install_packages("gh:owner/repo@tag")` and `%install gh:…` install the same way.
 - `sciqlop` installed with pip, or from a source checkout, starts again. It stopped at once with "cannot import name 'import_string' … circular import" (PySide 6.12 and pydantic loaded in the wrong order), and then, past that, failed while preparing the workspace with "must run on the main thread". The installers were not affected.
 - macOS: a crash in a web page (welcome page, Plugin Store, agent chat) no longer closes SciQLop. Web pages ran inside SciQLop's own process on macOS; they now run apart, as on Linux and Windows. A page whose renderer dies reloads itself, and stops trying after three crashes within a minute.
 - Export to PDF works again, from the panel's Export menu and from `panel.save("….pdf")`. It failed with "called with wrong argument types" and wrote no file.
