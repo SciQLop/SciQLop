@@ -1,15 +1,16 @@
 """Unified thread-safety primitives for marshaling calls to the Qt main thread.
 
 Lifecycle:
-  1. Before KernelManager init: invoke_on_main_thread runs func directly
-     (caller is assumed to be on the main thread during startup).
+  1. Before KernelManager init: invoke_on_main_thread runs func directly on the
+     main thread, and queues it to the main thread's event loop from any other
+     (the launcher's splash prepares the workspace on a worker thread).
   2. After init_invoker(): delegates to jupyqt's cross-thread invoker.
 
 All user_api and magic code should import from this module.
 
 Two primitives sit on top of the invoker: `@on_main_thread` for functions we own,
 and `MainThreadProxy` for live QObjects handed to kernel-thread code. Both are
-no-ops before `init_invoker()`, when the only caller is the main thread anyway.
+no-ops on the main thread.
 
 When you need the real QObject behind a proxy (for example to pass it to a Qt
 helper the proxy cannot handle), use `unwrap(obj)`. Most user-facing helpers are
@@ -42,12 +43,36 @@ def init_invoker(invoker):
 def invoke_on_main_thread(func, *args, **kwargs):
     """Run func on the Qt main thread, blocking until done.
 
-    Before init_invoker(): runs func directly (startup phase, already on main thread).
+    Before init_invoker(): runs func directly on the main thread, or queues it there.
     After init_invoker(): delegates to jupyqt's cross-thread invoker.
     """
-    if _invoker is None:
+    if _invoker is not None:
+        return _invoker(func, *args, **kwargs)
+    if _on_main_thread():
         return func(*args, **kwargs)
-    return _invoker(func, *args, **kwargs)
+    return _queue_on_main_thread(func, *args, **kwargs)
+
+
+def _queue_on_main_thread(func, *args, **kwargs):
+    """Needs the main thread's event loop running, as the jupyqt invoker does."""
+    import threading
+    from PySide6.QtCore import QCoreApplication, QTimer
+    done = threading.Event()
+    outcome = {}
+
+    def call():
+        try:
+            outcome["value"] = func(*args, **kwargs)
+        except BaseException as error:
+            outcome["error"] = error
+        finally:
+            done.set()
+
+    QTimer.singleShot(0, QCoreApplication.instance(), call)
+    done.wait()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
 
 
 def _on_main_thread() -> bool:

@@ -1,5 +1,19 @@
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
+
+def _import_pyside_before_pydantic() -> None:
+    """PySide 6.12's import hook reads each new module's source, which touches its
+    ``__getattr__``; a pydantic half-loaded before PySide6 answers with an import of
+    its own and fails as circular. Loading PySide6 first keeps every later pydantic
+    import out of that path. A thin launcher install has no PySide6, and no hook."""
+    try:
+        import PySide6  # noqa: F401
+    except ImportError:
+        pass
+
+
+_import_pyside_before_pydantic()
+
 try:
     __version__ = _pkg_version("SciQLop")
 except PackageNotFoundError:
