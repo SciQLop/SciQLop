@@ -48,7 +48,17 @@ def test_the_tests_never_see_the_sign_in_of_the_person_running_them():
     from keyring.backends.null import Keyring
 
     assert isinstance(keyring.get_keyring(), Keyring)
-    assert cocat_rs.Client("https://sciqlop.lpp.polytechnique.fr/cocat-dev").session is None
+    assert cocat_rs.Client(DEFAULT_SERVER).session is None
+
+
+DEFAULT_SERVER = "https://sciqlop.lpp.polytechnique.fr/cocat/"
+
+
+def test_the_default_server_is_production_cocat():
+    """Production /cocat/ runs the Rust server; /cocat-dev/ stays as an alias, so saved settings still work."""
+    from SciQLop.plugins.sciqlop_cocat.settings import CocatRsSettings
+
+    assert CocatRsSettings.model_fields["server_url"].default == DEFAULT_SERVER
 
 
 OLD_PLUGINS = ("tscat_catalogs", "collaborative_catalogs")

@@ -10,9 +10,8 @@ class CocatRsSettings(ConfigEntry):
     category = SettingsCategory.PLUGINS
     subcategory = "Shared Catalogs (cocat-rs)"
 
-    # The Rust server; production /cocat/ still runs the Python one.
     server_url: str = Field(
-        default="https://sciqlop.lpp.polytechnique.fr/cocat-dev/",
+        default="https://sciqlop.lpp.polytechnique.fr/cocat/",
         description="CoCat server URL",
         json_schema_extra={"advanced": True},
     )
