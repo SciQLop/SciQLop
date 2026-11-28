@@ -107,10 +107,13 @@ def test_overlay_ghost_with_no_data_stays_empty_without_error(main_window, qtbot
     from SciQLop.components.plotting.ui.time_sync_panel import _ProductCallbackBase
     outcomes = []
     record_error, record_success = _ProductCallbackBase._record_error, _ProductCallbackBase._record_success
+    record_no_data = _ProductCallbackBase._record_no_data
     monkeypatch.setattr(_ProductCallbackBase, "_record_error",
                         lambda self, e: (outcomes.append((self.time_offset, e)), record_error(self, e)))
     monkeypatch.setattr(_ProductCallbackBase, "_record_success",
                         lambda self: (outcomes.append((self.time_offset, None)), record_success(self)))
+    monkeypatch.setattr(_ProductCallbackBase, "_record_no_data",  # the empty ghost: no data, not an error
+                        lambda self: (outcomes.append((self.time_offset, None)), record_no_data(self)))
     calls = []
 
     def sparse(start: float, stop: float):

@@ -317,6 +317,17 @@ class _ProductCallbackBase:
         return shift_buffers(result, self.time_offset)
 
 
+def _has_points(result) -> bool:
+    """At least one sample: inside a product's coverage, a range in a data gap comes back as empty arrays."""
+    data = result.get("data") if isinstance(result, dict) else result
+    if not data:
+        return False
+    try:
+        return len(data[0]) > 0
+    except TypeError:
+        return True  # not arrays: whatever the plot makes of it
+
+
 class _plot_product_callback(_ProductCallbackBase):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -329,7 +340,7 @@ class _plot_product_callback(_ProductCallbackBase):
         except Exception as e:
             self._record_error(e)
             return []
-        if result:
+        if _has_points(result):
             self._record_success()
         else:
             self._record_no_data()
