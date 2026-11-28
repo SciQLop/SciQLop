@@ -196,13 +196,12 @@ def sciqlop_requirement(pinned_version: str = "", previous: str | None = None) -
 def _main_requirement(previous: str | None) -> str:
     try:
         return github_archive.archive_requirement("sciqlop[all]", *_SCIQLOP_REPO, "main")
-    except github_archive.GitHubUnreachable as error:
+    except github_archive.GitHubLookupFailed as error:
         if previous:
-            log.warning("%s; keeping %s", error, previous)
+            log.warning("%s Keeping %s", error, previous)
             return previous
-        raise github_archive.GitHubUnreachable(
-            f"SciQLop main is installed from GitHub, which cannot be reached ({error}). "
-            "Check the network connection, or choose a released SciQLop version.") from error
+        raise type(error)(
+            f"SciQLop main is installed from GitHub. {error} Or choose a released SciQLop version.") from error
 
 
 def _current_sciqlop_requirement(pyproject_path: Path) -> str | None:

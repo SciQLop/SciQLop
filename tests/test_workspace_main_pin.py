@@ -26,12 +26,13 @@ def test_main_pin_installs_main_from_a_released_launcher(released_launcher):
     assert wp.sciqlop_requirement("main") == MAIN
 
 
-@pytest.fixture
-def github_unreachable(monkeypatch):
+@pytest.fixture(params=["GitHubUnreachable", "GitHubLookupFailed"])
+def github_unreachable(monkeypatch, request):
+    """Offline, or GitHub refusing the lookup (rate limit): both keep the commit the workspace has."""
     from SciQLop.components.workspaces.backend import github_archive
 
     def unreachable(owner, repo, ref, timeout=15):
-        raise github_archive.GitHubUnreachable("no network")
+        raise getattr(github_archive, request.param)("no answer")
 
     monkeypatch.setattr(github_archive, "resolve_commit", unreachable)
 

@@ -118,11 +118,12 @@ def test_github_shorthand_pins_the_commit_its_ref_points_to(venv, monkeypatch, s
     assert asked == [("nicolasaunai", "sciqlop-vdf", ref)]
 
 
-def test_github_shorthand_without_github_says_so(venv, monkeypatch):
+@pytest.mark.parametrize("failure", ["GitHubUnreachable", "GitHubLookupFailed"])
+def test_github_shorthand_without_github_says_so(venv, monkeypatch, failure):
     from SciQLop.components.workspaces.backend import github_archive
 
     def unreachable(owner, repo, ref, timeout=15):
-        raise github_archive.GitHubUnreachable("Cannot ask GitHub which commit nicolasaunai/sciqlop-vdf@HEAD is")
+        raise getattr(github_archive, failure)("GitHub repository nicolasaunai/sciqlop-vdf is private or does not exist.")
 
     monkeypatch.setattr(github_archive, "resolve_commit", unreachable)
     result = pkgs.install_packages("gh:nicolasaunai/sciqlop-vdf")

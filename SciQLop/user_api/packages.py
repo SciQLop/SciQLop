@@ -68,7 +68,7 @@ def install_packages(*specs: str) -> dict:
                 "already_present": [], "error": "no active workspace"}
     try:
         specs = [_expand_github(s) for s in specs]
-    except github_archive.GitHubUnreachable as error:
+    except github_archive.GitHubLookupFailed as error:
         return {"ok": False, "installed": [], "already_present": [], "error": str(error)}
     dist_names = [n for n in map(package_name_from_pip, specs) if n]
     before = {d: _installed_version(d) for d in dist_names}
