@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import cocat_rs
+import shiboken6
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
@@ -68,6 +69,7 @@ SYNC_STALL_MS = 30_000  # a joined room not synced by then is reported once
 SAVE_TIMEOUT_S = 10  # how long a version waits for local changes to reach the server
 SMART_REFRESH_MS = 200  # smart catalogues are re-read this long after the last edit in their room
 PUBLIC_REFRESH_MS = 5 * 60 * 1000  # the public catalogues change on the server with no sign here
+CONNECT_RETRY_S = 30  # simplify: a fixed delay, no backoff; one small request per try while CoCat is down
 SIGN_IN_TO_SEARCH = "sign in to search the public catalogues: only the events picked here show"
 LOCK_SUFFIX = ".lock"  # next to a project kept on this computer: held by the window that has it open
 CACHE_LOCK = "sciqlop_cache.lock"  # held by the window that uses the shared caches of the server's projects
@@ -81,16 +83,44 @@ def open_url(url: str) -> None:
     QDesktopServices.openUrl(QUrl(url))
 
 
+def _dialog_parent():
+    """Not only the active window: during a sign-in the browser has the focus, and SciQLop has none."""
+    app = QApplication.instance()
+    return QApplication.activeWindow() or getattr(app, "main_window", None)
+
+
+def _still_open(box) -> bool:
+    """Cancel closes the box, which then deletes itself."""
+    return shiboken6.isValid(box) and box.isVisible()
+
+
 def show_sign_in_box(sign_in) -> QMessageBox:
     """Non-modal: SciQLop stays usable while the person answers in the browser. Cancel stops waiting."""
-    box = QMessageBox(QMessageBox.Icon.Information, "Sign in to CoCat",
-                      f"Your browser shows the CoCat sign-in page. Check that it shows the code "
-                      f"<b>{sign_in.code}</b>, then press Allow there.<br><br>"
-                      f"If no page opened, go to:<br>{sign_in.url}",
-                      QMessageBox.StandardButton.Cancel, QApplication.activeWindow())
+    box = QMessageBox(QMessageBox.Icon.Information, "Sign in to CoCat", _sign_in_text(sign_in.code, sign_in.url),
+                      QMessageBox.StandardButton.Cancel, _dialog_parent())
     box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.rejected.connect(sign_in.cancel)
+    box.show()
+    return box
+
+
+def _sign_in_text(code: str, url: str) -> str:
+    return (f"Your browser shows the CoCat sign-in page. Check that it shows the code <b>{code}</b>, "
+            f"then press Allow there.<br><br>"
+            f"No CoCat account yet? You need one, it is free: choose \"Create an account\" on that page. "
+            f"CoCat then sends you a mail to check your address. Open the link in it, sign in, and press Allow."
+            f"<br><br>If no page opened, go to:<br>{url}")
+
+
+def show_sign_in_failed_box(reason: str, start_again) -> QMessageBox:
+    """Non-modal, like the sign-in box it replaces."""
+    box = QMessageBox(QMessageBox.Icon.Warning, "Sign in to CoCat",
+                      f"The sign-in did not finish: {escape(reason)}<br><br>"
+                      f"You can start again. CoCat shows a new code.",
+                      QMessageBox.StandardButton.Close, _dialog_parent())
+    box.addButton("Start again", QMessageBox.ButtonRole.AcceptRole).clicked.connect(start_again)
+    box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.show()
     return box
 
@@ -100,8 +130,10 @@ def ask_project_name() -> str | None:
     return name.strip() if ok and name.strip() else None
 
 
-def action(name: str, callback, tooltip: str | None = None, group: str | None = None) -> ProviderAction:
-    return ProviderAction(name=name, callback=callback, tooltip=tooltip or tips.ACTIONS.get(name), group=group)
+def action(name: str, callback, tooltip: str | None = None, group: str | None = None,
+           enabled: bool = True) -> ProviderAction:
+    return ProviderAction(name=name, callback=callback, tooltip=tooltip or tips.ACTIONS.get(name), group=group,
+                          enabled=enabled)
 
 
 EVENT_CAPABILITIES = frozenset({Capability.EDIT_EVENTS, Capability.CREATE_EVENTS, Capability.DELETE_EVENTS})
@@ -191,6 +223,8 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self._cache_dir = cache_dir
         self._room_infos: dict = {}            # room id -> cocat_rs.ProjectInfo, the default first
         self._connected = False
+        self._connecting = False               # listing and opening the projects, under way
+        self._connect_failed = False           # signed in, but the last try could not list the projects
         self._rooms: dict = {}                 # room id -> cocat_rs.Project
         self._catalogs: dict[str, Catalog] = {}
         # simplify: an event leaves this map only when deleted or when its room is left, even if
@@ -239,6 +273,10 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self._public_timer = QTimer(self)
         self._public_timer.setInterval(PUBLIC_REFRESH_MS)
         self._public_timer.timeout.connect(self._reread_public_smart)
+        self._retry_timer = QTimer(self)
+        self._retry_timer.setSingleShot(True)
+        self._retry_timer.setInterval(CONNECT_RETRY_S * 1000)
+        self._retry_timer.timeout.connect(lambda: asyncio.ensure_future(self._retry()))
         self._start_rereading()
 
     # ---- rooms ----
@@ -373,14 +411,19 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         open_url(self._sign_in.url)
         try:
             await asyncio.to_thread(self._sign_in.wait)
-        except cocat_rs.NotSignedIn as error:
-            if box.isVisible():  # hidden: the person pressed Cancel, nothing to report
-                self.error_occurred.emit(describe(error))
+        except Exception as error:  # expired, denied, or the server failed meanwhile
+            if _still_open(box):  # closed: the person pressed Cancel, nothing to report
+                self._sign_in_failed(describe(error))
             return False
         finally:
             self._sign_in = None
-            box.done(0)
+            if shiboken6.isValid(box):
+                box.done(0)
         return await self.connect()
+
+    def _sign_in_failed(self, reason: str) -> None:
+        self.error_occurred.emit(f"The sign-in to CoCat did not finish: {reason}")
+        show_sign_in_failed_box(reason, lambda: asyncio.ensure_future(self.sign_in()))
 
     async def sign_out(self) -> None:
         self.disconnect()
@@ -452,7 +495,7 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         if self._offline:
             self._tell(
                 f"CoCat at {self._session.url} cannot be reached: showing your projects from the last "
-                f"session. Your changes are sent once it is back.")
+                f"session. Your changes are sent once it is back. SciQLop tries again every {CONNECT_RETRY_S} s.")
             return self._remembered.projects
         if infos is not None:
             self._remembered.projects = infos
@@ -465,14 +508,43 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self._author = email or self._remembered.author or self._author
 
     async def connect(self) -> bool:
+        """Lists and opens the projects. A failure while signed in is tried again by itself."""
+        if self._connecting:
+            return False
+        self._set_connecting(True)
+        try:
+            connected = await self._connect()
+        finally:
+            self._set_connecting(False)
+        self._connect_failed = not connected and self._session.signed_in
+        if self._connect_failed or self._offline:
+            self._retry_timer.start()
+        else:
+            self._retry_timer.stop()
+        self.status_changed.emit()
+        return connected
+
+    async def _retry(self) -> None:
+        """Offline, the last session's projects stay shown until the server answers: no tree rebuilt for nothing."""
+        if self._offline and await self._session.projects() is None:
+            self._retry_timer.start()
+            return
+        await (self.reconnect() if self._offline else self.connect())
+
+    def _set_connecting(self, connecting: bool) -> None:
+        self._connecting = connecting
+        self.status_changed.emit()
+
+    async def _connect(self) -> bool:
         if not self._session.signed_in:
             self.error_occurred.emit(f"Not signed in to CoCat at {self._session.url}: "
                                      f"right-click {PROVIDER_NAME} > Sign in…")
             return False
         infos = await self._list_projects()
         if infos is None:
-            if self._session.signed_in:
-                self.error_occurred.emit(f"Cannot list CoCat projects at {self._session.url}")
+            if self._session.signed_in and not self._connect_failed:  # the retries do not repeat it
+                self.error_occurred.emit(f"CoCat at {self._session.url} cannot be reached: SciQLop tries again "
+                                         f"every {CONNECT_RETRY_S} s (right-click My catalogues > Try again)")
             return False
         self._clear_shown()  # the signed-out view, if shown
         await self._learn_author()
@@ -632,6 +704,8 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self._clear_shown()
         self._connected = False
         self._offline = False
+        self._connect_failed = False
+        self._retry_timer.stop()
         self.status_changed.emit()
 
     def _clear_shown(self) -> None:
@@ -713,6 +787,7 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self.status_changed.emit()
 
     async def close(self) -> None:
+        self._retry_timer.stop()
         await self._stop_starting()
         if self._sign_in is not None:
             self._sign_in.cancel()
@@ -847,19 +922,24 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         if catalog is not None:
             return self._catalog_actions(catalog)
         sign_out = action("Sign out", lambda _: asyncio.ensure_future(self.sign_out()))
-        reconnect = action("Reconnect", lambda _: asyncio.ensure_future(self.reconnect()))
+        reconnect = action("Try again", lambda _: asyncio.ensure_future(self.reconnect()))
         if self._connected:
             actions = [reconnect] if self._offline else []
             actions += [sign_out]
         elif self._session is not None and self._session.signed_in:
-            actions = [action("Connect", lambda _: asyncio.ensure_future(self.connect())),
-                       sign_out]
+            actions = [self._connection_action(), sign_out]
         else:
             actions = [action("Sign in…", lambda _: asyncio.ensure_future(self.sign_in()))]
         if self._session is not None:
             actions.append(action("Open CoCat in browser",
                                           lambda _: open_url(self._app_url())))
         return actions
+
+    def _connection_action(self) -> ProviderAction:
+        """Signed in but not connected: connecting now, or it failed. Never a bare "Connect"."""
+        if self._connecting:
+            return action("Connecting…", lambda _: None, enabled=False)
+        return action("Try again", lambda _: asyncio.ensure_future(self.connect()))
 
     def folder_actions(self, path: list[str]) -> list[ProviderAction]:
         if len(path) != 1 or path[0] not in self._room_infos:

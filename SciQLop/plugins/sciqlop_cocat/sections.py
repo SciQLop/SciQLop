@@ -10,6 +10,10 @@ from SciQLop.components.catalogs.backend.provider import Placement, Section
 from .public import PUBLIC
 
 SIGN_IN_NOTE = "Sign in to see shared projects"
+# Short: the tree column is narrow. The tooltip and the right-click menu say the rest.
+NOTHING_SHARED_NOTE = "Nothing shared yet"
+CONNECTING_NOTE = "Connecting to CoCat…"
+UNREACHABLE_NOTE = "Cannot reach CoCat, retrying…"
 ON_THIS_COMPUTER = "On this computer"  # a project kept here, next to the account's own
 OWNER_ROLES = frozenset({"owner", "editor"})
 
@@ -53,11 +57,25 @@ class Placing:
         return info.name
 
     def section_note(self, section: Section) -> str | None:
-        if section == Section.SHARED and self._session is not None and not self._session.signed_in:
-            return SIGN_IN_NOTE
+        if section == Section.SHARED:
+            return self._shared_note()
         if section == Section.MINE:
-            return self._my_catalogues_note()
+            return self._connection_note() or self._my_catalogues_note()
         return None
+
+    def _shared_note(self) -> str | None:
+        """Without it, an empty Shared section is hidden, and the guides send people there."""
+        if self._session is not None and not self._session.signed_in:
+            return SIGN_IN_NOTE
+        if self._connected and not any(self.placement(r).section == Section.SHARED for r in self._room_infos
+                                       if r not in self._public_ids):
+            return NOTHING_SHARED_NOTE
+        return None
+
+    def _connection_note(self) -> str | None:
+        if self._connecting:
+            return CONNECTING_NOTE
+        return UNREACHABLE_NOTE if self._connect_failed or self._offline else None
 
     def _my_catalogues_note(self) -> str | None:
         mine = next((r for r in self._room_infos if self._is_my_catalogues(r)), None)

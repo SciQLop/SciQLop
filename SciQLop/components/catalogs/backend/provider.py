@@ -143,6 +143,7 @@ class ProviderAction:
     icon: QIcon | None = None
     tooltip: str | None = None
     group: str | None = None  # the submenu it goes in: actions of one group are listed together
+    enabled: bool = True  # False: shown greyed out, to say what is under way ("Connecting…")
 
 
 class CatalogProvider(QObject):

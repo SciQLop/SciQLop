@@ -195,6 +195,7 @@ def _add_provider_action(menu, action, trigger) -> None:
         a.setIcon(action.icon)
     if action.tooltip:
         a.setToolTip(action.tooltip)
+    a.setEnabled(action.enabled)
     a.triggered.connect(trigger)
 
 
@@ -1227,6 +1228,8 @@ class CatalogBrowser(QWidget):
         node = self._tree_model.node_from_index(source_index)
         if self._tree_model.is_section(node):
             return self._section_menu(node)
+        if self._tree_model.is_note(node):  # "Sign in to see shared projects": what it says is in its section's menu
+            return self._section_menu(node.parent)
         if node.provider is None:
             return None
 

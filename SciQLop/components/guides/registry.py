@@ -103,8 +103,10 @@ CORE_GUIDES = (
           "H hides the selected curve.",
           ("zoom", "wheel", "scroll", "pan", "move", "fit", "autoscale", "log", "keys", "shortcut", "m", "l", "h")),
     _core("share-a-catalog-project", "Share a catalogue project",
-          "Signed in to CoCat, right-click a project under Shared in the Catalogs pane and choose Sharing…. "
-          "Type the person's email, pick a role and click Invite: the invitation waits under Pending invitations.",
+          "Sharing needs a free CoCat account: right-click My catalogues in the Catalogs pane, choose Sign in…, and "
+          "make the account on the page that opens. Then right-click a project under Shared (New > Project… on "
+          "Shared makes one) and choose Sharing…. Type the person's email, pick a role and click Invite: the "
+          "invitation waits under Pending invitations.",
           ("catalog", "catalogue", "share", "sharing", "invite", "project", "cocat", "collaborate")),
     _core("catalog-tree-sections", "Find your way in the Catalogs pane",
           "The Catalogs pane has three sections. My catalogues holds your own catalogues, and new ones go there. "

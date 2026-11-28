@@ -541,6 +541,10 @@ class CatalogTreeModel(QAbstractItemModel):
     def is_section(node: _Node) -> bool:
         return node.kind == _Kind.SECTION
 
+    @staticmethod
+    def is_note(node: _Node) -> bool:
+        return node.kind == _Kind.NOTE
+
     def providers_in(self, section_node: _Node) -> list[CatalogProvider]:
         """The providers that place their folders one by one and show something in this section:
         their provider-level actions go on its header, as they have no node of their own."""
@@ -574,6 +578,8 @@ class CatalogTreeModel(QAbstractItemModel):
         return node.provider, node_type, (node.path if node_type == NodeType.FOLDER else None)
 
     def _tooltip(self, node: _Node) -> str | None:
+        if node.kind == _Kind.NOTE:
+            return f"{node.name}<br><i>Right-click for what you can do here.</i>"
         asked = self._ask_provider(node)
         if asked is None:
             return SECTION_TIPS.get(node.section) if node.kind == _Kind.SECTION else None

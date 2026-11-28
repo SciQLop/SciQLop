@@ -4,6 +4,7 @@ import cocat_rs
 import pytest
 
 from SciQLop.components.catalogs import CatalogEvent, CatalogRegistry
+from SciQLop.components.catalogs.backend.provider import Section
 from SciQLop.plugins.sciqlop_cocat import provider as provider_module
 from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
 from .conftest import HOUR, T0, own_catalogs, project_actions
@@ -185,11 +186,12 @@ def test_sign_in_opens_the_browser_then_connects(make_provider, monkeypatch):
 
 def test_a_denied_sign_in_is_reported_and_stays_signed_out(make_provider, monkeypatch):
     monkeypatch.setattr(provider_module, "open_url", lambda url: None)
+    monkeypatch.setattr(provider_module, "show_sign_in_failed_box", lambda reason, start_again: None)
     p = make_provider(FakeSession(signed_in=False, rooms=ROOMS, sign_in_answer="denied"))
     errors = []
     p.error_occurred.connect(errors.append)
     assert run(p.sign_in()) is False
-    assert errors == ["The sign-in was denied."]
+    assert errors == ["The sign-in to CoCat did not finish: The sign-in was denied."]
     assert [a.name for a in p.actions()] == ["Sign in…", "Open CoCat in browser"]
 
 
@@ -330,7 +332,7 @@ def test_disconnect_leaves_rooms_and_folders(make_provider, opened):
     p.folder_removed.connect(removed.append)
     p.disconnect()
     assert own_catalogs(p) == [] and sorted(removed) == [["a"], ["b"]]
-    assert [a.name for a in p.actions()] == ["Connect", "Sign out", "Open CoCat in browser"]
+    assert [a.name for a in p.actions()] == ["Try again", "Sign out", "Open CoCat in browser"]
 
 
 def test_projects_listing_failure_is_a_connect_failure(make_provider):
@@ -343,7 +345,7 @@ def test_projects_listing_failure_is_a_connect_failure(make_provider):
     errors = []
     p.error_occurred.connect(errors.append)
     assert run(p.connect()) is False
-    assert len(errors) == 1 and [a.name for a in p.actions()] == ["Connect", "Sign out", "Open CoCat in browser"]
+    assert len(errors) == 1 and [a.name for a in p.actions()] == ["Try again", "Sign out", "Open CoCat in browser"]
 
 
 def test_join_failure_reports_and_leaves_nothing_behind(make_provider, opened, monkeypatch):
@@ -542,8 +544,24 @@ def test_an_unreachable_server_shows_the_projects_of_the_last_session(make_provi
     assert run(p.connect()) is True
     assert sorted(p._rooms) == ["a", "b"]
     assert p.folder_display_name(["b"]) == "Team"
-    assert len(notices) == 1 and "last session" in notices[0]
-    assert [a.name for a in p.actions()][0] == "Reconnect"
+    assert len(notices) == 1 and "last session" in notices[0] and "tries again" in notices[0]
+    assert [a.name for a in p.actions()][0] == "Try again"
+    assert p._retry_timer.isActive() and p.section_note(Section.MINE) == "Cannot reach CoCat, retrying…"
+
+
+def test_offline_the_retry_rebuilds_the_tree_only_once_the_server_answers(make_provider, opened):
+    an_earlier_session(make_provider)
+    session = FakeSession(rooms=ROOMS)
+    session.reachable = False
+    p = make_provider(session)
+    run(p.connect())
+    removed = []
+    p.folder_removed.connect(removed.append)
+    run(p._retry())
+    assert removed == [] and p._offline and p._retry_timer.isActive()
+    session.reachable = True
+    run(p._retry())
+    assert not p._offline and not p._retry_timer.isActive() and p.section_note(Section.MINE) is None
 
 
 def test_start_connects_only_when_signed_in(make_provider, opened):

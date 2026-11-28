@@ -148,3 +148,22 @@ def public_names(tmp_path):
     public = cocat_rs.Project.open(tmp_path / "public", "public")
     yield public
     public.close()
+
+
+@pytest.fixture(autouse=True)
+def no_connect_retry_after_the_test(monkeypatch):
+    """A provider whose connect failed tries again 30 s later: during some later test, with no event loop."""
+    import shiboken6
+    from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
+    made = []
+    init = CocatRsProvider.__init__
+
+    def recording_init(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        made.append(self)
+
+    monkeypatch.setattr(CocatRsProvider, "__init__", recording_init)
+    yield
+    for p in made:
+        if shiboken6.isValid(p):
+            p._retry_timer.stop()
