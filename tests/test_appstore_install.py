@@ -353,7 +353,7 @@ class TestUpdatesAreStagedInTheOtherSlot:
                                received=received)
 
     def test_an_update_is_staged_not_installed_live(self, qtbot, running_from_workspace, store, monkeypatch):
-        monkeypatch.setattr("SciQLop.components.appstore.backend._installed_version", lambda d: "1.0")
+        monkeypatch.setattr("SciQLop.components.appstore.backend._running_version", lambda d: "1.0")
         store.saved["a-plugin"] = "a-plugin==1.0"
         store.backend.install_package("A")
         qtbot.waitUntil(lambda: bool(store.received), timeout=3000)
@@ -362,7 +362,7 @@ class TestUpdatesAreStagedInTheOtherSlot:
         assert store.received[0]["ok"] and store.received[0]["restart_required"] is True
 
     def test_a_failed_stage_keeps_the_previous_version(self, qtbot, running_from_workspace, store, monkeypatch):
-        monkeypatch.setattr("SciQLop.components.appstore.backend._installed_version", lambda d: "1.0")
+        monkeypatch.setattr("SciQLop.components.appstore.backend._running_version", lambda d: "1.0")
         monkeypatch.setattr("SciQLop.components.workspaces.backend.workspace_setup.stage_environment",
                             lambda ws: (_ for _ in ()).throw(RuntimeError("no network")))
         store.saved["a-plugin"] = "a-plugin==1.0"
@@ -394,7 +394,7 @@ class TestUpdatesAreStagedInTheOtherSlot:
         assert payload["ok"] is False and "no network" in payload["error"]
 
     def test_a_new_plugin_still_installs_live(self, qtbot, running_from_workspace, store, monkeypatch):
-        monkeypatch.setattr("SciQLop.components.appstore.backend._installed_version", lambda d: None)
+        monkeypatch.setattr("SciQLop.components.appstore.backend._running_version", lambda d: None)
         store.backend.install_package("A")
         qtbot.waitUntil(lambda: bool(store.received), timeout=3000)
         assert store.live == ["a-plugin==2.0"] and store.staged == []
@@ -415,7 +415,7 @@ class TestUpdateAll:
 
         monkeypatch.setattr("SciQLop.components.appstore.backend.guarded_install", fake_install)
         monkeypatch.setattr("SciQLop.components.appstore.backend._save_installed_package", lambda *a: None)
-        monkeypatch.setattr("SciQLop.components.appstore.backend._installed_version", lambda d: "1.0")
+        monkeypatch.setattr("SciQLop.components.appstore.backend._running_version", lambda d: "1.0")
         backend = AppStoreBackend()
         backend._packages = [{"name": n, "versions": [{"version": "2.0", "pip": f"{n.lower()}-plugin==2.0"}]}
                              for n in ("A", "B", "C")]

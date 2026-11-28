@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 _DIST_INFO_RE = re.compile(r"jupyterlab_js-(?P<version>[^-]+)\.dist-info$")
 
 
-def _site_packages_dirs(venv_dir: Path) -> list[Path]:
+def site_packages_dirs(venv_dir: Path) -> list[Path]:
     return [
         p for p in (
             *venv_dir.glob("lib/python*/site-packages"),
@@ -36,7 +36,7 @@ def _site_packages_dirs(venv_dir: Path) -> list[Path]:
 
 
 def _find_jupyterlab_js_dist_info(venv_dir: Path) -> Path | None:
-    for site in _site_packages_dirs(venv_dir):
+    for site in site_packages_dirs(venv_dir):
         for entry in site.glob("jupyterlab_js-*.dist-info"):
             if _DIST_INFO_RE.match(entry.name):
                 return entry

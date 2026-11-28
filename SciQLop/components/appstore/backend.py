@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from importlib.metadata import PackageNotFoundError, distribution
+from importlib.metadata import PackageNotFoundError, distribution, distributions
 
 import packaging.version
 
@@ -27,12 +27,38 @@ from SciQLop.components.workspaces.backend.live_install import guarded_install
 log = getLogger(__name__)
 
 
-def _installed_version(package_name: str) -> str | None:
-    """Return the installed version of a package, or None."""
+def _running_version(package_name: str) -> str | None:
+    """The version this process runs (and has maybe imported), or None."""
     try:
         return distribution(package_name).version
     except PackageNotFoundError:
         return None
+
+
+def _version_in_venv(venv_dir: Path, package_name: str) -> str | None:
+    from SciQLop.components.workspaces.backend.lab_assets import site_packages_dirs
+    paths = [str(p) for p in site_packages_dirs(venv_dir)]
+    dist = next(iter(distributions(name=package_name, path=paths)), None)
+    return dist.version if dist else None
+
+
+def _staged_venv() -> Path | None:
+    """The venv slot staged to go live at the next start, or None."""
+    from SciQLop.components.workspaces.backend import venv_slots
+    workspace = _staging_workspace()
+    slot = venv_slots.pending_slot(workspace) if workspace else None
+    if slot is None or slot == venv_slots.active_slot(workspace):
+        return None
+    return workspace / slot
+
+
+def _installed_version(package_name: str) -> str | None:
+    """The version the workspace has installed: a staged update or removal
+    counts, as it is what SciQLop runs after the next start."""
+    staged = _staged_venv()
+    if staged is not None:
+        return _version_in_venv(staged, package_name)
+    return _running_version(package_name)
 
 
 def _is_newer(candidate: str, installed: str) -> bool:
@@ -275,7 +301,7 @@ class AppStoreBackend(QObject):
         try:
             pip_spec = latest["pip"]
             dist_name = _package_name_from_pip(pip_spec) or canonical_package_name(name)
-            was_installed = _installed_version(dist_name) is not None
+            was_installed = _running_version(dist_name) is not None
             if was_installed and (workspace := _staging_workspace()):
                 _stage_change(workspace, dist_name, pip_spec)
                 self.install_finished.emit(json.dumps({

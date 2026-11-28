@@ -2,6 +2,8 @@
 and its button opens the store's Updates page."""
 import json
 
+import pytest
+
 from .fixtures import *  # noqa: F401, F403
 
 
@@ -67,3 +69,50 @@ def test_review_updates_opens_the_store_on_its_updates_page(main_window, monkeyp
     main_window.welcome.backend.open_appstore_updates()
     assert shown == ["updates"]
 
+
+
+def _fake_dist(venv, name, version):
+    site = venv / "lib" / "python3.13" / "site-packages"
+    dist_info = site / f"{name.replace('-', '_')}-{version}.dist-info"
+    dist_info.mkdir(parents=True)
+    (dist_info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
+    return site
+
+
+@pytest.fixture
+def staged_update(tmp_path, monkeypatch):
+    """A launcher workspace running from slot A, with a Store update of
+    a-plugin 1.0 -> 2.0 built into slot B, live at the next start."""
+    from SciQLop.components.workspaces.backend import venv_slots
+    live, staged = tmp_path / ".venv", tmp_path / ".venv-b"
+    monkeypatch.syspath_prepend(str(_fake_dist(live, "a-plugin", "1.0")))
+    _fake_dist(staged, "a-plugin", "2.0")
+    venv_slots.mark_pending(tmp_path, ".venv-b")
+    monkeypatch.setenv("SCIQLOP_WORKSPACE_DIR", str(tmp_path))
+    monkeypatch.setattr("SciQLop.components.appstore.backend.sys.prefix", str(live))
+    return tmp_path
+
+
+def test_the_running_slot_still_has_the_old_version(staged_update):
+    from importlib.metadata import version
+    assert version("a-plugin") == "1.0"
+
+
+def test_a_staged_update_is_no_longer_listed_as_available(staged_update):
+    from SciQLop.components.appstore.backend import available_updates
+    assert available_updates([_pkg("A-plugin", "1.0", "2.0")]) == []
+
+
+def test_the_store_shows_the_staged_version_as_installed(staged_update):
+    from SciQLop.components.appstore.backend import AppStoreBackend
+    backend = AppStoreBackend(packages=[_pkg("A-plugin", "1.0", "2.0")])
+    assert json.loads(backend.get_installed_versions()) == {"A-plugin": "2.0"}
+
+
+def test_a_staged_uninstall_shows_the_plugin_as_gone(staged_update):
+    import shutil
+    from SciQLop.components.appstore.backend import AppStoreBackend
+    shutil.rmtree(staged_update / ".venv-b" / "lib")
+    (staged_update / ".venv-b").mkdir(exist_ok=True)
+    backend = AppStoreBackend(packages=[_pkg("A-plugin", "1.0", "2.0")])
+    assert json.loads(backend.get_installed_versions()) == {}
