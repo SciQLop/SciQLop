@@ -1,19 +1,19 @@
 """Hierarchical 'Copy Python code' submenu for the panel context menu.
 
   Copy Python code ▶
-      Panel "<name>"           — one SciQLop reproducer for the whole panel
-      Plot 0 (Bx, By, Bz)      — reproducer for one plot's graphs
-      Plot 1 (|B|)
+      Whole panel                  — one SciQLop reproducer for the whole panel
       ───
-      Bx ▶                     — per-graph variants from the provider
-          Reproduce in SciQLop
-          Notebook (matplotlib)
-      By ▶
-          ...
+      Bt ▶                         — one submenu per plot, titled with its graph names
+          SciQLop                  — the plot's reproducer
+          Notebook (matplotlib)    — the graph's other variants, from its provider
+      Bx, By ▶
+          SciQLop
+          Bx: Notebook (matplotlib)
+          By: Notebook (matplotlib)
 
-Aggregate items (Panel/Plot) only appear when there is at least one
-source-bound graph to reproduce. Per-graph items only appear when the graph's
-provider supplies snippets.
+The plot's SciQLop reproducer replaces each graph's own "Reproduce in SciQLop"
+variant; a graph keeps it only when the plot has no reproducer. Items only
+appear when a snippet exists; the submenu is absent when there is none.
 
 A separate "Graphs" submenu holds the `graph` menu entries, one submenu per
 graph that has some, whatever its provider.
@@ -27,10 +27,11 @@ from SciQLop.components.command_palette.menu_entries import add_menu_entries
 from SciQLop.core.menus import GRAPH
 from SciQLop.core.graph_context import context_of, graph_name, provider_for
 from SciQLop.components.plotting.panel_introspection import ordered_plots, plot_graphs
-from SciQLop.components.plotting.panel_template import PanelTemplate
 from SciQLop.components.plotting.ui.graph_context_snippets import (
-    panel_reproducer_snippet, plot_reproducer_snippet, timeseries_plots,
+    live_plot_reproducer_snippet, panel_reproducer_snippet,
 )
+
+GRAPH_SCIQLOP_VARIANT = "Reproduce in SciQLop"
 
 
 def _copy(text: str) -> None:
@@ -50,9 +51,30 @@ def _per_graph_variants(graph) -> dict:
         return {}
 
 
-def _plot_label(plot_model, plot_index: int) -> str:
-    names = ", ".join(p.label for p in plot_model.products) or "empty"
-    return f"Plot {plot_index} ({names})"
+def _plot_label(graphs) -> str:
+    return ", ".join(graph_name(g) for g in graphs)
+
+
+def _graph_items(graphs, plot_has_reproducer: bool) -> list[tuple[str, str]]:
+    prefix = len(graphs) > 1
+    return [(f"{graph_name(g)}: {label}" if prefix else label, snippet)
+            for g in graphs
+            for label, snippet in _per_graph_variants(g).items()
+            if snippet and not (plot_has_reproducer and label == GRAPH_SCIQLOP_VARIANT)]
+
+
+def _plot_items(panel, plot) -> tuple[str, list[tuple[str, str]]]:
+    """The plot's submenu title and its (label, snippet) items."""
+    graphs = plot_graphs(plot)
+    reproducer = live_plot_reproducer_snippet(panel, plot)
+    items = [("SciQLop", reproducer)] if reproducer else []
+    return _plot_label(graphs), items + _graph_items(graphs, bool(reproducer))
+
+
+def _add_copy_actions(menu, items) -> None:
+    for label, snippet in items:
+        a = menu.addAction(label)
+        a.triggered.connect(lambda _checked=False, s=snippet: _copy(s))
 
 
 def add_graph_context_actions(menu, panel) -> None:
@@ -76,20 +98,9 @@ def _add_graph_entries_menu(menu, panel) -> None:
 
 def _add_snippet_menu(menu, panel) -> None:
     """Append a 'Copy Python code ▶' submenu; no-op if no graph is eligible for any snippet."""
-    plots = timeseries_plots(PanelTemplate.from_panel(panel))
-
     panel_snippet = panel_reproducer_snippet(panel)
-    plot_snippets = [(i, plot_reproducer_snippet(panel, i)) for i, _ in enumerate(plots)]
-    plot_snippets = [(i, s) for i, s in plot_snippets if s]
-
-    graph_variants = []
-    for plot in ordered_plots(panel):
-        for g in plot_graphs(plot):
-            variants = _per_graph_variants(g)
-            if variants:
-                graph_variants.append((g, variants))
-
-    if not (panel_snippet or plot_snippets or graph_variants):
+    plots = [(title, items) for title, items in (_plot_items(panel, p) for p in ordered_plots(panel)) if items]
+    if not (panel_snippet or plots):
         return
 
     menu.addSeparator()
@@ -100,21 +111,9 @@ def _add_snippet_menu(menu, panel) -> None:
         "curve.")
 
     if panel_snippet:
-        title = panel.windowTitle() or "Panel"
-        a = sub.addAction(f'Panel "{title}"')
-        a.triggered.connect(lambda _checked=False, s=panel_snippet: _copy(s))
+        _add_copy_actions(sub, [("Whole panel", panel_snippet)])
+        if plots:
+            sub.addSeparator()
 
-    for i, snippet in plot_snippets:
-        a = sub.addAction(_plot_label(plots[i], i))
-        a.triggered.connect(lambda _checked=False, s=snippet: _copy(s))
-
-    if graph_variants and (panel_snippet or plot_snippets):
-        sub.addSeparator()
-
-    for graph, variants in graph_variants:
-        graph_sub = sub.addMenu(graph_name(graph))
-        for label, snippet in variants.items():
-            if not snippet:
-                continue
-            a = graph_sub.addAction(label)
-            a.triggered.connect(lambda _checked=False, s=snippet: _copy(s))
+    for title, items in plots:
+        _add_copy_actions(sub.addMenu(title), items)

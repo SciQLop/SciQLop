@@ -332,6 +332,8 @@ class DataProvider:
         provider can read the panel's current time range. Default returns
         {} — the consumer adds no actions. Providers override to offer
         named variants like "Reproduce in SciQLop" and "Notebook (matplotlib)".
+        The panel menu shows "Reproduce in SciQLop" only when the plot has no
+        reproducer of its own, which covers it.
         """
         return {}
 

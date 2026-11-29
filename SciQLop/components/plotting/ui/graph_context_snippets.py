@@ -75,12 +75,28 @@ def panel_reproducer_snippet(panel) -> Optional[str]:
 
 def plot_reproducer_snippet(panel, plot_index: int) -> Optional[str]:
     """Reproduce a single plot (by index) as one SciQLop script."""
-    from SciQLop.core.snippets import render_snippet
     template = PanelTemplate.from_panel(panel)
     plots = timeseries_plots(template)
     if not (0 <= plot_index < len(plots)):
         return None
-    lines, skipped = _plot_product_lines(plots[plot_index].products, plot_index=0)
+    return _plot_snippet(template, plots[plot_index])
+
+
+def live_plot_reproducer_snippet(panel, plot) -> Optional[str]:
+    """Reproduce the live time-series ``plot`` of ``panel`` as one SciQLop script; None for other plot kinds."""
+    from SciQLop.components.plotting.panel_template import _timeseries_model
+    from SciQLop.core.plot_kinds import plot_kind_of
+    if plot_kind_of(plot).id != TIMESERIES:
+        return None
+    model = _timeseries_model(plot)
+    if model is None:
+        return None
+    return _plot_snippet(PanelTemplate.from_panel(panel), model)
+
+
+def _plot_snippet(template: PanelTemplate, plot: PlotModel) -> Optional[str]:
+    from SciQLop.core.snippets import render_snippet
+    lines, skipped = _plot_product_lines(plot.products, plot_index=0)
     if not lines:
         return None
     start_iso, stop_iso = _iso_range(template)

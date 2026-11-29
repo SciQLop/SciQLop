@@ -314,57 +314,81 @@ def test_plot_function_attaches_function_context(qtbot, monkeypatch):
     assert rich.callback is my_func
 
 
-def test_add_graph_context_actions_builds_hierarchical_submenu(qtbot, monkeypatch):
-    """The right-click submenu has a single 'Copy Python code' entry that
-    contains panel/plot/per-graph items underneath.
-    """
-    import numpy as np
-    from PySide6.QtWidgets import QMenu
-    from SciQLop.components.plotting.ui.time_sync_panel import (
-        TimeSyncPanel, plot_static_data,
-    )
-    from SciQLop.components.plotting.ui.graph_context_menu import (
-        add_graph_context_actions,
-    )
+class _SnippetProvider:
+    name = "SnippetProv"
+
+    def python_snippets(self, ctx, graph=None):
+        return {"Reproduce in SciQLop": f"# graph {ctx.speasy_id}",
+                "Notebook (matplotlib)": f"# nb {ctx.speasy_id}"}
+
+
+def _bind(graph, name, panel_name):
     from SciQLop.core.graph_context import build_speasy_ctx, attach_context
+    graph.set_name(name)
+    ctx = build_speasy_ctx(graph, panel_name=panel_name, plot_index=0,
+                           speasy_id=f"x/{name}", graph_type='Line',
+                           product_path=['x', name])
+    ctx.provider_name = _SnippetProvider.name
+    attach_context(graph, ctx)
+
+
+@pytest.fixture
+def snippet_panel(qtbot):
+    """A panel with two plots: 'Bt' alone, then 'Bx' and 'By' together."""
+    import numpy as np
+    from SciQLop.components.plotting.ui.time_sync_panel import TimeSyncPanel, plot_static_data
     from SciQLop.components.plotting.backend.data_provider import providers
 
-    class _FakeProvider:
-        name = "FakeProv"
-        def python_snippets(self, ctx, graph=None):
-            return {"Reproduce in SciQLop": f"# {ctx.speasy_id}",
-                    "Notebook (matplotlib)": f"# nb {ctx.speasy_id}"}
-
-    providers["FakeProv"] = _FakeProvider()
-    panel = TimeSyncPanel('hier', show_search_overlay=False)
+    providers[_SnippetProvider.name] = _SnippetProvider()
+    panel = TimeSyncPanel('snip', show_search_overlay=False)
     qtbot.addWidget(panel)
-    _, graph = plot_static_data(panel, np.array([0.0, 1.0]), np.array([0.0, 1.0]))
-    ctx = build_speasy_ctx(graph, panel_name='hier', plot_index=0,
-                           speasy_id='x/y', graph_type='Line',
-                           product_path=['x', 'y'])
-    ctx.provider_name = "FakeProv"
-    attach_context(graph, ctx)
-    try:
-        menu = QMenu()
-        add_graph_context_actions(menu, panel)
-        # Expect exactly one submenu titled "Copy Python code"
-        copy_actions = [a for a in menu.actions()
-                        if a.menu() and a.text() == "Copy Python code"]
-        assert len(copy_actions) == 1
-        sub = copy_actions[0].menu()
-        labels = [a.text() for a in sub.actions() if a.text()]
-        # Direct items: Panel "<title>" and Plot 0 (...)
-        assert any('Panel "hier"' in l for l in labels)
-        assert any(l.startswith("Plot 0") for l in labels)
-        # Per-graph submenu titled with the graph name
-        graph_subs = [a for a in sub.actions() if a.menu() and a.menu().actions()]
-        assert graph_subs, "expected per-graph submenu"
-        graph_sub = graph_subs[0].menu()
-        graph_labels = [a.text() for a in graph_sub.actions()]
-        assert "Reproduce in SciQLop" in graph_labels
-        assert "Notebook (matplotlib)" in graph_labels
-    finally:
-        providers.pop("FakeProv", None)
+    x = np.array([0.0, 1.0])
+    _, bt = plot_static_data(panel, x, x)
+    _, bx = plot_static_data(panel, x, x)
+    _, by = plot_static_data(panel, x, x, index=1)
+    for graph, name in ((bt, "Bt"), (bx, "Bx"), (by, "By")):
+        _bind(graph, name, 'snip')
+    yield panel
+    providers.pop(_SnippetProvider.name, None)
+
+
+def _copy_menu(panel):
+    from PySide6.QtWidgets import QMenu
+    from SciQLop.components.plotting.ui.graph_context_menu import add_graph_context_actions
+    menu = QMenu(panel)
+    add_graph_context_actions(menu, panel)
+    return next(a.menu() for a in menu.actions() if a.menu() and a.text() == "Copy Python code")
+
+
+def _entries(menu):
+    return [a.text() for a in menu.actions() if not a.isSeparator()]
+
+
+def _submenu(menu, title):
+    return next(a.menu() for a in menu.actions() if a.menu() and a.text() == title)
+
+
+def test_copy_menu_lists_whole_panel_then_one_submenu_per_plot(snippet_panel):
+    sub = _copy_menu(snippet_panel)
+    assert _entries(sub) == ["Whole panel", "Bt", "Bx, By"]
+
+
+def test_copy_menu_single_graph_plot_has_sciqlop_then_graph_variants(snippet_panel):
+    plot_menu = _submenu(_copy_menu(snippet_panel), "Bt")
+    assert _entries(plot_menu) == ["SciQLop", "Notebook (matplotlib)"]
+
+
+def test_copy_menu_multi_graph_plot_prefixes_variants_with_graph_name(snippet_panel):
+    plot_menu = _submenu(_copy_menu(snippet_panel), "Bx, By")
+    assert _entries(plot_menu) == ["SciQLop", "Bx: Notebook (matplotlib)", "By: Notebook (matplotlib)"]
+
+
+def test_copy_menu_plot_sciqlop_entry_copies_the_plot_reproducer(snippet_panel):
+    from PySide6.QtWidgets import QApplication
+    plot_menu = _submenu(_copy_menu(snippet_panel), "Bx, By")
+    next(a for a in plot_menu.actions() if a.text() == "SciQLop").trigger()
+    text = QApplication.clipboard().text()
+    assert "x//Bx" in text and "x//By" in text and "x//Bt" not in text
 
 
 def test_add_graph_context_actions_omits_when_no_snippets(qtbot):
@@ -403,7 +427,7 @@ def test_add_graph_context_actions_clipboard(qtbot):
     class _FakeProvider:
         name = "ClipProv"
         def python_snippets(self, ctx, graph=None):
-            return {"Reproduce in SciQLop": "PASTE_ME"}
+            return {"Reproduce in SciQLop": "# graph", "Notebook (matplotlib)": "PASTE_ME"}
 
     providers["ClipProv"] = _FakeProvider()
     panel = TimeSyncPanel('clip', show_search_overlay=False)
@@ -421,9 +445,9 @@ def test_add_graph_context_actions_clipboard(qtbot):
         sub = next(a.menu() for a in sub_actions
                    if a.menu() and a.text() == "Copy Python code")
         sub_inner_actions = list(sub.actions())
-        graph_sub = next(a.menu() for a in sub_inner_actions
-                         if a.menu() and a.menu().actions())
-        graph_sub.actions()[0].trigger()
+        plot_sub = next(a.menu() for a in sub_inner_actions
+                        if a.menu() and a.menu().actions())
+        next(a for a in plot_sub.actions() if a.text() == "Notebook (matplotlib)").trigger()
         assert QApplication.clipboard().text() == "PASTE_ME"
     finally:
         providers.pop("ClipProv", None)
