@@ -20,25 +20,9 @@ log = getLogger(__name__)
 _HIT_TOLERANCE_PX = 3  # a zero-length event is still a target
 
 
-def _cursor_time(plot) -> float | None:
-    """The time under the mouse in *plot*, from its crosshair: None while the crosshair is off."""
-    key = getattr(plot, "crosshair_key", None)
-    t = key() if callable(key) else key
-    return None if t is None or t != t else t
-
-
-def _events_at_time(plot, events, t: float) -> list[CatalogEvent]:
-    r = plot.time_axis().range()
-    tolerance = _HIT_TOLERANCE_PX * (r.stop() - r.start()) / max(plot.width(), 1)
+def _events_at_time(plot, events, t: float, x: int) -> list[CatalogEvent]:
+    tolerance = abs(plot.key_at_pixel(x + _HIT_TOLERANCE_PX) - t)
     return [e for e in events if e.start.timestamp() - tolerance <= t <= e.stop.timestamp() + tolerance]
-
-
-def _covers_pixel(span, x: int) -> bool:
-    """simplify: a span's pixels count from the plot area's left edge, *x* from the plot widget's,
-    so this is off by the y axis' width and misses short events; only used with the crosshair off.
-    Upgrade path: a SciQLopPlots pixel -> time mapping per plot, or pixels in widget coordinates."""
-    r = span.pixel_key_range()
-    return r.start() - _HIT_TOLERANCE_PX <= x <= r.stop() + _HIT_TOLERANCE_PX
 
 
 def _format_tooltip(event: CatalogEvent, catalog_name: str) -> str:
@@ -69,6 +53,7 @@ class CatalogOverlay(QObject):
     """Draws events from one Catalog as vertical spans on a TimeSyncPanel."""
 
     event_clicked = Signal(object)  # CatalogEvent
+    event_menu_requested = Signal(object)  # CatalogEvent, left-clicked without a drag
     selection_changed = Signal()
 
     def __init__(self, catalog: Catalog, panel, parent: QObject | None = None):
@@ -251,6 +236,8 @@ class CatalogOverlay(QObject):
         span.selection_changed.connect(_on_selection)
         _on_delete = lambda e=event: self.delete_event(e)
         span.delete_requested.connect(_on_delete)
+        _on_click = lambda _pos, button, e=event: self._on_span_clicked(button, e)
+        span.clicked.connect(_on_click)
         self._event_connections[event.uuid] = [
             (event.range_changed, _on_event_changed),
             (event.range_changed, _refresh_tooltip),
@@ -258,6 +245,7 @@ class CatalogOverlay(QObject):
             (span.range_changed, _on_span_changed),
             (span.selection_changed, _on_selection),
             (span.delete_requested, _on_delete),
+            (span.clicked, _on_click),
         ]
         return span
 
@@ -348,27 +336,20 @@ class CatalogOverlay(QObject):
             self._catalog.provider.remove_event(self._catalog, event)
 
     def events_at(self, plot, x: int) -> list[CatalogEvent]:
-        """Events whose span covers pixel column *x* (plot coordinates) of *plot*. The crosshair's time
-        is exact on every plot; SciQLopPlots only gives span pixels in another frame (see _covers_pixel)."""
-        if not self._spans_visible:
+        """Events whose span covers pixel column *x* (plot widget coordinates) of *plot*."""
+        t = plot.key_at_pixel(x)
+        if not self._spans_visible or t != t:
             return []
-        t = _cursor_time(plot)
-        if t is not None:
-            return _events_at_time(plot, self._event_by_span_id.values(), t)
-        return [self._event_by_span_id[s.id] for s in self._span_collection.spans()
-                if s.id in self._event_by_span_id and _covers_pixel(s, x)]
+        return _events_at_time(plot, self._event_by_span_id.values(), t, x)
 
     def selected_event(self) -> CatalogEvent | None:
         return next((self._event_by_span_id[s.id] for s in self._span_collection.spans()
                      if s.selected and s.id in self._event_by_span_id), None)
 
-    def span_center_pixel(self, event: CatalogEvent) -> float | None:
-        """simplify: counted from the plot area's left edge, not the widget's (see _covers_pixel)."""
-        span = self._span_collection.span(event.uuid)
-        if span is None:
-            return None
-        r = span.pixel_key_range()
-        return (r.start() + r.stop()) / 2
+    def _on_span_clicked(self, button, event: CatalogEvent) -> None:
+        # A right-click already opens the panel's menu through its context-menu event.
+        if button == Qt.MouseButton.LeftButton:
+            self.event_menu_requested.emit(event)
 
     def _on_span_selected(self, selected: bool, event: CatalogEvent) -> None:
         if selected:

@@ -1,5 +1,5 @@
 """Real mouse clicks on a catalog event's span, sent through the window like a user's: a right-click
-opens that event's menu, and a left-click never moves the event by accident.
+or a left-click opens that event's menu, and a click never moves the event by accident.
 Where the span is comes from the screen (a framebuffer diff with the spans hidden), not from SciQLop
 or SciQLopPlots geometry, so a wrong hit-test frame can't hide behind a matching wrong position."""
 from datetime import datetime, timedelta, timezone
@@ -93,8 +93,8 @@ def shown_menus(monkeypatch, short_event_scene):
     panel = short_event_scene[0]
     menus = []
 
-    def build_only(self, global_pos, source=None):
-        menu = self._build_context_menu(source, global_pos)
+    def build_only(self, global_pos, source=None, hit=None):
+        menu = self._build_context_menu(source, global_pos, hit)
         menus.append([a.text() for a in menu.actions() if not a.isSeparator()])
     monkeypatch.setattr(type(panel), "_show_context_menu", build_only)
     return menus
@@ -107,6 +107,41 @@ def test_a_right_click_on_a_short_event_opens_its_menu(qtbot, short_event_scene,
     _window_press_release(qtbot, canvas, _drawn_span_center(qtbot, panel, catalog, canvas),
                           Qt.MouseButton.RightButton)
     assert shown_menus and shown_menus[-1][0] == "Event: shock"
+
+
+@pytest.mark.parametrize("plot_index", [0, 1], ids=["line plot", "spectrogram"])
+@pytest.mark.parametrize("mode", ["VIEW", "EDIT"])
+def test_a_left_click_on_a_short_event_opens_its_menu(qtbot, short_event_scene, shown_menus, plot_index, mode):
+    from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
+    panel, _, catalog, event = short_event_scene
+    panel.catalog_manager.mode = getattr(InteractionMode, mode)
+    canvas = _canvas(_plots(panel)[plot_index])
+    before = _range(event)
+    _window_press_release(qtbot, canvas, _drawn_span_center(qtbot, panel, catalog, canvas),
+                          Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: len(shown_menus) == 1, timeout=1000)
+    assert shown_menus[0][0] == "Event: shock"
+    assert _range(event) == before
+
+
+def test_a_left_click_beside_an_event_opens_no_menu(qtbot, short_event_scene, shown_menus):
+    panel, _, catalog, _ = short_event_scene
+    canvas = _canvas(_plots(panel)[0])
+    beside = _drawn_span_center(qtbot, panel, catalog, canvas) - QPoint(40, 0)
+    _window_press_release(qtbot, canvas, beside, Qt.MouseButton.LeftButton)
+    qtbot.wait(150)
+    assert shown_menus == []
+
+
+def test_a_drag_in_edit_mode_opens_no_menu(qtbot, short_event_scene, shown_menus):
+    from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
+    panel, _, catalog, _ = short_event_scene
+    panel.catalog_manager.mode = InteractionMode.EDIT
+    canvas = _canvas(_plots(panel)[0])
+    _window_press_release(qtbot, canvas, _drawn_span_center(qtbot, panel, catalog, canvas),
+                          Qt.MouseButton.LeftButton, drag_px=40)
+    qtbot.wait(150)
+    assert shown_menus == []
 
 
 def test_a_right_click_beside_a_short_event_has_no_event_section(qtbot, short_event_scene, shown_menus):
@@ -123,7 +158,7 @@ def _range(event):
 
 @pytest.mark.parametrize("mode", ["VIEW", "JUMP"])
 @pytest.mark.parametrize("drag_px", [0, 2, 40])
-def test_a_span_never_moves_outside_edit_mode(qtbot, short_event_scene, mode, drag_px):
+def test_a_span_never_moves_outside_edit_mode(qtbot, short_event_scene, shown_menus, mode, drag_px):
     from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
     panel, _, catalog, event = short_event_scene
     panel.catalog_manager.mode = getattr(InteractionMode, mode)
@@ -135,7 +170,7 @@ def test_a_span_never_moves_outside_edit_mode(qtbot, short_event_scene, mode, dr
     assert _range(event) == before
 
 
-def test_a_click_in_edit_mode_leaves_the_event_exactly_where_it_was(qtbot, short_event_scene):
+def test_a_click_in_edit_mode_leaves_the_event_exactly_where_it_was(qtbot, short_event_scene, shown_menus):
     from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
     panel, _, catalog, event = short_event_scene
     panel.catalog_manager.mode = InteractionMode.EDIT
@@ -146,9 +181,7 @@ def test_a_click_in_edit_mode_leaves_the_event_exactly_where_it_was(qtbot, short
     assert _range(event) == before
 
 
-@pytest.mark.xfail(strict=True, reason="SciQLopPlots 0.53 starts a span drag on the first pixel of motion; "
-                                       "needs a drag threshold there (startDragDistance)")
-def test_a_click_that_jitters_two_pixels_in_edit_mode_does_not_move_the_event(qtbot, short_event_scene):
+def test_a_click_that_jitters_two_pixels_in_edit_mode_does_not_move_the_event(qtbot, short_event_scene, shown_menus):
     from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
     panel, _, catalog, event = short_event_scene
     panel.catalog_manager.mode = InteractionMode.EDIT
@@ -160,7 +193,7 @@ def test_a_click_that_jitters_two_pixels_in_edit_mode_does_not_move_the_event(qt
     assert _range(event) == before
 
 
-def test_a_real_drag_in_edit_mode_still_changes_the_event(qtbot, short_event_scene):
+def test_a_real_drag_in_edit_mode_still_changes_the_event(qtbot, short_event_scene, shown_menus):
     from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
     panel, _, catalog, event = short_event_scene
     panel.catalog_manager.mode = InteractionMode.EDIT
@@ -169,3 +202,40 @@ def test_a_real_drag_in_edit_mode_still_changes_the_event(qtbot, short_event_sce
     _window_press_release(qtbot, canvas, _drawn_span_center(qtbot, panel, catalog, canvas),
                           Qt.MouseButton.LeftButton, drag_px=40)
     qtbot.waitUntil(lambda: _range(event) != before, timeout=1000)  # moved, or resized: the span is narrow
+
+
+def _close_the_menu_when_it_opens(qtbot):
+    """A real menu opens and blocks in exec(); this closes it, like Escape or a click elsewhere."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+    seen = []
+
+    def close_popup():
+        popup = QApplication.activePopupWidget()
+        if popup is not None:
+            seen.append(popup)
+            popup.close()
+    timer = QTimer()
+    timer.timeout.connect(close_popup)
+    timer.start(50)
+    return seen, timer
+
+
+@pytest.mark.parametrize("button", [Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton], ids=["left", "right"])
+def test_hovering_after_the_event_menu_closes_leaves_the_event_where_it_was(qtbot, short_event_scene, button):
+    from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
+    panel, _, catalog, event = short_event_scene
+    panel.catalog_manager.mode = InteractionMode.EDIT
+    canvas = _canvas(_plots(panel)[0])
+    center = _drawn_span_center(qtbot, panel, catalog, canvas)
+    before = _range(event)
+    seen, timer = _close_the_menu_when_it_opens(qtbot)
+    _window_press_release(qtbot, canvas, center, button)
+    qtbot.waitUntil(lambda: bool(seen), timeout=2000)
+    timer.stop()
+    window = canvas.window().windowHandle()
+    for dx in range(-60, 61, 6):
+        QTest.mouseMove(window, canvas.mapTo(canvas.window(), center + QPoint(dx, 0)))
+        qtbot.wait(10)
+    qtbot.wait(150)
+    assert _range(event) == before

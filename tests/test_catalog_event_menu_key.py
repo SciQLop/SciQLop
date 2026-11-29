@@ -39,6 +39,13 @@ def plot_and_span(qtbot, short_event_scene):
     return canvas, center
 
 
+def _select_by_click(qtbot, canvas, center, opened_menus):
+    """A left-click selects the span and opens its menu; only the key's menu counts below."""
+    _window_press_release(qtbot, canvas, center, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: len(opened_menus) == 1, timeout=1000)
+    opened_menus.clear()
+
+
 def _press(qtbot, canvas, key_name):
     key, modifiers = KEYS[key_name]
     QTest.keyClick(canvas.window().windowHandle(), key, modifiers)
@@ -50,7 +57,7 @@ def test_the_key_opens_the_selected_events_menu_at_its_span(qtbot, short_event_s
                                                             opened_menus, key_name):
     from PySide6.QtGui import QCursor
     canvas, center = plot_and_span
-    _window_press_release(qtbot, canvas, center, Qt.MouseButton.LeftButton)  # selects the span
+    _select_by_click(qtbot, canvas, center, opened_menus)
     QCursor.setPos(canvas.mapToGlobal(QPoint(-50, -50)))  # the mouse is elsewhere: the menu goes to the span
     qtbot.wait(100)
     _press(qtbot, canvas, key_name)
@@ -59,16 +66,14 @@ def test_the_key_opens_the_selected_events_menu_at_its_span(qtbot, short_event_s
     assert texts[0] == "Event: shock" and "Show attributes…" in texts
     at = canvas.mapFromGlobal(pos)
     assert abs(at.y() - canvas.height() // 2) <= 2
-    # simplify: SciQLopPlots gives the span's pixels from the plot area's left edge, so the menu
-    # lands up to the y axis' width left of the span's centre.
-    assert -80 <= at.x() - center.x() <= 2
+    assert abs(at.x() - center.x()) <= 2
 
 
 def test_the_menu_opens_at_the_mouse_when_it_is_over_the_event(qtbot, short_event_scene, plot_and_span,
                                                                opened_menus):
     from PySide6.QtGui import QCursor
     canvas, center = plot_and_span
-    _window_press_release(qtbot, canvas, center, Qt.MouseButton.LeftButton)
+    _select_by_click(qtbot, canvas, center, opened_menus)
     QCursor.setPos(canvas.mapToGlobal(center + QPoint(3, 10)))
     qtbot.waitUntil(lambda: canvas.mapFromGlobal(QCursor.pos()) == center + QPoint(3, 10), timeout=1000)
     qtbot.wait(100)
@@ -86,7 +91,7 @@ def test_the_key_does_nothing_without_a_selected_event(qtbot, short_event_scene,
 
 def test_the_key_does_nothing_once_the_event_is_deselected(qtbot, short_event_scene, plot_and_span, opened_menus):
     canvas, center = plot_and_span
-    _window_press_release(qtbot, canvas, center, Qt.MouseButton.LeftButton)
+    _select_by_click(qtbot, canvas, center, opened_menus)
     _window_press_release(qtbot, canvas, center - QPoint(200, 0), Qt.MouseButton.LeftButton)
     _press(qtbot, canvas, "Menu")
     assert opened_menus == []

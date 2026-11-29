@@ -1056,11 +1056,19 @@ def _arity(kind, spectrogram: Optional[bool]) -> Optional[int]:
     return kind.arity if kind is not None else None
 
 
-def _event_menu_point(plot, overlay, event) -> QPoint:
+def _pixel_at_key(plot, t: float) -> float | None:
+    """Inverse of plot.key_at_pixel for the time axis, which is linear: two samples give the line."""
+    k0, k1 = plot.key_at_pixel(0), plot.key_at_pixel(plot.width())
+    if not math.isfinite(k1 - k0) or k1 == k0:
+        return None
+    return (t - k0) * plot.width() / (k1 - k0)
+
+
+def _event_menu_point(plot, event) -> QPoint:
     """Where the keyboard opens an event's menu: its span's centre, half-way down *plot*;
     the plot's left edge when the span is off screen."""
-    x = overlay.span_center_pixel(event)
-    x = 0 if x is None or x != x else min(max(round(x), 0), plot.width() - 1)
+    x = _pixel_at_key(plot, (event.start.timestamp() + event.stop.timestamp()) / 2)
+    x = 0 if x is None else min(max(round(x), 0), plot.width() - 1)
     return QPoint(x, plot.height() // 2)
 
 
@@ -1532,6 +1540,14 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
                                  for sid in ("panel.event_menu", "panel.event_menu_alt")]
         self._catalog_manager.event_selection_changed.connect(self._update_event_menu_keys)
         self._update_event_menu_keys()
+        self._catalog_manager.event_menu_requested.connect(self._on_event_menu_requested)
+
+    def _on_event_menu_requested(self, overlay, event):
+        """A left-click on an event opens its menu at the mouse. Queued: the click comes from inside
+        SciQLopPlots' mouse handling, and the menu's actions may delete the span it is running in."""
+        from PySide6.QtGui import QCursor
+        QTimer.singleShot(0, self, lambda: self._show_context_menu(
+            QCursor.pos(), QApplication.widgetAt(QCursor.pos()), (overlay, event)))
 
     def _update_event_menu_keys(self):
         selected = self._catalog_manager.selected_event() is not None
@@ -1552,7 +1568,7 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
         under = self._event_under(QApplication.widgetAt(cursor), cursor)
         if under is not None and under[1] is hit[1]:
             return cursor
-        return plot.mapToGlobal(_event_menu_point(plot, *hit))
+        return plot.mapToGlobal(_event_menu_point(plot, hit[1]))
 
     def _build_context_menu(self, source=None, global_pos=None, hit=None):
         """*hit*: the (overlay, event) whose entries come first; by default the one under *global_pos*."""
