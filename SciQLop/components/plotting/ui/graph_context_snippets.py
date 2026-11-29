@@ -14,6 +14,7 @@ from typing import Optional
 
 from SciQLop.components.plotting.panel_template import PanelTemplate, PlotModel, ProductModel
 from SciQLop.core.plot_kinds import TIMESERIES
+from SciQLop.core.source_kinds import VP, canonical_id
 
 
 def _iso_range(template: PanelTemplate) -> tuple[str, str]:
@@ -49,6 +50,21 @@ def _plot_product_lines(products: list[ProductModel], plot_index: int) -> tuple[
     return lines, skipped
 
 
+def _vp_setup_lines(product: ProductModel) -> list[str]:
+    from SciQLop.components.plotting.backend.data_provider import providers
+    from SciQLop.components.plotting.backend.easy_provider import EasyProvider
+    from SciQLop.core.snippets import format_product_path
+    owners = (p for p in providers.values()
+              if isinstance(p, EasyProvider) and format_product_path(p.path) == product.path)
+    return next((p.python_setup_lines() for p in owners), [])
+
+
+def _setup_lines(products: list[ProductModel]) -> list[str]:
+    """Import (or re-run) lines for the virtual products among ``products``, each once."""
+    vps = (p for p in products if p.kind and canonical_id(p.kind) == VP and p.path)
+    return list(dict.fromkeys(line for p in vps for line in _vp_setup_lines(p)))
+
+
 def panel_reproducer_snippet(panel) -> Optional[str]:
     """Reproduce every plot+graph in ``panel`` as one SciQLop script.
 
@@ -59,7 +75,8 @@ def panel_reproducer_snippet(panel) -> Optional[str]:
     template = PanelTemplate.from_panel(panel)
     plot_lines: list[str] = []
     skipped: list[str] = []
-    for i, plot in enumerate(timeseries_plots(template)):
+    plots = timeseries_plots(template)
+    for i, plot in enumerate(plots):
         lines, plot_skipped = _plot_product_lines(plot.products, plot_index=i)
         plot_lines.extend(lines)
         skipped.extend(plot_skipped)
@@ -69,6 +86,7 @@ def panel_reproducer_snippet(panel) -> Optional[str]:
     return render_snippet(
         "panel_reproducer.j2",
         start_iso=start_iso, stop_iso=stop_iso,
+        setup_lines=_setup_lines([product for plot in plots for product in plot.products]),
         plot_lines=plot_lines, skipped=skipped,
     )
 
@@ -103,5 +121,6 @@ def _plot_snippet(template: PanelTemplate, plot: PlotModel) -> Optional[str]:
     return render_snippet(
         "plot_reproducer.j2",
         start_iso=start_iso, stop_iso=stop_iso,
+        setup_lines=_setup_lines(plot.products),
         plot_lines=lines, skipped=skipped,
     )

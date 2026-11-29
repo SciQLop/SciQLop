@@ -1,5 +1,9 @@
+{% for line in setup_lines %}
+{{ line }}
+{% endfor %}
 {% include "sciqlop_panel.j2" %}
-from {{ module }} import {{ qualname }}
+{% if qualname %}
 
 # Manual fetch: data = {{ qualname }}(start, stop{% if knobs %}, {{ knobs_kwarg }}={{ knobs }}{% endif %})
+{% endif %}
 panel.plot_product("{{ product_path }}")

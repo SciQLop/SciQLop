@@ -344,15 +344,25 @@ def {self.name}(start: float, stop: float) -> Optional[SpeasyVariable]:
     def labels(self, node) -> List[str]:
         return node.metadata().get("components", "").split(';')
 
-    def python_snippets(self, ctx, graph=None) -> dict:
-        if ctx.kind != VP or self._callback is None:
-            return {}
+    def python_setup_lines(self) -> list[str]:
+        """Lines a snippet needs before plotting this product: the callback's import, or a comment saying
+        to re-run the cell that registered it when it cannot be imported by name."""
         cb = self._callback
-        mod_name = getattr(cb, "__module__", None)
-        qualname = getattr(cb, "__qualname__", None)
-        if not (mod_name and qualname):
-            return {}
+        mod_name, qualname = getattr(cb, "__module__", None), getattr(cb, "__qualname__", None)
+        if cb is None or not (mod_name and qualname):
+            return []
         from SciQLop.core.graph_context import _is_importable
+        if _is_importable(mod_name, qualname, cb):
+            return [f"from {mod_name} import {qualname.split('.')[0]}"]
+        from SciQLop.core.snippets import format_product_path
+        return [f"# Virtual product '{format_product_path(self._path)}': callback '{mod_name}.{qualname}' "
+                "is not importable from its module.",
+                "# Re-execute the cell that registered it before running this snippet."]
+
+    def python_snippets(self, ctx, graph=None) -> dict:
+        setup_lines = self.python_setup_lines() if ctx.kind == VP else []
+        if not setup_lines:
+            return {}
         from SciQLop.core.snippets import render_snippet, format_product_path
         from datetime import datetime, timedelta, timezone
 
@@ -372,14 +382,13 @@ def {self.name}(start: float, stop: float) -> Optional[SpeasyVariable]:
             start_iso, stop_iso = (now - timedelta(days=1)).isoformat(), now.isoformat()
 
         product_path = format_product_path(ctx.product_path) or format_product_path(self._path)
-        template = ("vp_reproducer.j2" if _is_importable(mod_name, qualname, cb)
-                    else "vp_reproducer_unimportable.j2")
+        importable = not setup_lines[0].startswith("#")
         snippet = render_snippet(
-            template,
+            "vp_reproducer.j2",
             start_iso=start_iso,
             stop_iso=stop_iso,
-            module=mod_name,
-            qualname=qualname,
+            setup_lines=setup_lines,
+            qualname=self._callback.__qualname__ if importable else None,
             product_path=product_path,
             knobs=repr(ctx.knobs) if ctx.knobs else None,
             knobs_kwarg=self._knobs_kwarg_name,
