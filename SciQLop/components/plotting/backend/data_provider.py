@@ -337,10 +337,11 @@ class DataProvider:
         """
         return {}
 
-    def python_notebook_snippet(self, ctxs: list, graph=None) -> Optional[str]:
-        """One standalone notebook snippet plotting all of ``ctxs`` (this
-        provider's curves of one plot) on one axes, or None when this provider
-        has none. ``graph`` is one of the plot's graphs, for its time range.
+    def python_notebook_part(self, ctxs: list):
+        """A ``SciQLop.core.snippets.NotebookPart`` drawing all of ``ctxs`` (this
+        provider's curves of one plot) on the matplotlib axes ``ax``, or None
+        when this provider has no notebook version of them. SciQLop builds the
+        figure around it, for one plot or for the whole panel.
         """
         return None
 

@@ -15,6 +15,9 @@ from typing import Optional
 from SciQLop.components.plotting.panel_template import PanelTemplate, PlotModel, ProductModel
 from SciQLop.core.plot_kinds import TIMESERIES
 from SciQLop.core.source_kinds import VP, canonical_id
+from SciQLop.components.sciqlop_logging import getLogger
+
+log = getLogger(__name__)
 
 
 def _iso_range(template: PanelTemplate) -> tuple[str, str]:
@@ -124,3 +127,48 @@ def _plot_snippet(template: PanelTemplate, plot: PlotModel) -> Optional[str]:
         setup_lines=_setup_lines(plot.products),
         plot_lines=lines, skipped=skipped,
     )
+
+
+def _provider_part(provider, ctxs):
+    try:
+        return provider.python_notebook_part(ctxs)
+    except Exception:
+        log.debug("python_notebook_part failed for %s", provider.name, exc_info=True)
+        return None
+
+
+def plot_notebook_part(plot):
+    """Every provider's notebook part for its curves of ``plot``, merged onto one axes; None when none has one."""
+    from SciQLop.components.plotting.panel_introspection import plot_graphs
+    from SciQLop.core.graph_context import context_of, provider_for
+    from SciQLop.core.snippets import merge_notebook_parts
+    groups: dict = {}
+    for ctx in filter(None, map(context_of, plot_graphs(plot))):
+        provider = provider_for(ctx)
+        if provider is not None:
+            groups.setdefault(provider.name, (provider, []))[1].append(ctx)
+    return merge_notebook_parts(_provider_part(provider, ctxs) for provider, ctxs in groups.values())
+
+
+def _plot_label(plot) -> str:
+    from SciQLop.components.plotting.panel_introspection import plot_graphs
+    from SciQLop.core.graph_context import graph_name
+    return ", ".join(graph_name(g) for g in plot_graphs(plot)) or "empty plot"
+
+
+def _notebook(panel, slots) -> Optional[str]:
+    from SciQLop.core.snippets import render_notebook
+    if not any(part for _, part in slots):
+        return None
+    return render_notebook(slots, *_iso_range(PanelTemplate.from_panel(panel)))
+
+
+def plot_notebook_snippet(panel, plot) -> Optional[str]:
+    """A matplotlib notebook snippet drawing ``plot``'s curves on one axes, over the panel's time range."""
+    return _notebook(panel, [(_plot_label(plot), plot_notebook_part(plot))])
+
+
+def panel_notebook_snippet(panel) -> Optional[str]:
+    """A matplotlib notebook snippet with one subplot per plot of ``panel``, in panel order, sharing x."""
+    from SciQLop.components.plotting.panel_introspection import ordered_plots
+    return _notebook(panel, [(_plot_label(plot), plot_notebook_part(plot)) for plot in ordered_plots(panel)])

@@ -1,0 +1,27 @@
+{% for line in imports %}
+{{ line }}
+{% endfor %}
+import matplotlib.pyplot as plt
+
+start = "{{ start_iso }}"
+stop  = "{{ stop_iso }}"
+
+{% if slots | length == 1 %}
+fig, ax = plt.subplots()
+{% for line in slots[0].lines %}
+{{ line }}
+{% endfor %}
+{% else %}
+fig, axes = plt.subplots({{ slots | length }}, 1, sharex=True, figsize=(10, {{ 2.5 * (slots | length) }}))
+{% for slot in slots %}
+
+ax = axes[{{ loop.index0 }}]
+{% for line in slot.lines %}
+{{ line }}
+{% else %}
+# {{ slot.label }}: no notebook version (virtual products, static or function data)
+{% endfor %}
+{% endfor %}
+{% endif %}
+fig.autofmt_xdate()
+plt.show()

@@ -63,28 +63,28 @@ def test_speasy_matplotlib_snippet_imports_pyplot_and_plots():
     assert "plt.show()" in s
 
 
-def test_speasy_notebook_snippet_plots_every_curve_on_one_axes():
+def test_speasy_notebook_part_draws_every_curve_on_the_given_axes():
     from SciQLop.plugins.speasy_provider.speasy_provider import SpeasyPlugin
     p = SpeasyPlugin.__new__(SpeasyPlugin)
     p._name = "Speasy"
     ctxs = [GraphContext(kind="speasy", graph_id=f"g{i}", panel_name="P", plot_index=0, graph_type="Line",
                          speasy_id=sid, provider_name="Speasy")
             for i, sid in enumerate(["amda/imf", "amda/imf_gsm"])]
-    s = p.python_notebook_snippet(ctxs)
-    assert s.count("import speasy as spz") == 1
-    assert s.count("plt.subplots()") == 1
-    assert 'spz.get_data("amda/imf", start, stop)' in s
-    assert 'spz.get_data("amda/imf_gsm", start, stop)' in s
-    compile(s, "<snippet>", "exec")
+    part = p.python_notebook_part(ctxs)
+    body = "\n".join(part.lines)
+    assert part.imports == ["import speasy as spz"]
+    assert 'spz.get_data("amda/imf", start, stop)' in body
+    assert 'spz.get_data("amda/imf_gsm", start, stop)' in body
+    assert "ax=ax" in body and "subplots" not in body
 
 
-def test_speasy_notebook_snippet_skips_curves_it_does_not_own():
+def test_speasy_notebook_part_skips_curves_it_does_not_own():
     from SciQLop.plugins.speasy_provider.speasy_provider import SpeasyPlugin
     p = SpeasyPlugin.__new__(SpeasyPlugin)
     p._name = "Speasy"
     vp = GraphContext(kind="vp", graph_id="g", panel_name="P", plot_index=0, graph_type="Line",
                       vp_path="root/x", provider_name="x-1")
-    assert p.python_notebook_snippet([vp]) is None
+    assert p.python_notebook_part([vp]) is None
 
 
 def test_speasy_sciqlop_snippet_includes_knobs_when_set():

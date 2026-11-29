@@ -321,8 +321,9 @@ class _SnippetProvider:
         return {"Reproduce in SciQLop": f"# graph {ctx.speasy_id}",
                 "Notebook (matplotlib)": f"# nb {ctx.speasy_id}"}
 
-    def python_notebook_snippet(self, ctxs, graph=None):
-        return "# nb " + ",".join(c.speasy_id for c in ctxs)
+    def python_notebook_part(self, ctxs):
+        from SciQLop.core.snippets import NotebookPart
+        return NotebookPart(imports=["import fake"], lines=["# nb " + ",".join(c.speasy_id for c in ctxs)])
 
 
 def _bind(graph, name, panel_name):
@@ -379,12 +380,13 @@ def _plot(panel, index):
 
 
 def test_copy_menu_outside_any_plot_offers_only_the_whole_panel(snippet_panel):
-    assert _entries(_copy_menu(snippet_panel)) == ["Whole panel"]
+    assert _entries(_copy_menu(snippet_panel)) == ["Whole panel", "Whole panel as a notebook (matplotlib)"]
 
 
 def test_copy_menu_offers_the_plot_under_the_mouse(snippet_panel):
     sub = _copy_menu(snippet_panel, _plot(snippet_panel, 1))
-    assert _entries(sub) == ["Whole panel", "This plot (Bx, By)", "This plot as a notebook (matplotlib)"]
+    assert _entries(sub) == ["Whole panel", "Whole panel as a notebook (matplotlib)",
+                             "This plot (Bx, By)", "This plot as a notebook (matplotlib)"]
 
 
 def test_copy_menu_this_plot_copies_only_that_plot(snippet_panel):
@@ -394,7 +396,14 @@ def test_copy_menu_this_plot_copies_only_that_plot(snippet_panel):
 
 def test_copy_menu_notebook_is_one_snippet_for_all_curves_of_the_plot(snippet_panel):
     text = _trigger(_copy_menu(snippet_panel, _plot(snippet_panel, 1)), "This plot as a notebook (matplotlib)")
-    assert text == "# nb x/Bx,x/By"
+    assert "# nb x/Bx,x/By" in text and "x/Bt" not in text and text.count("subplots") == 1
+
+
+def test_copy_menu_whole_panel_notebook_has_one_subplot_per_plot(snippet_panel):
+    text = _trigger(_copy_menu(snippet_panel), "Whole panel as a notebook (matplotlib)")
+    assert "plt.subplots(2, 1, sharex=True" in text
+    assert text.index("# nb x/Bt") < text.index("# nb x/Bx,x/By")
+    assert text.count("import fake") == 1
 
 
 def test_panel_context_menu_passes_the_right_clicked_plot(snippet_panel):

@@ -360,18 +360,27 @@ def _speasy_sciqlop_snippet(ctx, graph=None) -> str:
     )
 
 
+def _get_data_call(ctx) -> str:
+    kwargs = speasy_kwargs(ctx.speasy_id, ctx.knobs)
+    extra = "".join(f", {k}={v!r}" for k, v in kwargs.items())
+    return f'spz.get_data("{ctx.speasy_id}", start, stop{extra})'
+
+
+def _speasy_notebook_part(ctxs):
+    """speasy.get_data for each ctx, all drawn on the axes ``ax``."""
+    from SciQLop.core.snippets import NotebookPart
+    if len(ctxs) == 1:
+        lines = [f"v = {_get_data_call(ctxs[0])}", "v.plot(ax=ax)"]
+    else:
+        lines = ["variables = [", *(f"    {_get_data_call(ctx)}," for ctx in ctxs), "]",
+                 "for v in variables:", "    v.plot(ax=ax)"]
+    return NotebookPart(imports=["import speasy as spz"], lines=lines)
+
+
 def _speasy_matplotlib_snippet(ctxs, graph=None) -> str:
     """Standalone notebook snippet: speasy.get_data for each ctx, all plotted on one matplotlib axes."""
-    from SciQLop.core.snippets import render_snippet
-    start_iso, stop_iso = _resolve_iso_range(graph)
-    variables = [(ctx.speasy_id, speasy_kwargs(ctx.speasy_id, ctx.knobs)) for ctx in ctxs]
-    return render_snippet(
-        "notebook_matplotlib.j2",
-        start_iso=start_iso,
-        stop_iso=stop_iso,
-        variables=[{"speasy_id": sid, "kwargs": ", ".join(f"{k}={v!r}" for k, v in kw.items())}
-                   for sid, kw in variables],
-    )
+    from SciQLop.core.snippets import render_notebook
+    return render_notebook([("", _speasy_notebook_part(ctxs))], *_resolve_iso_range(graph))
 
 
 def _index_to_dict(index) -> dict:
@@ -559,9 +568,9 @@ class SpeasyPlugin(DataProvider):
             "Notebook (matplotlib)": _speasy_matplotlib_snippet([ctx], graph),
         }
 
-    def python_notebook_snippet(self, ctxs, graph=None):
+    def python_notebook_part(self, ctxs):
         own = [ctx for ctx in ctxs if ctx.kind == SPEASY and ctx.speasy_id]
-        return _speasy_matplotlib_snippet(own, graph) if own else None
+        return _speasy_notebook_part(own) if own else None
 
     def extended_metadata(self, ctx) -> dict:
         if ctx.kind != SPEASY or not ctx.speasy_id:
