@@ -42,6 +42,7 @@ class PanelCatalogManager(QObject):
     event_clicked = Signal(object)  # CatalogEvent
     catalog_event_clicked = Signal(object, object)  # Catalog, CatalogEvent
     catalog_added = Signal(object)  # Catalog, once its overlay exists
+    event_selection_changed = Signal()
 
     def __init__(self, panel, parent: QObject | None = None):
         super().__init__(parent or panel)
@@ -110,6 +111,7 @@ class PanelCatalogManager(QObject):
         overlay = CatalogOverlay(catalog=catalog, panel=self._panel, parent=self)
         overlay.spans_visible = show_spans
         overlay.event_clicked.connect(lambda event, c=catalog: self._on_event_clicked(event, c))
+        overlay.selection_changed.connect(self.event_selection_changed)
         self._overlays[catalog.uuid] = overlay
         # Apply current mode
         if self._mode == InteractionMode.EDIT:
@@ -137,6 +139,11 @@ class PanelCatalogManager(QObject):
         narrowest one when spans overlap, as it is the hardest to reach any other way."""
         hits = [(overlay, event) for overlay in self._overlays.values() for event in overlay.events_at(plot, x)]
         return min(hits, key=lambda hit: hit[1].stop - hit[1].start, default=None)
+
+    def selected_event(self) -> tuple[CatalogOverlay, CatalogEvent] | None:
+        """The event whose span is selected on this panel, with its overlay."""
+        return next(((overlay, event) for overlay in self._overlays.values()
+                     if (event := overlay.selected_event()) is not None), None)
 
     @property
     def jump_zoom_out_factor(self) -> float:

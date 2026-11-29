@@ -69,6 +69,7 @@ class CatalogOverlay(QObject):
     """Draws events from one Catalog as vertical spans on a TimeSyncPanel."""
 
     event_clicked = Signal(object)  # CatalogEvent
+    selection_changed = Signal()
 
     def __init__(self, catalog: Catalog, panel, parent: QObject | None = None):
         super().__init__(parent or panel)
@@ -357,6 +358,19 @@ class CatalogOverlay(QObject):
         return [self._event_by_span_id[s.id] for s in self._span_collection.spans()
                 if s.id in self._event_by_span_id and _covers_pixel(s, x)]
 
+    def selected_event(self) -> CatalogEvent | None:
+        return next((self._event_by_span_id[s.id] for s in self._span_collection.spans()
+                     if s.selected and s.id in self._event_by_span_id), None)
+
+    def span_center_pixel(self, event: CatalogEvent) -> float | None:
+        """simplify: counted from the plot area's left edge, not the widget's (see _covers_pixel)."""
+        span = self._span_collection.span(event.uuid)
+        if span is None:
+            return None
+        r = span.pixel_key_range()
+        return (r.start() + r.stop()) / 2
+
     def _on_span_selected(self, selected: bool, event: CatalogEvent) -> None:
         if selected:
             self.event_clicked.emit(event)
+        self.selection_changed.emit()

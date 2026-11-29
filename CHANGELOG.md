@@ -42,6 +42,7 @@
 
 ### Fixes before the release
 
+- Plots: the Menu key, or Shift+F10, opens the menu of the catalog event selected on a plot (click its span to select it): the same menu as a right-click on the span. It opens at the mouse when the mouse is over the event, else at the span. With no event selected, these keys do what they did before. The Menu key can be changed in the keyboard shortcuts settings.
 - Plots: right-clicking a catalog event finds it again, short events included. SciQLop measured where the click fell from the plot's left edge, and the event from the left edge of the plotting area: the two differed by the width of the y axis, so a short event was missed and the menu showed no event entries. With the crosshair off, a short event can still be missed until the plotting library can say which time is under the mouse.
 - Plugin Store updates: once a plugin update is installed, the welcome page's "plugin update available" note goes away, and the Store shows the new version. The update only runs after a restart, so both kept reading the old version, even after reloading the page.
 - Plots: a plot moved into a gap of its data says "No data for … in this time range." again. Inside a product's coverage, Speasy answers a range without samples with an empty variable, which counted as data: the plot stayed blank with no word.

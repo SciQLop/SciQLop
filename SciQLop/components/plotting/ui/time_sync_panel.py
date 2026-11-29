@@ -8,7 +8,7 @@ import json
 import traceback
 from datetime import timedelta
 import numpy as np
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 from PySide6.QtGui import QColor
@@ -1056,6 +1056,14 @@ def _arity(kind, spectrogram: Optional[bool]) -> Optional[int]:
     return kind.arity if kind is not None else None
 
 
+def _event_menu_point(plot, overlay, event) -> QPoint:
+    """Where the keyboard opens an event's menu: its span's centre, half-way down *plot*;
+    the plot's left edge when the span is off screen."""
+    x = overlay.span_center_pixel(event)
+    x = 0 if x is None or x != x else min(max(round(x), 0), plot.width() - 1)
+    return QPoint(x, plot.height() // 2)
+
+
 def plot_static_data(p: Union[SciQLopPlot, SciQLopMultiPlotPanel, SciQLopNDProjectionPlot], x, y, z=None, **kwargs):
     target, existing_plot = _resolve_plot_target(p, kwargs)
     from SciQLopPlots import PlotType as _SQPPlotType
@@ -1445,6 +1453,7 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
         from SciQLop.components.catalogs.backend.panel_manager import PanelCatalogManager
         self._catalog_manager = PanelCatalogManager(self)
         self.plot_added.connect(self._route_canvas_context_menus)
+        self._install_event_menu_keys()
         from SciQLop.components.plotting.backend.autoscale_percentile import (
             apply_defaults_to_plot,
         )
@@ -1512,14 +1521,45 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
         source = QApplication.widgetAt(event.globalPos())
         self._show_context_menu(event.globalPos(), source)
 
-    def _show_context_menu(self, global_pos, source=None):
-        self._build_context_menu(source, global_pos).exec(global_pos)
+    def _show_context_menu(self, global_pos, source=None, hit=None):
+        self._build_context_menu(source, global_pos, hit).exec(global_pos)
 
-    def _build_context_menu(self, source=None, global_pos=None):
+    def _install_event_menu_keys(self):
+        """The Menu key and Shift+F10 open the selected event's menu. They are enabled only while an
+        event is selected, so they never take these keys from the panel's other widgets."""
+        from SciQLop.components.shortcuts.registry import add_shortcut
+        self._event_menu_keys = [add_shortcut(self, sid, self._show_selected_event_menu)
+                                 for sid in ("panel.event_menu", "panel.event_menu_alt")]
+        self._catalog_manager.event_selection_changed.connect(self._update_event_menu_keys)
+        self._update_event_menu_keys()
+
+    def _update_event_menu_keys(self):
+        selected = self._catalog_manager.selected_event() is not None
+        for key in self._event_menu_keys:
+            key.setEnabled(selected)
+
+    def _show_selected_event_menu(self):
+        hit = self._catalog_manager.selected_event()
+        plot = self._plot_containing(QApplication.focusWidget()) or next(iter(self.plots()), None)
+        if hit is None or plot is None:
+            return
+        self._show_context_menu(self._event_menu_position(plot, hit), plot, hit)
+
+    def _event_menu_position(self, plot, hit):
+        """At the mouse when it is over the event, as it usually is right after clicking it; else at the span."""
+        from PySide6.QtGui import QCursor
+        cursor = QCursor.pos()
+        under = self._event_under(QApplication.widgetAt(cursor), cursor)
+        if under is not None and under[1] is hit[1]:
+            return cursor
+        return plot.mapToGlobal(_event_menu_point(plot, *hit))
+
+    def _build_context_menu(self, source=None, global_pos=None, hit=None):
+        """*hit*: the (overlay, event) whose entries come first; by default the one under *global_pos*."""
         from PySide6.QtWidgets import QMenu
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
-        self._add_event_section(menu, source, global_pos)
+        self._add_event_section(menu, hit or self._event_under(source, global_pos))
         self._catalog_manager.build_catalogs_menu(menu)
         self._add_crosshair_action(menu)
         self._add_layout_actions(menu, source)
@@ -1537,12 +1577,13 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
     def _menu_context(self) -> dict:
         return {"panel": self.objectName()}
 
-    def _add_event_section(self, menu, source, global_pos):
-        """A right-click over a catalog event's span: that event's entries first."""
+    def _event_under(self, source, global_pos):
         plot = self._plot_containing(source)
         if plot is None or global_pos is None:
-            return
-        hit = self._catalog_manager.event_at(plot, plot.mapFromGlobal(global_pos).x())
+            return None
+        return self._catalog_manager.event_at(plot, plot.mapFromGlobal(global_pos).x())
+
+    def _add_event_section(self, menu, hit):
         if hit is not None:
             from SciQLop.components.catalogs.ui.event_menu import add_event_section
             add_event_section(menu, self, *hit)

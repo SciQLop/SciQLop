@@ -41,6 +41,8 @@ _BUILTIN = [
     Shortcut("panel.equalize_heights", "Plot panel", "Equalize plot heights", "Ctrl+Shift+E"),
     Shortcut("panel.organize", "Plot panel", "Organize plots", "O"),
     Shortcut("panel.deselect_all", "Plot panel", "Deselect everything", "Escape"),
+    Shortcut("panel.event_menu", "Plot panel", "Open the selected catalog event's menu", "Menu"),
+    Shortcut("panel.event_menu_alt", "Plot panel", "Open the selected catalog event's menu", "Shift+F10", fixed=True),
     Shortcut("plot.autoscale", "Plot", "Autoscale the hovered or selected axis", "M"),
     Shortcut("plot.toggle_log", "Plot", "Toggle log scale of the hovered or selected axis", "L"),
     Shortcut("plot.toggle_selection_visibility", "Plot", "Hide or show the selected graph", "H"),
