@@ -42,6 +42,7 @@
 
 ### Fixes before the release
 
+- Plots: right-clicking a catalog event finds it again, short events included. SciQLop measured where the click fell from the plot's left edge, and the event from the left edge of the plotting area: the two differed by the width of the y axis, so a short event was missed and the menu showed no event entries. With the crosshair off, a short event can still be missed until the plotting library can say which time is under the mouse.
 - Plugin Store updates: once a plugin update is installed, the welcome page's "plugin update available" note goes away, and the Store shows the new version. The update only runs after a restart, so both kept reading the old version, even after reloading the page.
 - Plots: a plot moved into a gap of its data says "No data for … in this time range." again. Inside a product's coverage, Speasy answers a range without samples with an empty variable, which counted as data: the plot stayed blank with no word.
 - Notebooks: old tscat catalogue paths work again. `catalogs.get("My Catalogs//X")` and `"Tscat Catalogs//X"` reach the catalogue imported from tscat (folders kept), instead of failing with `KeyError: Provider not found`. A project can be named in a path as the Catalogs pane shows it (`"Catalogs (cocat-rs)//My catalogues//X"`), not only by its id, and `catalogs.list()` prints the names. An unknown provider name says which providers there are.

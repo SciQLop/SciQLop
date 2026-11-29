@@ -20,22 +20,25 @@ log = getLogger(__name__)
 _HIT_TOLERANCE_PX = 3  # a zero-length event is still a target
 
 
-def _covers_pixel(span, x: int) -> bool:
-    r = span.pixel_key_range()
-    return r.start() - _HIT_TOLERANCE_PX <= x <= r.stop() + _HIT_TOLERANCE_PX
-
-
-def _events_at_cursor_time(plot, events) -> list[CatalogEvent]:
-    """simplify: SciQLopPlots 0.52 can't map a pixel to a time, so this reads the crosshair's time
-    under the mouse, which is only known while the crosshair is on. Drop with 0.52: later versions
-    give each span's pixel_key_range, used above."""
+def _cursor_time(plot) -> float | None:
+    """The time under the mouse in *plot*, from its crosshair: None while the crosshair is off."""
     key = getattr(plot, "crosshair_key", None)
     t = key() if callable(key) else key
-    if t is None or t != t:
-        return []
+    return None if t is None or t != t else t
+
+
+def _events_at_time(plot, events, t: float) -> list[CatalogEvent]:
     r = plot.time_axis().range()
     tolerance = _HIT_TOLERANCE_PX * (r.stop() - r.start()) / max(plot.width(), 1)
     return [e for e in events if e.start.timestamp() - tolerance <= t <= e.stop.timestamp() + tolerance]
+
+
+def _covers_pixel(span, x: int) -> bool:
+    """simplify: a span's pixels count from the plot area's left edge, *x* from the plot widget's,
+    so this is off by the y axis' width and misses short events; only used with the crosshair off.
+    Upgrade path: a SciQLopPlots pixel -> time mapping per plot, or pixels in widget coordinates."""
+    r = span.pixel_key_range()
+    return r.start() - _HIT_TOLERANCE_PX <= x <= r.stop() + _HIT_TOLERANCE_PX
 
 
 def _format_tooltip(event: CatalogEvent, catalog_name: str) -> str:
@@ -344,14 +347,15 @@ class CatalogOverlay(QObject):
             self._catalog.provider.remove_event(self._catalog, event)
 
     def events_at(self, plot, x: int) -> list[CatalogEvent]:
-        """Events whose span covers pixel column *x* (plot coordinates) of *plot*."""
+        """Events whose span covers pixel column *x* (plot coordinates) of *plot*. The crosshair's time
+        is exact on every plot; SciQLopPlots only gives span pixels in another frame (see _covers_pixel)."""
         if not self._spans_visible:
             return []
-        spans = self._span_collection.spans()
-        if spans and hasattr(spans[0], "pixel_key_range"):
-            return [self._event_by_span_id[s.id] for s in spans
-                    if s.id in self._event_by_span_id and _covers_pixel(s, x)]
-        return _events_at_cursor_time(plot, self._event_by_span_id.values())
+        t = _cursor_time(plot)
+        if t is not None:
+            return _events_at_time(plot, self._event_by_span_id.values(), t)
+        return [self._event_by_span_id[s.id] for s in self._span_collection.spans()
+                if s.id in self._event_by_span_id and _covers_pixel(s, x)]
 
     def _on_span_selected(self, selected: bool, event: CatalogEvent) -> None:
         if selected:
