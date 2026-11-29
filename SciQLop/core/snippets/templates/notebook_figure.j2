@@ -1,27 +1,39 @@
 {% for line in imports %}
 {{ line }}
 {% endfor %}
+from datetime import datetime
 import matplotlib.pyplot as plt
 
-start = "{{ start_iso }}"
-stop  = "{{ stop_iso }}"
+start = datetime.fromisoformat("{{ start_iso }}")
+stop  = datetime.fromisoformat("{{ stop_iso }}")
 
-{% if slots | length == 1 %}
-fig, ax = plt.subplots()
-{% for line in slots[0].lines %}
-{{ line }}
-{% endfor %}
-{% else %}
-fig, axes = plt.subplots({{ slots | length }}, 1, sharex=True, figsize=(10, {{ 2.5 * (slots | length) }}))
+
+def colorbar_beside(ax, cax):
+    """Move a colorbar drawn by shrinking ax into cax, so every row keeps the same width; else hide cax."""
+    for mesh in ax.collections:
+        if getattr(mesh, "colorbar", None) is not None:
+            label = mesh.colorbar.ax.get_ylabel()
+            mesh.colorbar.remove()
+            ax.figure.colorbar(mesh, cax=cax, label=label)
+            return
+    cax.axis("off")
+
+
+fig, axes = plt.subplots({{ slots | length }}, 2, sharex="col", width_ratios=[40, 1], squeeze=False,
+                         layout="constrained", figsize=(10, {{ [4, 2.5 * (slots | length)] | max }}))
 {% for slot in slots %}
 
-ax = axes[{{ loop.index0 }}]
+ax, cax = axes[{{ loop.index0 }}]
 {% for line in slot.lines %}
 {{ line }}
 {% else %}
 # {{ slot.label | comment }}: no notebook version (virtual products, static or function data)
 {% endfor %}
+colorbar_beside(ax, cax)
 {% endfor %}
-{% endif %}
-fig.autofmt_xdate()
+
+for ax in axes[:, 0]:
+    ax.label_outer()
+axes[0, 0].set_xlim(start, stop)
+fig.align_ylabels(axes[:, 0])
 plt.show()

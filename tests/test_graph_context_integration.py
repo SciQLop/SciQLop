@@ -401,7 +401,7 @@ def test_copy_menu_notebook_is_one_snippet_for_all_curves_of_the_plot(snippet_pa
 
 def test_copy_menu_whole_panel_notebook_has_one_subplot_per_plot(snippet_panel):
     text = _trigger(_copy_menu(snippet_panel), "Whole panel as a notebook (matplotlib)")
-    assert "plt.subplots(2, 1, sharex=True" in text
+    assert "plt.subplots(2, 2, sharex=\"col\"" in text
     assert text.index("# nb x/Bt") < text.index("# nb x/Bx,x/By")
     assert text.count("import fake") == 1
 

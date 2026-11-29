@@ -44,7 +44,7 @@ def panel(qtbot, speasy_provider):
 
 
 def _run(snippet, monkeypatch):
-    """Execute ``snippet`` with speasy.get_data mocked; returns (figure, {speasy_id: variable mock}, calls)."""
+    """Execute ``snippet`` with speasy.get_data mocked; returns (plot axes, {speasy_id: variable mock}, calls)."""
     import matplotlib.pyplot as plt
     import speasy
     variables = {}
@@ -56,16 +56,14 @@ def _run(snippet, monkeypatch):
     monkeypatch.setattr(plt, "show", lambda *a, **k: None)
     namespace = {}
     exec(snippet, namespace)
-    fig = namespace["fig"]
-    plt.close(fig)
-    return fig, variables, [c.args[0] for c in speasy.get_data.call_args_list]
+    plt.close(namespace["fig"])
+    return list(namespace["axes"][:, 0]), variables, [c.args[0] for c in speasy.get_data.call_args_list]
 
 
 def test_panel_notebook_has_one_shared_x_subplot_per_plot(panel, monkeypatch):
     from SciQLop.components.plotting.ui.graph_context_snippets import panel_notebook_snippet
     snippet = panel_notebook_snippet(panel)
-    fig, variables, calls = _run(snippet, monkeypatch)
-    axes = fig.axes
+    axes, variables, calls = _run(snippet, monkeypatch)
     assert len(axes) == 3
     assert calls == ["amda/a", "amda/b", "amda/c"]
     assert variables["amda/a"].plot.call_args.kwargs["ax"] is axes[0]
@@ -83,8 +81,8 @@ def test_panel_notebook_keeps_a_commented_slot_for_a_plot_without_notebook_versi
 def test_plot_notebook_uses_the_same_path_with_one_axes(panel, monkeypatch):
     from SciQLop.components.plotting.panel_introspection import ordered_plots
     from SciQLop.components.plotting.ui.graph_context_snippets import plot_notebook_snippet
-    fig, variables, calls = _run(plot_notebook_snippet(panel, ordered_plots(panel)[2]), monkeypatch)
-    assert len(fig.axes) == 1 and calls == ["amda/b", "amda/c"]
+    axes, variables, calls = _run(plot_notebook_snippet(panel, ordered_plots(panel)[2]), monkeypatch)
+    assert len(axes) == 1 and calls == ["amda/b", "amda/c"]
 
 
 def test_no_panel_notebook_when_no_plot_has_a_notebook_version(qtbot):
@@ -94,3 +92,40 @@ def test_no_panel_notebook_when_no_plot_has_a_notebook_version(qtbot):
     qtbot.addWidget(panel)
     plot_static_data(panel, np.array([0.0, 1.0]), np.array([0.0, 1.0]))
     assert panel_notebook_snippet(panel) is None
+
+
+def _variables():
+    from speasy.products.variable import SpeasyVariable, VariableTimeAxis, VariableAxis, DataContainer
+    t = np.arange("2020-01-01T00:10", "2020-01-01T00:50", np.timedelta64(1, "m"), dtype="datetime64[ns]")
+    spectrogram = SpeasyVariable(
+        axes=[VariableTimeAxis(values=t), VariableAxis(values=np.logspace(1, 4, 8), name="energy", meta={"UNITS": "eV"})],
+        values=DataContainer(np.random.rand(len(t), 8) * 1e3, meta={"DISPLAY_TYPE": "spectrogram", "UNITS": "flux"},
+                             name="omni"), columns=[])
+    line = SpeasyVariable(axes=[VariableTimeAxis(values=t)],
+                          values=DataContainer(np.random.rand(len(t), 2), meta={"UNITS": "km/s"}, name="v"),
+                          columns=["vx", "vy"])
+    return {"amda/a": spectrogram, "amda/b": line, "amda/c": line}
+
+
+def test_panel_notebook_aligns_spectrograms_and_lines_over_the_panel_range(panel, monkeypatch):
+    import matplotlib.dates as mdates
+    import speasy
+    from SciQLop.components.plotting.ui.graph_context_snippets import panel_notebook_snippet, _iso_range
+    from SciQLop.components.plotting.panel_template import PanelTemplate
+    from datetime import datetime
+    import matplotlib.pyplot as plt
+    variables = _variables()
+    monkeypatch.setattr(speasy, "get_data", lambda speasy_id, start, stop, **kw: variables[speasy_id])
+    monkeypatch.setattr(plt, "show", lambda *a, **k: None)
+    namespace = {}
+    exec(panel_notebook_snippet(panel), namespace)
+    fig = namespace["fig"]
+    fig.canvas.draw()
+    plots = [ax for ax in namespace["axes"][:, 0] if ax.has_data()]
+    edges = {(round(ax.get_position().x0, 4), round(ax.get_position().x1, 4)) for ax in plots}
+    start, stop = (datetime.fromisoformat(s) for s in _iso_range(PanelTemplate.from_panel(panel)))
+    xlims = {tuple(mdates.num2date(x) for x in ax.get_xlim()) for ax in plots}
+    plt.close(fig)
+    assert len(plots) == 2
+    assert len(edges) == 1
+    assert xlims == {(start, stop)}
