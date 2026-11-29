@@ -113,20 +113,24 @@ class AddAttributeDialog(QDialog):
         name = self._name.text().strip()
         if _name_problem(name):
             return None
-        type_id = _TYPE_OPTIONS[self._type.currentIndex()][1]
-        if type_id == "string":
-            return StringKnob(name=name, default="")
-        if type_id == "int":
-            return IntKnob(name=name, default=0)
-        if type_id == "float":
-            return FloatKnob(name=name, default=0.0)
-        if type_id == "datetime":
-            return DatetimeKnob(name=name, default="")
-        if type_id == "bool":
-            return BoolKnob(name=name, default=False)
-        if type_id == "tags":
-            return StringListKnob(name=name, default=())
-        return None
+        return spec_for(name, _TYPE_OPTIONS[self._type.currentIndex()][1])
+
+
+def spec_for(name: str, type_id: str) -> KnobSpec | None:
+    """The spec of a new attribute of *type_id* (one of _TYPE_OPTIONS), with its type's default value."""
+    if type_id == "string":
+        return StringKnob(name=name, default="")
+    if type_id == "int":
+        return IntKnob(name=name, default=0)
+    if type_id == "float":
+        return FloatKnob(name=name, default=0.0)
+    if type_id == "datetime":
+        return DatetimeKnob(name=name, default="")
+    if type_id == "bool":
+        return BoolKnob(name=name, default=False)
+    if type_id == "tags":
+        return StringListKnob(name=name, default=())
+    return None
 
 
 def run_add_attribute_dialog(parent=None) -> KnobSpec | None:

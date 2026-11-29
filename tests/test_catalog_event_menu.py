@@ -169,73 +169,18 @@ def test_catalog_event_menu_entries_show_with_the_event_as_context(qtbot, scene)
     assert ran and contexts[-1]["events"] == event.uuid and contexts[-1]["provider"] == provider.name
 
 
-def _popup(scene):
-    from SciQLop.components.catalogs.ui.event_menu import EventAttributesPopup
-    panel, provider, catalog, event = scene
-    return EventAttributesPopup(catalog, event, parent=panel)
-
-
-def _row_of(view, name):
-    from PySide6.QtCore import Qt
-    model = view.model()
-    return next(r for r in range(model.rowCount())
-                if model.headerData(r, Qt.Orientation.Vertical, Qt.ItemDataRole.DisplayRole) == name)
-
-
-def test_the_popup_has_one_row_per_attribute(qtbot, scene):
-    from PySide6.QtCore import Qt
-    popup = _popup(scene)
-    qtbot.addWidget(popup)
-    model = popup.view.model()
-    names = [model.headerData(r, Qt.Orientation.Vertical, Qt.ItemDataRole.DisplayRole) for r in range(model.rowCount())]
-    assert names[:2] == ["Start (UTC)", "Stop (UTC)"] and set(names[2:]) == {"label", "quality"}
-    assert model.columnCount() == 1
-
-
-def test_the_popup_writes_through_the_provider(qtbot, scene):
-    from PySide6.QtCore import Qt
-    panel, provider, catalog, event = scene
-    popup = _popup(scene)
-    qtbot.addWidget(popup)
-    model = popup.view.model()
-    index = model.index(_row_of(popup.view, "label"), 0)
-    assert model.flags(index) & Qt.ItemFlag.ItemIsEditable
-    assert model.setData(index, "bow shock", Qt.ItemDataRole.EditRole)
-    assert provider.events(catalog)[0].meta["label"] == "bow shock"
-
-
-def test_the_popup_is_read_only_without_edit_rights(qtbot, scene):
-    from PySide6.QtCore import Qt
-    panel, provider, catalog, event = scene
-    provider.read_only = True
-    popup = _popup(scene)
-    qtbot.addWidget(popup)
-    model = popup.view.model()
-    assert not model.flags(model.index(_row_of(popup.view, "label"), 0)) & Qt.ItemFlag.ItemIsEditable
-
-
-def test_closing_the_popup_lets_go_of_the_event(qtbot, scene):
-    popup = _popup(scene)
-    qtbot.addWidget(popup)
-    popup.show()
-    popup.close()
-    assert popup.source_model.rowCount() == 0   # disconnected from the event's signals
-
-
 @pytest.mark.parametrize("mode, entry, can_edit", [
     ("VIEW", "Show attributes…", False), ("JUMP", "Show attributes…", False), ("EDIT", "Edit attributes…", True)])
 def test_attributes_are_edited_in_edit_mode_and_only_shown_otherwise(qtbot, scene, mode, entry, can_edit):
-    from PySide6.QtWidgets import QAbstractItemView
     from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
-    from SciQLop.components.catalogs.ui.event_menu import EventAttributesPopup
+    from SciQLop.components.catalogs.ui.event_editor import EventEditor
     panel, _, _, event = scene
     panel.catalog_manager.mode = getattr(InteractionMode, mode)
     _action(_menu_at(qtbot, panel, event.start.timestamp() + 60), entry).trigger()
-    popups = [w for w in panel.findChildren(EventAttributesPopup) if w.isVisible()]
-    assert len(popups) == 1
-    no_editing = popups[0].view.editTriggers() == QAbstractItemView.EditTrigger.NoEditTriggers
-    assert no_editing is not can_edit
-    popups[0].close()
+    editors = [w for w in panel.window().findChildren(EventEditor) if w.isVisible()]
+    assert len(editors) == 1 and editors[0].parentWidget() is panel.window()
+    assert editors[0].save_button.isVisible() is can_edit and editors[0].label_edit.isEnabled() is can_edit
+    editors[0].close()
 
 
 def test_zoom_to_a_zero_length_event_shows_an_hour_each_side():

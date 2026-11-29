@@ -1,12 +1,10 @@
-"""The event section of a panel's right-click menu, for the catalog event under the cursor, and the
-popup that edits that event's attributes exactly like a row of the catalog browser's event table."""
+"""The event section of a panel's right-click menu, for the catalog event under the cursor."""
 from __future__ import annotations
 
 from datetime import timezone
 
-from PySide6.QtCore import Qt, QTransposeProxyModel
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QAbstractItemView, QDialog, QHeaderView, QMenu, QTableView, QVBoxLayout
+from PySide6.QtWidgets import QMenu
 
 from SciQLop.components.command_palette.arg_types import catalog_arg_value
 from SciQLop.components.command_palette.menu_entries import add_menu_entries
@@ -15,8 +13,7 @@ from SciQLop.core.menus import CATALOG_EVENTS
 from SciQLop.core.ui.tooltips import rich_tooltip
 
 from SciQLop.components.catalogs.backend.panel_manager import ZERO_LENGTH_EVENT_MARGIN_S
-from .event_table import EventTableModel, format_event_time
-from .event_table_delegate import EventTableDelegate
+from .event_table import format_event_time
 
 _ZOOM_PADDING = 0.1  # of the event's duration, each side, so its edges stay visible and draggable
 
@@ -88,41 +85,5 @@ def _menu_context(catalog, event) -> dict:
 
 
 def _open_popup(panel, catalog, event, editable: bool) -> None:
-    popup = EventAttributesPopup(catalog, event, parent=panel, editable=editable)
-    popup.show()
-
-
-class EventAttributesPopup(QDialog):
-    """One event of the event table, turned on its side: one row per attribute. Same model, same
-    delegate and attribute specs, so it edits exactly like the table, writing through the provider,
-    and is read-only where the table is. Opened from a panel that is not in Edit mode it only shows
-    (editable=False): the same rule as dragging or deleting the event there."""
-
-    def __init__(self, catalog, event, parent=None, editable: bool = True):
-        super().__init__(parent, Qt.WindowType.Tool)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setWindowTitle(f"{catalog.name}: {_title(event)}")
-        self.source_model = EventTableModel(self)
-        self.source_model.set_context(catalog.provider, catalog)
-        self.source_model.set_events([event])
-        # The model listens to the event's signals through closures: let go of them on close.
-        self.finished.connect(self.source_model.clear)
-        self.view = _attribute_view(self.source_model, self)
-        if not editable:
-            self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.addWidget(self.view)
-
-
-def _attribute_view(source_model: EventTableModel, parent) -> QTableView:
-    transposed = QTransposeProxyModel(parent)
-    transposed.setSourceModel(source_model)
-    view = QTableView(parent)
-    view.setModel(transposed)
-    view.setItemDelegate(EventTableDelegate(source_model, view))
-    view.horizontalHeader().hide()
-    view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-    view.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed
-                         | QAbstractItemView.EditTrigger.SelectedClicked)
-    return view
+    from .event_editor import EventEditor
+    EventEditor(catalog, event, parent=panel.window(), editable=editable).show()
