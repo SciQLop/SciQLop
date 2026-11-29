@@ -6,9 +6,9 @@ from typing import Iterable, Optional
 
 from pydantic import BaseModel
 
-from ._renderer import render_snippet
+from ._renderer import comment_text, py_str, render_snippet
 
-__all__ = ["format_product_path", "split_product_path", "render_snippet",
+__all__ = ["format_product_path", "split_product_path", "render_snippet", "py_str", "comment_text",
            "NotebookPart", "merge_notebook_parts", "render_notebook"]
 
 

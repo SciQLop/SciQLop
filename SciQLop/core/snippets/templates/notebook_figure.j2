@@ -19,7 +19,7 @@ ax = axes[{{ loop.index0 }}]
 {% for line in slot.lines %}
 {{ line }}
 {% else %}
-# {{ slot.label }}: no notebook version (virtual products, static or function data)
+# {{ slot.label | comment }}: no notebook version (virtual products, static or function data)
 {% endfor %}
 {% endfor %}
 {% endif %}

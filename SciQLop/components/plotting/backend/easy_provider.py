@@ -354,8 +354,9 @@ def {self.name}(start: float, stop: float) -> Optional[SpeasyVariable]:
         from SciQLop.core.graph_context import _is_importable
         if _is_importable(mod_name, qualname, cb):
             return [f"from {mod_name} import {qualname.split('.')[0]}"]
-        from SciQLop.core.snippets import format_product_path
-        return [f"# Virtual product '{format_product_path(self._path)}': callback '{mod_name}.{qualname}' "
+        from SciQLop.core.snippets import comment_text, format_product_path
+        return [f"# Virtual product '{comment_text(format_product_path(self._path))}': callback "
+                f"'{comment_text(mod_name)}.{comment_text(qualname)}' "
                 "is not importable from its module.",
                 "# Re-execute the cell that registered it before running this snippet."]
 

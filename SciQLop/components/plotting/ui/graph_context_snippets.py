@@ -15,6 +15,7 @@ from typing import Optional
 from SciQLop.components.plotting.panel_template import PanelTemplate, PlotModel, ProductModel
 from SciQLop.core.plot_kinds import TIMESERIES
 from SciQLop.core.source_kinds import VP, canonical_id
+from SciQLop.core.snippets import py_str
 from SciQLop.components.sciqlop_logging import getLogger
 
 log = getLogger(__name__)
@@ -49,7 +50,7 @@ def _plot_product_lines(products: list[ProductModel], plot_index: int) -> tuple[
             continue
         kw = f", product_inputs={product.knobs!r}" if product.knobs else ""
         kw += f", plot_index={plot_index}" if lines else ""
-        lines.append(f'panel.plot_product("{product.path}"{kw})')
+        lines.append(f'panel.plot_product({py_str(product.path)}{kw})')
     return lines, skipped
 
 

@@ -363,7 +363,8 @@ def _speasy_sciqlop_snippet(ctx, graph=None) -> str:
 def _get_data_call(ctx) -> str:
     kwargs = speasy_kwargs(ctx.speasy_id, ctx.knobs)
     extra = "".join(f", {k}={v!r}" for k, v in kwargs.items())
-    return f'spz.get_data("{ctx.speasy_id}", start, stop{extra})'
+    from SciQLop.core.snippets import py_str
+    return f'spz.get_data({py_str(ctx.speasy_id)}, start, stop{extra})'
 
 
 def _speasy_notebook_part(ctxs):

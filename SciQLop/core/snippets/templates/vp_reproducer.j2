@@ -6,4 +6,4 @@
 
 # Manual fetch: data = {{ qualname }}(start, stop{% if knobs %}, {{ knobs_kwarg }}={{ knobs }}{% endif %})
 {% endif %}
-panel.plot_product("{{ product_path }}")
+panel.plot_product({{ product_path | pystr }})
