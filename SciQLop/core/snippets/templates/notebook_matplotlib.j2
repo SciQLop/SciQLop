@@ -3,9 +3,21 @@ import matplotlib.pyplot as plt
 
 start = "{{ start_iso }}"
 stop  = "{{ stop_iso }}"
-v = spz.get_data("{{ speasy_id }}", start, stop{% if kwargs %}, {{ kwargs }}{% endif %})
+{% if variables | length == 1 %}
+v = spz.get_data("{{ variables[0].speasy_id }}", start, stop{% if variables[0].kwargs %}, {{ variables[0].kwargs }}{% endif %})
 
 fig, ax = plt.subplots()
 v.plot(ax=ax)
+{% else %}
+variables = [
+{% for v in variables %}
+    spz.get_data("{{ v.speasy_id }}", start, stop{% if v.kwargs %}, {{ v.kwargs }}{% endif %}),
+{% endfor %}
+]
+
+fig, ax = plt.subplots()
+for v in variables:
+    v.plot(ax=ax)
+{% endif %}
 fig.autofmt_xdate()
 plt.show()

@@ -63,6 +63,30 @@ def test_speasy_matplotlib_snippet_imports_pyplot_and_plots():
     assert "plt.show()" in s
 
 
+def test_speasy_notebook_snippet_plots_every_curve_on_one_axes():
+    from SciQLop.plugins.speasy_provider.speasy_provider import SpeasyPlugin
+    p = SpeasyPlugin.__new__(SpeasyPlugin)
+    p._name = "Speasy"
+    ctxs = [GraphContext(kind="speasy", graph_id=f"g{i}", panel_name="P", plot_index=0, graph_type="Line",
+                         speasy_id=sid, provider_name="Speasy")
+            for i, sid in enumerate(["amda/imf", "amda/imf_gsm"])]
+    s = p.python_notebook_snippet(ctxs)
+    assert s.count("import speasy as spz") == 1
+    assert s.count("plt.subplots()") == 1
+    assert 'spz.get_data("amda/imf", start, stop)' in s
+    assert 'spz.get_data("amda/imf_gsm", start, stop)' in s
+    compile(s, "<snippet>", "exec")
+
+
+def test_speasy_notebook_snippet_skips_curves_it_does_not_own():
+    from SciQLop.plugins.speasy_provider.speasy_provider import SpeasyPlugin
+    p = SpeasyPlugin.__new__(SpeasyPlugin)
+    p._name = "Speasy"
+    vp = GraphContext(kind="vp", graph_id="g", panel_name="P", plot_index=0, graph_type="Line",
+                      vp_path="root/x", provider_name="x-1")
+    assert p.python_notebook_snippet([vp]) is None
+
+
 def test_speasy_sciqlop_snippet_includes_knobs_when_set():
     from SciQLop.plugins.speasy_provider.speasy_provider import SpeasyPlugin
     p = SpeasyPlugin.__new__(SpeasyPlugin)
@@ -272,7 +296,7 @@ def test_speasy_notebook_uses_string_path_no_root_via_template(qtbot):
         speasy_id="amda/ACE/b_gsm", graph_type="Line",
         product_path=["root", "speasy", "amda", "ACE", "b_gsm"],
     )
-    out = _speasy_matplotlib_snippet(ctx, graph=None)
+    out = _speasy_matplotlib_snippet([ctx], graph=None)
     assert "[\x27root\x27" not in out, "list-literal product path leaked"
     assert "\x22amda/ACE/b_gsm\x22" in out, f"expected slash form; got: {out!r}"
 

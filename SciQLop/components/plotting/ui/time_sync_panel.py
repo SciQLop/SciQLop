@@ -1574,7 +1574,7 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
         self._add_selection_actions(menu, source)
         menu.addSeparator()
         if not self._read_only:
-            self._build_export_share_menu(menu)
+            self._build_export_share_menu(menu, self._plot_containing(source))
             self._build_templates_menu(menu)
         self._add_plugin_menus(menu)
         if not self._read_only:
@@ -1714,7 +1714,7 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
             "Show a crosshair and value read-out as you move over plots.")
         action.toggled.connect(toggle.setChecked)
 
-    def _build_export_share_menu(self, menu):
+    def _build_export_share_menu(self, menu, plot=None):
         from PySide6.QtWidgets import QMenu
         sub = QMenu("Export", menu)
         sub.setToolTipsVisible(True)
@@ -1724,7 +1724,7 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
         for target in _targets_in_menu_order():
             action = sub.addAction(f"Export as {target.label}\u2026", lambda t=target: self._export_to(t))
             action.setToolTip(f"Save this panel as {target.label} ({', '.join(target.suffixes)}).")
-        add_graph_context_actions(sub, self)
+        add_graph_context_actions(sub, self, plot)
         add_menu_entries(sub, PANEL_EXPORT, self._menu_context())
 
     def _build_templates_menu(self, menu):

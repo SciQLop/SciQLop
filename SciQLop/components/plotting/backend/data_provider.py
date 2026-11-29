@@ -337,6 +337,13 @@ class DataProvider:
         """
         return {}
 
+    def python_notebook_snippet(self, ctxs: list, graph=None) -> Optional[str]:
+        """One standalone notebook snippet plotting all of ``ctxs`` (this
+        provider's curves of one plot) on one axes, or None when this provider
+        has none. ``graph`` is one of the plot's graphs, for its time range.
+        """
+        return None
+
     def extended_metadata(self, ctx) -> dict:
         """Return rich metadata about the graph's source. Format is
         per-provider; consumers (inspector dialog, tooltip) treat it as

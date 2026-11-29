@@ -360,17 +360,17 @@ def _speasy_sciqlop_snippet(ctx, graph=None) -> str:
     )
 
 
-def _speasy_matplotlib_snippet(ctx, graph=None) -> str:
-    """Standalone notebook snippet: speasy.get_data + matplotlib plot."""
+def _speasy_matplotlib_snippet(ctxs, graph=None) -> str:
+    """Standalone notebook snippet: speasy.get_data for each ctx, all plotted on one matplotlib axes."""
     from SciQLop.core.snippets import render_snippet
     start_iso, stop_iso = _resolve_iso_range(graph)
-    kwargs = speasy_kwargs(ctx.speasy_id, ctx.knobs)
+    variables = [(ctx.speasy_id, speasy_kwargs(ctx.speasy_id, ctx.knobs)) for ctx in ctxs]
     return render_snippet(
         "notebook_matplotlib.j2",
         start_iso=start_iso,
         stop_iso=stop_iso,
-        speasy_id=ctx.speasy_id,
-        kwargs=", ".join(f"{k}={v!r}" for k, v in kwargs.items()),
+        variables=[{"speasy_id": sid, "kwargs": ", ".join(f"{k}={v!r}" for k, v in kw.items())}
+                   for sid, kw in variables],
     )
 
 
@@ -556,8 +556,12 @@ class SpeasyPlugin(DataProvider):
             return {}
         return {
             "Reproduce in SciQLop": _speasy_sciqlop_snippet(ctx, graph),
-            "Notebook (matplotlib)": _speasy_matplotlib_snippet(ctx, graph),
+            "Notebook (matplotlib)": _speasy_matplotlib_snippet([ctx], graph),
         }
+
+    def python_notebook_snippet(self, ctxs, graph=None):
+        own = [ctx for ctx in ctxs if ctx.kind == SPEASY and ctx.speasy_id]
+        return _speasy_matplotlib_snippet(own, graph) if own else None
 
     def extended_metadata(self, ctx) -> dict:
         if ctx.kind != SPEASY or not ctx.speasy_id:

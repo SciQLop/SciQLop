@@ -321,6 +321,9 @@ class _SnippetProvider:
         return {"Reproduce in SciQLop": f"# graph {ctx.speasy_id}",
                 "Notebook (matplotlib)": f"# nb {ctx.speasy_id}"}
 
+    def python_notebook_snippet(self, ctxs, graph=None):
+        return "# nb " + ",".join(c.speasy_id for c in ctxs)
+
 
 def _bind(graph, name, panel_name):
     from SciQLop.core.graph_context import build_speasy_ctx, attach_context
@@ -352,11 +355,11 @@ def snippet_panel(qtbot):
     providers.pop(_SnippetProvider.name, None)
 
 
-def _copy_menu(panel):
+def _copy_menu(panel, plot=None):
     from PySide6.QtWidgets import QMenu
     from SciQLop.components.plotting.ui.graph_context_menu import add_graph_context_actions
     menu = QMenu(panel)
-    add_graph_context_actions(menu, panel)
+    add_graph_context_actions(menu, panel, plot)
     return next(a.menu() for a in menu.actions() if a.menu() and a.text() == "Copy Python code")
 
 
@@ -364,31 +367,42 @@ def _entries(menu):
     return [a.text() for a in menu.actions() if not a.isSeparator()]
 
 
-def _submenu(menu, title):
-    return next(a.menu() for a in menu.actions() if a.menu() and a.text() == title)
-
-
-def test_copy_menu_lists_whole_panel_then_one_submenu_per_plot(snippet_panel):
-    sub = _copy_menu(snippet_panel)
-    assert _entries(sub) == ["Whole panel", "Bt", "Bx, By"]
-
-
-def test_copy_menu_single_graph_plot_has_sciqlop_then_graph_variants(snippet_panel):
-    plot_menu = _submenu(_copy_menu(snippet_panel), "Bt")
-    assert _entries(plot_menu) == ["SciQLop", "Notebook (matplotlib)"]
-
-
-def test_copy_menu_multi_graph_plot_prefixes_variants_with_graph_name(snippet_panel):
-    plot_menu = _submenu(_copy_menu(snippet_panel), "Bx, By")
-    assert _entries(plot_menu) == ["SciQLop", "Bx: Notebook (matplotlib)", "By: Notebook (matplotlib)"]
-
-
-def test_copy_menu_plot_sciqlop_entry_copies_the_plot_reproducer(snippet_panel):
+def _trigger(menu, text):
     from PySide6.QtWidgets import QApplication
-    plot_menu = _submenu(_copy_menu(snippet_panel), "Bx, By")
-    next(a for a in plot_menu.actions() if a.text() == "SciQLop").trigger()
-    text = QApplication.clipboard().text()
+    next(a for a in menu.actions() if a.text() == text).trigger()
+    return QApplication.clipboard().text()
+
+
+def _plot(panel, index):
+    from SciQLop.components.plotting.panel_introspection import ordered_plots
+    return ordered_plots(panel)[index]
+
+
+def test_copy_menu_outside_any_plot_offers_only_the_whole_panel(snippet_panel):
+    assert _entries(_copy_menu(snippet_panel)) == ["Whole panel"]
+
+
+def test_copy_menu_offers_the_plot_under_the_mouse(snippet_panel):
+    sub = _copy_menu(snippet_panel, _plot(snippet_panel, 1))
+    assert _entries(sub) == ["Whole panel", "This plot (Bx, By)", "This plot as a notebook (matplotlib)"]
+
+
+def test_copy_menu_this_plot_copies_only_that_plot(snippet_panel):
+    text = _trigger(_copy_menu(snippet_panel, _plot(snippet_panel, 1)), "This plot (Bx, By)")
     assert "x//Bx" in text and "x//By" in text and "x//Bt" not in text
+
+
+def test_copy_menu_notebook_is_one_snippet_for_all_curves_of_the_plot(snippet_panel):
+    text = _trigger(_copy_menu(snippet_panel, _plot(snippet_panel, 1)), "This plot as a notebook (matplotlib)")
+    assert text == "# nb x/Bx,x/By"
+
+
+def test_panel_context_menu_passes_the_right_clicked_plot(snippet_panel):
+    plot = _plot(snippet_panel, 0)
+    menu = snippet_panel._build_context_menu(plot, plot.mapToGlobal(plot.rect().center()))
+    export = next(a.menu() for a in menu.actions() if a.menu() and a.text() == "Export")
+    copy = next(a.menu() for a in export.actions() if a.menu() and a.text() == "Copy Python code")
+    assert "This plot (Bt)" in _entries(copy)
 
 
 def test_add_graph_context_actions_omits_when_no_snippets(qtbot):
@@ -445,10 +459,8 @@ def test_add_graph_context_actions_clipboard(qtbot):
         sub = next(a.menu() for a in sub_actions
                    if a.menu() and a.text() == "Copy Python code")
         sub_inner_actions = list(sub.actions())
-        plot_sub = next(a.menu() for a in sub_inner_actions
-                        if a.menu() and a.menu().actions())
-        next(a for a in plot_sub.actions() if a.text() == "Notebook (matplotlib)").trigger()
-        assert QApplication.clipboard().text() == "PASTE_ME"
+        next(a for a in sub_inner_actions if a.text() == "Whole panel").trigger()
+        assert 'panel.plot_product("x//y")' in QApplication.clipboard().text()
     finally:
         providers.pop("ClipProv", None)
 
