@@ -40,10 +40,10 @@ def plot_and_span(qtbot, short_event_scene):
 
 
 def _select_by_click(qtbot, canvas, center, opened_menus):
-    """A left-click selects the span and opens its menu; only the key's menu counts below."""
+    """A left-click selects the span and opens no menu."""
     _window_press_release(qtbot, canvas, center, Qt.MouseButton.LeftButton)
-    qtbot.waitUntil(lambda: len(opened_menus) == 1, timeout=1000)
-    opened_menus.clear()
+    qtbot.wait(150)
+    assert opened_menus == []
 
 
 def _press(qtbot, canvas, key_name):

@@ -1,5 +1,5 @@
 """Real mouse clicks on a catalog event's span, sent through the window like a user's: a right-click
-or a left-click opens that event's menu, and a click never moves the event by accident.
+opens that event's menu, a left-click only selects it, and a click never moves the event by accident.
 Where the span is comes from the screen (a framebuffer diff with the spans hidden), not from SciQLop
 or SciQLopPlots geometry, so a wrong hit-test frame can't hide behind a matching wrong position."""
 from datetime import datetime, timedelta, timezone
@@ -111,7 +111,8 @@ def test_a_right_click_on_a_short_event_opens_its_menu(qtbot, short_event_scene,
 
 @pytest.mark.parametrize("plot_index", [0, 1], ids=["line plot", "spectrogram"])
 @pytest.mark.parametrize("mode", ["VIEW", "EDIT"])
-def test_a_left_click_on_a_short_event_opens_its_menu(qtbot, short_event_scene, shown_menus, plot_index, mode):
+def test_a_left_click_on_a_short_event_selects_it_and_opens_no_menu(qtbot, short_event_scene, shown_menus,
+                                                                     plot_index, mode):
     from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
     panel, _, catalog, event = short_event_scene
     panel.catalog_manager.mode = getattr(InteractionMode, mode)
@@ -119,8 +120,9 @@ def test_a_left_click_on_a_short_event_opens_its_menu(qtbot, short_event_scene, 
     before = _range(event)
     _window_press_release(qtbot, canvas, _drawn_span_center(qtbot, panel, catalog, canvas),
                           Qt.MouseButton.LeftButton)
-    qtbot.waitUntil(lambda: len(shown_menus) == 1, timeout=1000)
-    assert shown_menus[0][0] == "Event: shock"
+    qtbot.waitUntil(lambda: (panel.catalog_manager.selected_event() or (None, None))[1] is event, timeout=1000)
+    qtbot.wait(150)
+    assert shown_menus == []
     assert _range(event) == before
 
 
@@ -221,8 +223,7 @@ def _close_the_menu_when_it_opens(qtbot):
     return seen, timer
 
 
-@pytest.mark.parametrize("button", [Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton], ids=["left", "right"])
-def test_hovering_after_the_event_menu_closes_leaves_the_event_where_it_was(qtbot, short_event_scene, button):
+def test_hovering_after_the_event_menu_closes_leaves_the_event_where_it_was(qtbot, short_event_scene):
     from SciQLop.components.catalogs.backend.panel_manager import InteractionMode
     panel, _, catalog, event = short_event_scene
     panel.catalog_manager.mode = InteractionMode.EDIT
@@ -230,7 +231,7 @@ def test_hovering_after_the_event_menu_closes_leaves_the_event_where_it_was(qtbo
     center = _drawn_span_center(qtbot, panel, catalog, canvas)
     before = _range(event)
     seen, timer = _close_the_menu_when_it_opens(qtbot)
-    _window_press_release(qtbot, canvas, center, button)
+    _window_press_release(qtbot, canvas, center, Qt.MouseButton.RightButton)
     qtbot.waitUntil(lambda: bool(seen), timeout=2000)
     timer.stop()
     window = canvas.window().windowHandle()

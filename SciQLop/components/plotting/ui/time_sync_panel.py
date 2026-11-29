@@ -1540,14 +1540,6 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
                                  for sid in ("panel.event_menu", "panel.event_menu_alt")]
         self._catalog_manager.event_selection_changed.connect(self._update_event_menu_keys)
         self._update_event_menu_keys()
-        self._catalog_manager.event_menu_requested.connect(self._on_event_menu_requested)
-
-    def _on_event_menu_requested(self, overlay, event):
-        """A left-click on an event opens its menu at the mouse. Queued: the click comes from inside
-        SciQLopPlots' mouse handling, and the menu's actions may delete the span it is running in."""
-        from PySide6.QtGui import QCursor
-        QTimer.singleShot(0, self, lambda: self._show_context_menu(
-            QCursor.pos(), QApplication.widgetAt(QCursor.pos()), (overlay, event)))
 
     def _update_event_menu_keys(self):
         selected = self._catalog_manager.selected_event() is not None

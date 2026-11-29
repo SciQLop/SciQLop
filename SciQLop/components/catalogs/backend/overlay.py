@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QObject, Signal, Qt, QTimer
+from PySide6.QtCore import QObject, Signal, QTimer
 from datetime import datetime, timezone
 
 from SciQLopPlots import MultiPlotsVSpanCollection
@@ -53,7 +53,6 @@ class CatalogOverlay(QObject):
     """Draws events from one Catalog as vertical spans on a TimeSyncPanel."""
 
     event_clicked = Signal(object)  # CatalogEvent
-    event_menu_requested = Signal(object)  # CatalogEvent, left-clicked without a drag
     selection_changed = Signal()
 
     def __init__(self, catalog: Catalog, panel, parent: QObject | None = None):
@@ -236,8 +235,6 @@ class CatalogOverlay(QObject):
         span.selection_changed.connect(_on_selection)
         _on_delete = lambda e=event: self.delete_event(e)
         span.delete_requested.connect(_on_delete)
-        _on_click = lambda _pos, button, e=event: self._on_span_clicked(button, e)
-        span.clicked.connect(_on_click)
         self._event_connections[event.uuid] = [
             (event.range_changed, _on_event_changed),
             (event.range_changed, _refresh_tooltip),
@@ -245,7 +242,6 @@ class CatalogOverlay(QObject):
             (span.range_changed, _on_span_changed),
             (span.selection_changed, _on_selection),
             (span.delete_requested, _on_delete),
-            (span.clicked, _on_click),
         ]
         return span
 
@@ -345,11 +341,6 @@ class CatalogOverlay(QObject):
     def selected_event(self) -> CatalogEvent | None:
         return next((self._event_by_span_id[s.id] for s in self._span_collection.spans()
                      if s.selected and s.id in self._event_by_span_id), None)
-
-    def _on_span_clicked(self, button, event: CatalogEvent) -> None:
-        # A right-click already opens the panel's menu through its context-menu event.
-        if button == Qt.MouseButton.LeftButton:
-            self.event_menu_requested.emit(event)
 
     def _on_span_selected(self, selected: bool, event: CatalogEvent) -> None:
         if selected:

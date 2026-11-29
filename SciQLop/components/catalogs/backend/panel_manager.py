@@ -43,7 +43,6 @@ class PanelCatalogManager(QObject):
     catalog_event_clicked = Signal(object, object)  # Catalog, CatalogEvent
     catalog_added = Signal(object)  # Catalog, once its overlay exists
     event_selection_changed = Signal()
-    event_menu_requested = Signal(object, object)  # CatalogOverlay, CatalogEvent
 
     def __init__(self, panel, parent: QObject | None = None):
         super().__init__(parent or panel)
@@ -113,7 +112,6 @@ class PanelCatalogManager(QObject):
         overlay.spans_visible = show_spans
         overlay.event_clicked.connect(lambda event, c=catalog: self._on_event_clicked(event, c))
         overlay.selection_changed.connect(self.event_selection_changed)
-        overlay.event_menu_requested.connect(lambda event, o=overlay: self.event_menu_requested.emit(o, event))
         self._overlays[catalog.uuid] = overlay
         # Apply current mode
         if self._mode == InteractionMode.EDIT:
