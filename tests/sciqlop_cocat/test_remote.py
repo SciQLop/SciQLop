@@ -28,6 +28,14 @@ def test_remote_catalogue_added_and_removed(attached, room, listener):
     assert own_catalogs(attached) == []
 
 
+def test_a_remote_catalogue_that_arrives_in_the_trash_is_not_shown(attached, room, listener):
+    """Made and trashed before this computer synced: it arrives already in the trash."""
+    cat = room.create_catalogue(name="trashed", author="them")
+    cat.delete()
+    listener.catalogue_added(cat.uuid)
+    assert own_catalogs(attached) == []
+
+
 def test_remote_rename_emits_catalog_renamed(attached, listener, qtbot):
     c = attached.create_catalog("old", ["r"])
     with qtbot.waitSignal(attached.catalog_renamed):

@@ -52,6 +52,8 @@ class RoomListener:
             cocat_cat = self._room.catalogue(uuid)
         except cocat_rs.NotFound:
             return log.debug("Remote catalogue %s is gone", uuid)
+        if cocat_cat.deleted:  # made and trashed before this computer synced: found by uuid all the same
+            return
         with self._provider.remote_changes():
             self._provider._wrap_catalogue(self._room_id, cocat_cat)
 
