@@ -199,7 +199,7 @@ def test_tscat_is_not_written_into_a_project_open_in_another_window(window):
     assert list(second._room_infos) == [project] and own_catalogs(first) == []
     run(first.close())
     third = window(tscat=Tscat(SHOCKS))  # tried again at the next start
-    assert [c.name for c in third.catalogs()] == ["Shocks"]
+    assert [c.name for c in own_catalogs(third)] == ["Shocks"]
 
 
 # ---- the caches of the projects on the server ----

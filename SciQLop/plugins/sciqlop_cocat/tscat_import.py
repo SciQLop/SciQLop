@@ -1,7 +1,8 @@
 """The person's tscat catalogues brought into a CoCat project.
 
 tscat reads its database (in a process of its own, on a copy: see tscat_dump.py) and cocat-rs
-converts it. Uuids are kept, so importing again updates what an earlier import wrote. What a
+converts it. Uuids are kept, so importing again from the menu updates what an earlier import wrote.
+The import at the first start keeps instead what the project holds already (see merging.py). What a
 project cannot hold as tscat had it is said in the result's notes, never dropped quietly.
 """
 from __future__ import annotations
@@ -11,11 +12,15 @@ import json
 import subprocess
 import sys
 import tempfile
+import uuid
 import warnings
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import cocat_rs
+
+from .merging import bring_into
 from .tscat_dump import BUSY, NO_DATABASE
 
 DUMP_SCRIPT = Path(__file__).with_name("tscat_dump.py")
@@ -65,6 +70,7 @@ def _run_dump(output: Path, database: Path) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(process.args, process.returncode, "", errors)
 
 
+FROM_TSCAT = "from tscat"  # names an imported catalogue beside one of the same name
 NOT_IN_ANY_CATALOGUE = "Not in any catalogue"
 UNLISTED_RULE = {"filter": {"all": True}, "where": {"in_catalogue": None}}
 
@@ -75,6 +81,7 @@ class Imported:
     events: int = 0
     unlisted: int = 0             # events no catalogue lists: imported all the same
     notes: tuple[str, ...] = ()   # what did not come across as tscat had it
+    kept: int = 0                 # catalogues and events the project held already, left as they were there
 
     def __bool__(self) -> bool:
         return bool(self.catalogues or self.events)
@@ -82,6 +89,8 @@ class Imported:
     def summary(self, destination: str) -> str:
         text = (f"{self.catalogues} catalogue(s) and {self.events} event(s) imported from tscat into "
                 f"{destination}.")
+        if self.kept:
+            text += f" Already there, kept as they were: {self.kept} catalogue(s) or event(s)."
         if self.unlisted:
             text += f" {self.unlisted} event(s) are in no catalogue."
         if self.notes:
@@ -191,6 +200,21 @@ class TscatContent:
         notes = (*self.notes, *dict.fromkeys(str(warning.message) for warning in said))
         unlisted = show_unlisted(project) if _unlisted(self.data) else 0
         return Imported(len(catalogues), len(self.data["events"]), unlisted, notes)
+
+    def write_beside(self, project) -> Imported:
+        """Into a project that may hold some of it already, from an import on another computer, and
+        changed since: what it holds stays as it is there."""
+        with tempfile.TemporaryDirectory() as folder:
+            scratch = cocat_rs.Project.open(folder, str(uuid.uuid4()))
+            try:
+                imported = self.write_into(scratch)
+                brought = bring_into(project, scratch, FROM_TSCAT)
+            finally:
+                scratch.close()
+        renamed = tuple(f"'{name}' is imported as '{name} ({FROM_TSCAT})': {name} was there already"
+                        for name in brought.renamed)
+        return Imported(brought.catalogues, brought.events, imported.unlisted, (*imported.notes, *renamed),
+                        brought.kept)
 
 
 def show_unlisted(project) -> int:

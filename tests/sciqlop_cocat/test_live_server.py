@@ -3,6 +3,7 @@
 Run with: COCAT_SERVER=<path to a cocat-server binary> uv run pytest -m live tests/sciqlop_cocat
 """
 import asyncio
+import json
 import os
 import socket
 import subprocess
@@ -18,6 +19,7 @@ from SciQLop.components.catalogs import CatalogEvent, CatalogRegistry
 from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
 from SciQLop.plugins.sciqlop_cocat.session import Session
 from .conftest import HOUR, T0
+from .test_tscat_first_start import Tscat
 
 pytestmark = [
     pytest.mark.live,
@@ -518,3 +520,180 @@ def test_every_name_completion_offers_reads_in_its_scope(qapp, qtbot, server, tm
         asyncio.run(scenario())
     finally:
         CatalogRegistry.instance()._forget_for_tests(provider)
+
+
+# ---- online first, tscat imported signed out, then the sign-in (two projects, one person) ----
+
+def _tscat_text(catalogue: str, event: str) -> str:
+    return json.dumps({
+        "events": [{"start": "2021-03-01T00:00:00", "stop": "2021-03-01T01:00:00", "author": "me", "uuid": event,
+                    "tags": [], "products": [], "rating": None}],
+        "catalogues": [{"name": "Shocks", "author": "me", "uuid": catalogue, "tags": [], "predicate": None,
+                        "events": [event]}],
+        "removed": [], "members": {catalogue: [event]}})
+
+
+def _as_the_server_has_it(url, tmp_path, name):
+    """What another computer sees: every catalogue of the account's own project, with its event stops."""
+    async def read():
+        p = CocatRsProvider(author=EMAIL, session=_signed_in(url), cache_dir=tmp_path / name)
+        try:
+            assert await p.connect()
+            own = p._default_room_id
+            await _until(lambda: p.room_status(own) == "synced")
+            return sorted((c.name, sorted(e.stop.hour for e in p.events(c)))
+                          for c in p.catalogs() if c.path[:1] == [own] and c.name != "All events")
+        finally:
+            await p.close()
+            CatalogRegistry.instance()._forget_for_tests(p)
+    return read()
+
+
+async def _sent(provider) -> None:
+    """The account's own project as the server has it: what another computer reads next."""
+    await asyncio.to_thread(provider._rooms[provider._default_room_id].save, 10)
+
+
+def _first_start_signed_out(url, tmp_path, tscat):
+    client = cocat_rs.Client(url)
+    here = CocatRsProvider(author=EMAIL, session=Session(url, client), cache_dir=tmp_path / "here",
+                           local_dir=tmp_path / "local", read_tscat=Tscat(tscat))
+    here.errors = []
+    here.error_occurred.connect(here.errors.append)
+    return here, client
+
+
+@pytest.fixture
+def move_accepted(monkeypatch):
+    from SciQLop.plugins.sciqlop_cocat import provider as provider_module
+    asked = []
+    monkeypatch.setattr(provider_module.questions, "ask_move", lambda names, target: asked.append(target) or True)
+    return asked
+
+
+def test_tscat_imported_signed_out_joins_the_catalogues_made_online(qapp, server, tmp_path, move_accepted):
+    url, _ = server
+    online = CocatRsProvider(author=EMAIL, session=_signed_in(url), cache_dir=tmp_path / "online")
+    here, client = _first_start_signed_out(url, tmp_path, _tscat_text(str(uuid.uuid4()), str(uuid.uuid4())))
+
+    async def scenario():
+        assert await online.connect()
+        own = online._default_room_id
+        for name in ("Online work", "Shocks"):
+            online.add_event(online.create_catalog(name, [own]), CatalogEvent(uuid=str(uuid.uuid4()), start=T0,
+                                                                                 stop=T0 + 2 * HOUR))
+        await _until(lambda: online.room_status(own) == "synced")
+        await online.close()
+
+        await here._start()
+        client.login(EMAIL, PASSWORD)
+        assert await here.connect()
+        assert move_accepted == ["My catalogues"] and here.errors == []
+        await _sent(here)
+        assert [c.name for c in here.catalogs() if c.path == [here._default_room_id]].count("All events") == 1
+        await here.close()
+        assert await _as_the_server_has_it(url, tmp_path, "elsewhere") == [
+            ("Online work", [2]), ("Shocks", [2]), ("Shocks (from this computer)", [1])]
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        for p in (online, here):
+            CatalogRegistry.instance()._forget_for_tests(p)
+
+
+def _uploaded_then_changed_online(url, tmp_path, tscat):
+    """The tscat catalogues imported into the account earlier, then worked on online."""
+
+    async def upload():
+        online = CocatRsProvider(author=EMAIL, session=_signed_in(url), cache_dir=tmp_path / "online",
+                                 read_tscat=Tscat(tscat))
+        try:
+            assert await online.connect()
+            own = online._default_room_id
+            await _until(lambda: online.room_status(own) == "synced")
+            await online.import_tscat_into(own)
+            shocks = _named(online, "Shocks")
+            online.add_event(shocks, CatalogEvent(uuid=str(uuid.uuid4()), start=T0, stop=T0 + 5 * HOUR))
+            online.rename_catalog(shocks, "Shocks, checked")
+            online.flush_ranges()
+            await _sent(online)
+        finally:
+            await online.close()
+            CatalogRegistry.instance()._forget_for_tests(online)
+    return upload()
+
+
+def test_tscat_uploaded_and_changed_online_is_not_reverted_by_the_move(qapp, server, tmp_path, move_accepted):
+    url, _ = server
+    tscat = _tscat_text(str(uuid.uuid4()), str(uuid.uuid4()))
+    here, client = _first_start_signed_out(url, tmp_path, tscat)
+
+    async def scenario():
+        await _uploaded_then_changed_online(url, tmp_path, tscat)
+        await here._start()
+        client.login(EMAIL, PASSWORD)
+        assert await here.connect()
+        assert move_accepted == ["My catalogues"] and here.errors == []
+        await _sent(here)
+        await here.close()
+        assert await _as_the_server_has_it(url, tmp_path, "elsewhere") == [("Shocks, checked", [1, 5])]
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        CatalogRegistry.instance()._forget_for_tests(here)
+
+
+def test_tscat_imported_signed_in_on_another_computer_keeps_the_online_changes(qapp, server, tmp_path):
+    url, _ = server
+    tscat = _tscat_text(str(uuid.uuid4()), str(uuid.uuid4()))
+    here = CocatRsProvider(author=EMAIL, session=_signed_in(url), cache_dir=tmp_path / "here",
+                           local_dir=tmp_path / "local", read_tscat=Tscat(tscat))
+
+    async def scenario():
+        await _uploaded_then_changed_online(url, tmp_path, tscat)
+        await here._start()
+        await _sent(here)
+        await here.close()
+        assert await _as_the_server_has_it(url, tmp_path, "elsewhere") == [("Shocks, checked", [1, 5])]
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        CatalogRegistry.instance()._forget_for_tests(here)
+
+
+def test_the_move_question_is_the_only_window_and_sits_on_the_main_window(qapp, qtbot, server, tmp_path):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMainWindow, QMessageBox
+    from tests.helpers import windows_shown_while
+    url, _ = server
+    main = QMainWindow()
+    qtbot.addWidget(main)
+    main.show()
+    main.activateWindow()
+    qtbot.waitUntil(lambda: qapp.activeWindow() is main)
+    here, client = _first_start_signed_out(url, tmp_path, _tscat_text(str(uuid.uuid4()), str(uuid.uuid4())))
+    asked = []
+
+    def answer():
+        box = qapp.activeModalWidget()
+        if not isinstance(box, QMessageBox):
+            return QTimer.singleShot(20, answer)
+        asked.append(box.parentWidget())
+        next(b for b in box.buttons() if b.text() == "Move").click()
+
+    async def scenario():
+        await here._start()
+        client.login(EMAIL, PASSWORD)
+        QTimer.singleShot(20, answer)
+        assert await here.connect()
+        await here.close()
+
+    try:
+        shown = windows_shown_while(qapp, lambda: asyncio.run(scenario()))
+    finally:
+        CatalogRegistry.instance()._forget_for_tests(here)
+    assert asked == [main] and shown == ["QMessageBox"]
+    assert here.errors == []

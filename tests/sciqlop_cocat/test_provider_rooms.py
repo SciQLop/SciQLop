@@ -89,6 +89,9 @@ class RecordingRoom:
     def save(self, timeout=None):
         self.saved = True
 
+    def wait_synced(self, timeout=None):
+        """Stands for a room that has exchanged its state with the server."""
+
 
 PROJECT_ACTIONS = ["Leave", "Save version of the whole project…", "History…", "Import…", "Import tscat catalogues", "Open in browser"]
 SHARED_ACTIONS = ["Leave", "History…", "Sharing…", "Open in browser"]  # a project shared with the person, read-only

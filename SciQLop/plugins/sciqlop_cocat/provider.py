@@ -37,6 +37,7 @@ from . import questions
 from .icons import status_badge
 from .transfer import NeedsValueRange, export_catalogue, import_file, tscat_available
 from .locks import lock_on
+from .merging import bring_into
 from .remembered import Remembered
 from .public import PUBLIC, PUBLIC_FOLDER, Following, as_info
 from .links import Linking
@@ -75,6 +76,8 @@ LOCK_SUFFIX = ".lock"  # next to a project kept on this computer: held by the wi
 CACHE_LOCK = "sciqlop_cache.lock"  # held by the window that uses the shared caches of the server's projects
 OTHER_WINDOWS = "other_windows"  # in the cache folder: one folder per later window
 LEAVE_SAVE_S = 2  # how long a later window waits, per project it closes, for the server to have its changes
+SYNC_WAIT_S = 30  # how long a move or an import waits for the account's project to hold the server's state
+FROM_THIS_COMPUTER = "from this computer"  # names a moved catalogue beside one of the same name
 
 open_room = cocat_rs.Project.open  # module-level so tests can keep projects off the network
 
@@ -380,6 +383,7 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self._wrappers[room_id] = {}
         for cocat_cat in self._rooms[room_id].catalogues():
             self._wrap_catalogue(room_id, cocat_cat)
+        self._show_all_events(room_id)
         if room_id == self._links_home():
             self.show_links()
 
@@ -643,27 +647,52 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
             return None
         return info.id
 
-    async def _offer_move(self) -> None:
+    async def _synced(self, room_id: str) -> bool:
+        """Whether a server project holds the server's state, waited for. Objects written before
+        it does, that the server holds already (a tscat import made on another computer), would be
+        concurrent copies of them, and the CRDT keeps one of the two whole."""
+        if room_id in self._local_ids:
+            return True
+        room = self._rooms.get(room_id)
+        if room is None:
+            return False
+        try:
+            await asyncio.to_thread(room.wait_synced, SYNC_WAIT_S)
+        except Exception as error:
+            log.warning("CoCat project %s is not in step with the server: %s", room_id, describe(error))
+            return False
+        return room_id in self._rooms
+
+    async def _synced_account_project(self) -> str | None:
         target = self._account_project()
+        return target if target is not None and await self._synced(target) else None
+
+    async def _offer_move(self) -> None:
         local = [r for r in self._local_ids if r in self._rooms]
-        if target is None or not local or self._local.move_offered:
+        if not local or self._local.move_offered:
+            return
+        target = await self._synced_account_project()
+        if target is None:
             return
         self._local.note_move_offered()
         if questions.ask_move([self._room_infos[r].name for r in local], self._room_infos[target].name):
             for room_id in local:
-                self.move_to_account(room_id)
+                await self.move_to_account(room_id)
 
-    def move_to_account(self, room_id: str) -> bool:
+    async def move_to_account(self, room_id: str) -> bool:
         """Brings a local project's catalogues into the account's own project, uuids kept, then
-        deletes it from this computer."""
-        target = self._account_project()
-        self.flush_ranges()
+        deletes it from this computer. What the account holds already stays as it is there."""
         name = self.folder_display_name([room_id])
+        target = await self._synced_account_project()
+        if target is None or room_id not in self._rooms:
+            self.error_occurred.emit(f"Cannot move {name} into your account now: your project on the CoCat "
+                                     f"server is not reachable or not loaded yet. Try again in a moment.")
+            return False
+        self.flush_ranges()
         try:
-            moved = self._rooms[target].merge(self._rooms[room_id])
+            moved = bring_into(self._rooms[target], self._rooms[room_id], FROM_THIS_COMPUTER)
         except Exception as error:
-            self.error_occurred.emit(f"Cannot move {self.folder_display_name([room_id])} into your "
-                                     f"account: {describe(error)}")
+            self.error_occurred.emit(f"Cannot move {name} into your account: {describe(error)}")
             return False
         self.leave_room(room_id)
         self._room_infos.pop(room_id, None)
@@ -672,8 +701,8 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self.folder_removed.emit([room_id])
         self._rewrap_room(target)
         self.status_changed.emit()
-        self._tell(f"{name}: {moved['catalogues']} catalogue(s) and {moved['events']} event(s) moved into "
-                   f"{self._room_infos[target].name}")
+        self._tell(f"{name}: {moved.catalogues} catalogue(s) and {moved.events} event(s) moved into "
+                   f"{self._room_infos[target].name}.{moved.details(FROM_THIS_COMPUTER)}")
         return True
 
     def _delete_local(self, room_id: str) -> None:
@@ -988,7 +1017,7 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         if target is None or room_id not in self._rooms:
             return []
         name = self._room_infos[target].name
-        return [action(f"Move into {name}", lambda p: self.move_to_account(p[0]),
+        return [action(f"Move into {name}", lambda p: asyncio.ensure_future(self.move_to_account(p[0])),
                        f"Move these catalogues into {name}, saved with your account; the copy here goes")]
 
     def _catalog_actions(self, catalog: Catalog) -> list[ProviderAction]:

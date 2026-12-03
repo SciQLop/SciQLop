@@ -100,7 +100,12 @@ def test_declined_local_catalogues_stay_and_can_move_later(make, answers):
     assert [a.name for a in project_actions(p, [local_id])][0] == "Move into My catalogues"
     run(p.reconnect())
     assert len(asked) == 1
-    project_actions(p, [local_id])[0].callback([local_id])
+    move = project_actions(p, [local_id])[0]
+
+    async def chosen():
+        await move.callback([local_id])  # the task the menu starts
+
+    run(chosen())
     assert local_id not in p._room_infos
     assert [c.path for c in own_catalogs(p) if c.uuid == catalog.uuid] == [["a", "MMS"]]
 
@@ -152,9 +157,9 @@ def test_a_failed_move_keeps_the_local_project(make, answers, monkeypatch):
     errors = []
     p.error_occurred.connect(errors.append)
 
-    def refuse(self, source):
+    def refuse(target, source, label):
         raise RuntimeError("full")
-    monkeypatch.setattr(RecordingRoom, "merge", refuse, raising=False)
+    monkeypatch.setattr(provider_module, "bring_into", refuse)
     p._session.signed_in = True
     run(p.connect())
     assert local_id in p._room_infos and "full" in errors[-1]

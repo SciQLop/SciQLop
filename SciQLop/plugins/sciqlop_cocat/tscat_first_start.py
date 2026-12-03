@@ -1,6 +1,7 @@
 """The person's tscat catalogues in CoCat: brought in once, at the first start, and again from the
 menu. At the first start they go to the account's own project, which is private (the server refuses
-to share it). Signed out they go to a project kept on this computer, and the offer to move local
+to share it), once it holds the server's state: it may have them already, from another computer, and
+changed since. Signed out they go to a project kept on this computer, and the offer to move local
 catalogues brings them to the account at the next sign-in."""
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from SciQLop.components.sciqlop_logging import getLogger
 
 from .locks import lock_on
 from .sharing_dialog import describe
-from .tscat_import import Imported, TscatBusy, tscat_content
+from .tscat_import import Imported, TscatBusy, TscatContent, tscat_content
 
 log = getLogger(__name__)
 
@@ -66,17 +67,21 @@ class ImportingTscat:
         self.error_occurred.emit(f"Cannot import your tscat catalogues: {why}")
 
     async def _bring_tscat_in(self, room_id: str | None) -> Imported:
-        """Into the given project, else the account's own, else the one kept on this computer.
+        """Into the given project, updating what an earlier import wrote; at the first start into
+        the account's own project, else the one kept on this computer, beside what they hold.
         Nothing is made or told when tscat holds nothing."""
         text = await self._read_tscat()
         content = tscat_content(text) if text is not None else None
         if not content:
             return Imported()
-        room_id = room_id or self._account_project() or await self._room_on_this_computer()
+        write = TscatContent.write_into if room_id else TscatContent.write_beside
+        room_id = room_id or await self._synced_account_project() or await self._room_on_this_computer()
+        if not await self._synced(room_id):
+            raise RuntimeError(f"{self.folder_display_name([room_id])} is not in step with the CoCat server yet")
         if room_id in self._local_ids:
             self._local.offer_move_again()
         self.flush_ranges()
-        imported = content.write_into(self._rooms[room_id])
+        imported = write(content, self._rooms[room_id])
         self._rewrap_room(room_id)
         for note in imported.notes:
             log.warning("tscat import: %s", note)
