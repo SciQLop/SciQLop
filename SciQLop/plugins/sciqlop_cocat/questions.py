@@ -52,9 +52,11 @@ def ask_choice(title: str, label: str, items: list[str]) -> int | None:
 def ask_move(names: list[str], target: str) -> bool:
     """Asked once, at the first sign-in that finds catalogues kept on this computer."""
     box = QMessageBox(QMessageBox.Icon.Question, "Move your catalogues to your account?",
-                      f"Catalogues are kept on this computer ({', '.join(names)}).\n\n"
+                      f"Some catalogues are kept only on this computer: "
+                      f"{', '.join(f"'{n}'" for n in names)} in the catalogue tree.\n\n"
                       f"Move them into '{target}', your own project on the server? They are then "
-                      f"saved with your account and follow you to other computers. Nobody else sees them.\n\n"
+                      f"saved with your account and follow you to other computers. Nobody else sees them. "
+                      f"If '{target}' already has some of them in another version, you choose which to keep.\n\n"
                       f"Not now keeps them here; right-click them > Move into '{target}' later.",
                       QMessageBox.StandardButton.NoButton, QApplication.activeWindow())
     move = box.addButton("Move", QMessageBox.ButtonRole.AcceptRole)

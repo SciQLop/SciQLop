@@ -177,7 +177,7 @@ def test_imported_signed_out_they_are_offered_to_the_account_at_sign_in(start, a
     tscat = Tscat(SHOCKS)
     run(start(tscat).close())
     p = start(tscat, FakeSession(rooms=ROOMS))
-    assert asked == [(["My catalogues"], "My catalogues")]
+    assert asked == [(["On this computer"], "My catalogues")]  # as the tree shows them
     assert shown(p) == [("On this computer", "Shocks")]
 
 
@@ -187,7 +187,7 @@ def test_they_are_offered_at_sign_in_even_when_the_move_was_offered_before_the_i
     tscat = Tscat(SHOCKS)
     run(start(tscat).close())
     start(tscat, FakeSession(rooms=ROOMS))
-    assert asked == [(["My catalogues"], "My catalogues")]
+    assert asked == [(["On this computer"], "My catalogues")]  # as the tree shows them
 
 
 def test_once_declined_the_move_is_not_offered_again(start, asked):
@@ -256,3 +256,22 @@ def test_closing_sciqlop_while_tscat_is_read_leaves_no_start_half_done(qapp, tmp
         assert not Remembered(tmp_path / "local").tscat_imported  # tried again at the next start
     finally:
         CatalogRegistry.instance()._forget_for_tests(p)
+
+
+@pytest.mark.parametrize("answer, shown_after", [(None, "Shocks"), ("source", "Shocks, from tscat again")])
+def test_importing_again_from_the_menu_asks_about_a_catalogue_changed_since(start, monkeypatch, answer, shown_after):
+    from SciQLop.plugins.sciqlop_cocat.merging import Choice
+    asked = []
+
+    def ask(conflicts, here, there, label, parent):
+        asked.append((here, [c.kind.value for c in conflicts]))
+        return None if answer is None else {c.key: Choice(answer) for c in conflicts}
+    monkeypatch.setattr(provider_module, "ask_conflicts", ask)
+    changed = SHOCKS.replace('"name": "Shocks"', '"name": "Shocks, from tscat again"')
+    p = start(Tscat(SHOCKS, changed))
+    [project] = p._room_infos
+
+    run(p.import_tscat_into(project))
+
+    assert asked == [("tscat", ["same uuid"])]
+    assert shown(p) == [("My catalogues", shown_after)]

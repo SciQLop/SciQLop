@@ -19,6 +19,7 @@ from SciQLop.components.catalogs import CatalogEvent, CatalogRegistry
 from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
 from SciQLop.plugins.sciqlop_cocat.session import Session
 from .conftest import HOUR, T0
+from SciQLop.plugins.sciqlop_cocat.merging import Choice, Kind
 from .test_tscat_first_start import Tscat
 
 pytestmark = [
@@ -524,13 +525,15 @@ def test_every_name_completion_offers_reads_in_its_scope(qapp, qtbot, server, tm
 
 # ---- online first, tscat imported signed out, then the sign-in (two projects, one person) ----
 
-def _tscat_text(catalogue: str, event: str) -> str:
+def _tscat_text(catalogue: str, event: str, also: str | None = None) -> str:
+    """A tscat "Shocks" holding `event` (ends at 01:00), and `also` (ends at 02:00) when given."""
+    stops = {event: "2021-03-01T01:00:00", **({also: "2021-03-01T02:00:00"} if also else {})}
     return json.dumps({
-        "events": [{"start": "2021-03-01T00:00:00", "stop": "2021-03-01T01:00:00", "author": "me", "uuid": event,
-                    "tags": [], "products": [], "rating": None}],
+        "events": [{"start": "2021-03-01T00:00:00", "stop": stop, "author": "me", "uuid": uuid_,
+                    "tags": [], "products": [], "rating": None} for uuid_, stop in stops.items()],
         "catalogues": [{"name": "Shocks", "author": "me", "uuid": catalogue, "tags": [], "predicate": None,
-                        "events": [event]}],
-        "removed": [], "members": {catalogue: [event]}})
+                        "events": list(stops)}],
+        "removed": [], "members": {catalogue: list(stops)}})
 
 
 def _as_the_server_has_it(url, tmp_path, name):
@@ -571,20 +574,51 @@ def move_accepted(monkeypatch):
     return asked
 
 
-def test_tscat_imported_signed_out_joins_the_catalogues_made_online(qapp, server, tmp_path, move_accepted):
+@pytest.fixture
+def conflicts_answer(monkeypatch):
+    """Stands for the person in the conflicts window: `choice` for every conflict (None: each one's
+    default), or `cancel`. `shown` keeps what each window listed."""
+    from SciQLop.plugins.sciqlop_cocat import provider as provider_module
+
+    class Answer:
+        choice, cancel, shown = None, False, []
+
+    def ask(conflicts, here, there, label, parent):
+        Answer.shown.append(conflicts)
+        if Answer.cancel:
+            return None
+        return {} if Answer.choice is None else {c.key: Answer.choice for c in conflicts}
+
+    Answer.shown = []
+    monkeypatch.setattr(provider_module, "ask_conflicts", ask)
+    return Answer
+
+
+def _made_online(url, tmp_path, *names):
+    """Catalogues made by hand in the account's own project, one event ending at 02:00 each."""
+    async def make():
+        online = CocatRsProvider(author=EMAIL, session=_signed_in(url), cache_dir=tmp_path / "online")
+        try:
+            assert await online.connect()
+            own = online._default_room_id
+            await _until(lambda: online.room_status(own) == "synced")
+            for name in names:
+                online.add_event(online.create_catalog(name, [own]),
+                                 CatalogEvent(uuid=str(uuid.uuid4()), start=T0, stop=T0 + 2 * HOUR))
+            await _sent(online)
+        finally:
+            await online.close()
+            CatalogRegistry.instance()._forget_for_tests(online)
+    return make()
+
+
+def test_tscat_imported_signed_out_joins_the_catalogues_made_online(qapp, server, tmp_path, move_accepted,
+                                                                    conflicts_answer):
     url, _ = server
-    online = CocatRsProvider(author=EMAIL, session=_signed_in(url), cache_dir=tmp_path / "online")
     here, client = _first_start_signed_out(url, tmp_path, _tscat_text(str(uuid.uuid4()), str(uuid.uuid4())))
 
     async def scenario():
-        assert await online.connect()
-        own = online._default_room_id
-        for name in ("Online work", "Shocks"):
-            online.add_event(online.create_catalog(name, [own]), CatalogEvent(uuid=str(uuid.uuid4()), start=T0,
-                                                                                 stop=T0 + 2 * HOUR))
-        await _until(lambda: online.room_status(own) == "synced")
-        await online.close()
-
+        await _made_online(url, tmp_path, "Online work", "Shocks")
         await here._start()
         client.login(EMAIL, PASSWORD)
         assert await here.connect()
@@ -598,8 +632,7 @@ def test_tscat_imported_signed_out_joins_the_catalogues_made_online(qapp, server
     try:
         asyncio.run(scenario())
     finally:
-        for p in (online, here):
-            CatalogRegistry.instance()._forget_for_tests(p)
+        CatalogRegistry.instance()._forget_for_tests(here)
 
 
 def _uploaded_then_changed_online(url, tmp_path, tscat):
@@ -624,7 +657,8 @@ def _uploaded_then_changed_online(url, tmp_path, tscat):
     return upload()
 
 
-def test_tscat_uploaded_and_changed_online_is_not_reverted_by_the_move(qapp, server, tmp_path, move_accepted):
+def test_tscat_uploaded_and_changed_online_is_not_reverted_by_the_move(qapp, server, tmp_path, move_accepted,
+                                                                       conflicts_answer):
     url, _ = server
     tscat = _tscat_text(str(uuid.uuid4()), str(uuid.uuid4()))
     here, client = _first_start_signed_out(url, tmp_path, tscat)
@@ -645,7 +679,8 @@ def test_tscat_uploaded_and_changed_online_is_not_reverted_by_the_move(qapp, ser
         CatalogRegistry.instance()._forget_for_tests(here)
 
 
-def test_tscat_imported_signed_in_on_another_computer_keeps_the_online_changes(qapp, server, tmp_path):
+def test_tscat_imported_signed_in_on_another_computer_keeps_the_online_changes(qapp, server, tmp_path,
+                                                                                conflicts_answer):
     url, _ = server
     tscat = _tscat_text(str(uuid.uuid4()), str(uuid.uuid4()))
     here = CocatRsProvider(author=EMAIL, session=_signed_in(url), cache_dir=tmp_path / "here",
@@ -656,6 +691,7 @@ def test_tscat_imported_signed_in_on_another_computer_keeps_the_online_changes(q
         await here._start()
         await _sent(here)
         await here.close()
+        assert [c.kind for c in conflicts_answer.shown[0]] == [Kind.SAME_UUID]  # asked, the default kept
         assert await _as_the_server_has_it(url, tmp_path, "elsewhere") == [("Shocks, checked", [1, 5])]
 
     try:
@@ -697,3 +733,105 @@ def test_the_move_question_is_the_only_window_and_sits_on_the_main_window(qapp, 
         CatalogRegistry.instance()._forget_for_tests(here)
     assert asked == [main] and shown == ["QMessageBox"]
     assert here.errors == []
+
+
+# ---- the person settles the catalogues both sides hold ----
+
+def _moved_at_sign_in(url, tmp_path, tscat, before):
+    """`before` happens online; then a first start signed out imports `tscat`, and the sign-in moves it."""
+    here, client = _first_start_signed_out(url, tmp_path, tscat)
+
+    async def scenario():
+        try:
+            await before
+            await here._start()
+            client.login(EMAIL, PASSWORD)
+            assert await here.connect()
+            await _sent(here)
+            await here.close()
+            return here
+        finally:
+            CatalogRegistry.instance()._forget_for_tests(here)
+    return asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("choice, expected", [
+    (Choice.TARGET, [("Shocks, checked", [1, 5])]),
+    (Choice.SOURCE, [("Shocks", [1, 2])]),
+    (Choice.BOTH, [("Shocks (from this computer)", [1, 2]), ("Shocks, checked", [1, 5])]),
+])
+def test_a_catalogue_changed_on_both_sides_ends_as_chosen(qapp, server, tmp_path, move_accepted, conflicts_answer,
+                                                         choice, expected):
+    url, _ = server
+    catalogue, event = str(uuid.uuid4()), str(uuid.uuid4())
+    conflicts_answer.choice = choice
+    here = _moved_at_sign_in(url, tmp_path, _tscat_text(catalogue, event, also=str(uuid.uuid4())),
+                             _uploaded_then_changed_online(url, tmp_path, _tscat_text(catalogue, event)))
+    [[conflict]] = conflicts_answer.shown
+    assert (conflict.kind, conflict.source.name, conflict.target.name) == (Kind.SAME_UUID, "Shocks", "Shocks, checked")
+    assert (conflict.source.only_here, conflict.target.only_here, conflict.target.changed_exact) == (1, 1, True)
+    assert here.errors == []
+    assert asyncio.run(_as_the_server_has_it(url, tmp_path, "elsewhere")) == expected
+
+
+@pytest.mark.parametrize("choice, expected", [
+    (Choice.TARGET, [("Shocks", [2])]),
+    (Choice.SOURCE, [("Shocks", [1])]),  # the account's went to its trash
+    (Choice.BOTH, [("Shocks", [2]), ("Shocks (from this computer)", [1])]),
+])
+def test_two_catalogues_of_one_name_end_as_chosen(qapp, server, tmp_path, move_accepted, conflicts_answer,
+                                                  choice, expected):
+    url, _ = server
+    conflicts_answer.choice = choice
+    here = _moved_at_sign_in(url, tmp_path, _tscat_text(str(uuid.uuid4()), str(uuid.uuid4())),
+                             _made_online(url, tmp_path, "Shocks"))
+    assert [c.kind for c in conflicts_answer.shown[0]] == [Kind.SAME_NAME] and here.errors == []
+    assert asyncio.run(_as_the_server_has_it(url, tmp_path, "elsewhere")) == expected
+
+
+def test_cancelling_the_choice_moves_nothing_and_asks_again_later(qapp, server, tmp_path, move_accepted,
+                                                                  conflicts_answer):
+    url, _ = server
+    catalogue, event = str(uuid.uuid4()), str(uuid.uuid4())
+    conflicts_answer.cancel = True
+    here = _moved_at_sign_in(url, tmp_path, _tscat_text(catalogue, event, also=str(uuid.uuid4())),
+                             _uploaded_then_changed_online(url, tmp_path, _tscat_text(catalogue, event)))
+    assert asyncio.run(_as_the_server_has_it(url, tmp_path, "elsewhere")) == [("Shocks, checked", [1, 5])]
+    assert [i.name for i in here._local.projects] == ["My catalogues"] and not here._local.move_offered
+    assert here.errors == []
+
+
+def test_the_conflicts_window_follows_the_move_question_on_the_main_window(qapp, qtbot, server, tmp_path):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMainWindow, QMessageBox, QRadioButton
+    from SciQLop.plugins.sciqlop_cocat.conflicts_dialog import ConflictsDialog
+    from tests.helpers import windows_shown_while
+    url, _ = server
+    main = QMainWindow()
+    qtbot.addWidget(main)
+    main.show()
+    main.activateWindow()
+    qtbot.waitUntil(lambda: qapp.activeWindow() is main)
+    catalogue, event = str(uuid.uuid4()), str(uuid.uuid4())
+    parents = []
+
+    def answer():
+        window = qapp.activeModalWidget()
+        if isinstance(window, QMessageBox):
+            parents.append(window.parentWidget())
+            next(b for b in window.buttons() if b.text() == "Move").click()
+        elif isinstance(window, ConflictsDialog):
+            parents.append(window.parentWidget())
+            next(b for b in window.findChildren(QRadioButton) if b.text().startswith("Keep both")).click()
+            return window.accept()
+        QTimer.singleShot(20, answer)
+
+    def run_it():
+        QTimer.singleShot(20, answer)
+        return _moved_at_sign_in(url, tmp_path, _tscat_text(catalogue, event, also=str(uuid.uuid4())),
+                                 _uploaded_then_changed_online(url, tmp_path, _tscat_text(catalogue, event)))
+
+    shown = windows_shown_while(qapp, run_it)
+    assert shown == ["QMessageBox", "ConflictsDialog"] and parents == [main, main]
+    assert asyncio.run(_as_the_server_has_it(url, tmp_path, "elsewhere")) == [
+        ("Shocks (from this computer)", [1, 2]), ("Shocks, checked", [1, 5])]

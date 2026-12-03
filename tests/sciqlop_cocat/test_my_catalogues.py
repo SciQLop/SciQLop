@@ -82,7 +82,7 @@ def test_the_first_sign_in_moves_local_catalogues_to_the_account(make, opened, a
     p, local_id, catalog = local_with_shocks(make)
     p._session.signed_in = True
     run(p.connect())
-    assert asked == [(["My catalogues"], "My catalogues")]
+    assert asked == [(["On this computer"], "My catalogues")]  # as the tree shows them
     assert list(p._room_infos) == ["a", "b"]
     [moved] = [c for c in own_catalogs(p) if c.uuid == catalog.uuid]
     assert moved.path == ["a", "MMS"] and [e.uuid for e in p.events(moved)] == ["e1"]
@@ -157,7 +157,7 @@ def test_a_failed_move_keeps_the_local_project(make, answers, monkeypatch):
     errors = []
     p.error_occurred.connect(errors.append)
 
-    def refuse(target, source, label):
+    def refuse(target, source, label, choices):
         raise RuntimeError("full")
     monkeypatch.setattr(provider_module, "bring_into", refuse)
     p._session.signed_in = True

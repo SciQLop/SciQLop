@@ -37,7 +37,9 @@ from . import questions
 from .icons import status_badge
 from .transfer import NeedsValueRange, export_catalogue, import_file, tscat_available
 from .locks import lock_on
-from .merging import bring_into
+from .merging import Brought, bring_into, conflicts
+from .conflicts_dialog import ask_conflicts
+from .history import ProjectHistory
 from .remembered import Remembered
 from .public import PUBLIC, PUBLIC_FOLDER, Following, as_info
 from .links import Linking
@@ -77,7 +79,8 @@ CACHE_LOCK = "sciqlop_cache.lock"  # held by the window that uses the shared cac
 OTHER_WINDOWS = "other_windows"  # in the cache folder: one folder per later window
 LEAVE_SAVE_S = 2  # how long a later window waits, per project it closes, for the server to have its changes
 SYNC_WAIT_S = 30  # how long a move or an import waits for the account's project to hold the server's state
-FROM_THIS_COMPUTER = "from this computer"  # names a moved catalogue beside one of the same name
+FROM_THIS_COMPUTER = "from this computer"  # names a moved catalogue kept beside one of the same name
+THIS_COMPUTER = "this computer"
 
 open_room = cocat_rs.Project.open  # module-level so tests can keep projects off the network
 
@@ -675,7 +678,7 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         if target is None:
             return
         self._local.note_move_offered()
-        if questions.ask_move([self._room_infos[r].name for r in local], self._room_infos[target].name):
+        if questions.ask_move([self.folder_display_name([r]) for r in local], self._room_infos[target].name):
             for room_id in local:
                 await self.move_to_account(room_id)
 
@@ -688,11 +691,14 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
             self.error_occurred.emit(f"Cannot move {name} into your account now: your project on the CoCat "
                                      f"server is not reachable or not loaded yet. Try again in a moment.")
             return False
-        self.flush_ranges()
         try:
-            moved = bring_into(self._rooms[target], self._rooms[room_id], FROM_THIS_COMPUTER)
+            moved = await self.bring(target, self._rooms[room_id], THIS_COMPUTER, FROM_THIS_COMPUTER)
         except Exception as error:
             self.error_occurred.emit(f"Cannot move {name} into your account: {describe(error)}")
+            return False
+        if moved is None:
+            self._local.offer_move_again()
+            self._tell(f"Nothing moved: {name} stays on this computer.")
             return False
         self.leave_room(room_id)
         self._room_infos.pop(room_id, None)
@@ -704,6 +710,32 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self._tell(f"{name}: {moved.catalogues} catalogue(s) and {moved.events} event(s) moved into "
                    f"{self._room_infos[target].name}.{moved.details(FROM_THIS_COMPUTER)}")
         return True
+
+    async def bring(self, target_id: str, source, here: str, label: str) -> Brought | None:
+        """Brings `source`'s catalogues into a joined project, the person choosing for those both
+        hold in different versions, or of the same name; None when they cancel."""
+        self.flush_ranges()
+        target = self._rooms[target_id]
+        found = conflicts(target, source)
+        choices = None
+        if found:
+            found = [await self._with_server_time(target_id, c) for c in found]
+            choices = ask_conflicts(found, here, self._room_infos[target_id].name, label, _dialog_parent())
+            if choices is None:
+                return None
+        return bring_into(target, source, label, choices)
+
+    async def _with_server_time(self, target_id: str, conflict):
+        """The account's last change of the catalogue, from the server's history, when it can say."""
+        if target_id in self._local_ids or not self._online():
+            return conflict
+        try:
+            versions = await ProjectHistory(self._session, target_id, conflict.target.uuid).load()
+        except Exception as error:
+            log.info("No history for %s: %s", conflict.target.name, describe(error))
+            return conflict
+        when = max((v.when for v in versions if v.when is not None), default=None)
+        return conflict.target_changed_at(when) if when is not None else conflict
 
     def _delete_local(self, room_id: str) -> None:
         self._local.remove_project(room_id)
