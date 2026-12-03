@@ -708,7 +708,7 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self._rewrap_room(target)
         self.status_changed.emit()
         self._tell(f"{name}: {moved.catalogues} catalogue(s) and {moved.events} event(s) moved into "
-                   f"{self._room_infos[target].name}.{moved.details(FROM_THIS_COMPUTER)}")
+                   f"{self._room_infos[target].name}.{moved.details()}")
         return True
 
     async def bring(self, target_id: str, source, here: str, label: str) -> Brought | None:
@@ -717,13 +717,13 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self.flush_ranges()
         target = self._rooms[target_id]
         found = conflicts(target, source)
-        choices = None
+        decisions = None
         if found:
             found = [await self._with_server_time(target_id, c) for c in found]
-            choices = ask_conflicts(found, here, self._room_infos[target_id].name, label, _dialog_parent())
-            if choices is None:
+            decisions = ask_conflicts(found, here, self._room_infos[target_id].name, label, _dialog_parent())
+            if decisions is None:
                 return None
-        return bring_into(target, source, label, choices)
+        return bring_into(target, source, label, decisions)
 
     async def _with_server_time(self, target_id: str, conflict):
         """The account's last change of the catalogue, from the server's history, when it can say."""

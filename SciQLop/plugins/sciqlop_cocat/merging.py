@@ -7,7 +7,8 @@ edit of the target, written after it holds the server's state, so the version ke
 
 What only one side holds comes in or stays. A catalogue on both sides with different content, or two
 catalogues of one name in one folder, is a `Conflict`: `conflicts` lists them with a summary of both
-sides, the person picks a `Choice` for each, and `bring_into` applies the choices. There is no common
+sides, the person picks a `Decision` for each (a `Choice`, and the name of the one that comes in when
+both are kept), and `bring_into` applies them. There is no common
 ancestor to diff against, so no 3-way merge: one side wins per catalogue, or both are kept.
 
 simplify: comments, links, trashed objects, an event's shape and a catalogue's copy history are not
@@ -37,10 +38,16 @@ class Kind(Enum):
 class Choice(Enum):
     TARGET = "target"  # the target's: the source's is not brought
     SOURCE = "source"  # the source's: it replaces the target's (same uuid), or the target's is trashed (same name)
-    BOTH = "both"      # both: the source's is named '… (label)'
+    BOTH = "both"      # both: the source's comes in under another name, '… (label)' unless one is given
 
 
 DEFAULT = {Kind.SAME_UUID: Choice.TARGET, Kind.SAME_NAME: Choice.BOTH}
+
+
+@dataclass(frozen=True)
+class Decision:
+    choice: Choice
+    name: str | None = None  # the source's name when both are kept; None: '… (label)'
 
 
 @dataclass(frozen=True)
@@ -61,10 +68,14 @@ class Conflict:
     folder: tuple[str, ...]
     source: Version
     target: Version
+    taken: frozenset[str] = frozenset()  # the catalogue names in that folder, on either side
 
     @property
     def key(self) -> str:
         return self.source.uuid
+
+    def renamed(self, label: str) -> str:
+        return f"{self.source.name} ({label})"
 
     def target_changed_at(self, when: datetime) -> Conflict:
         return replace(self, target=replace(self.target, changed=when, changed_exact=True))
@@ -77,13 +88,13 @@ class Brought:
     kept: tuple[str, ...] = ()      # in conflict, the target's version stays and the source's is not brought
     replaced: tuple[str, ...] = ()  # the source's version replaced the target's
     trashed: tuple[str, ...] = ()   # the target's went to its trash, for the source's of that name
-    renamed: tuple[str, ...] = ()   # the source's came in as '… (label)'
+    renamed: tuple[tuple[str, str], ...] = ()  # (name, new name): the source's came in beside the other
 
-    def details(self, label: str) -> str:
+    def details(self) -> str:
         """What a count alone does not say, as sentences after it."""
         parts = [(self.kept, "Kept as they were"), (self.replaced, "Replaced by this version"),
                  (self.trashed, "Moved to the trash, for the one of the same name"),
-                 (self.renamed, f"Named '… ({label})', beside the other")]
+                 ([f"{old} as '{new}'" for old, new in self.renamed], "Brought in beside the other")]
         return "".join(f" {what}: {', '.join(names)}." for names, what in parts if names)
 
 
@@ -102,6 +113,7 @@ class _Plan:
     step: _Step
     other: object = None  # the target's catalogue it is in conflict with
     members: list[str] = field(default_factory=list)
+    name: str | None = None  # BESIDE and RENAMED: the name it comes in under
 
 
 # ---- what conflicts ----
@@ -109,23 +121,48 @@ class _Plan:
 def conflicts(target, source) -> list[Conflict]:
     """The catalogues of `source` the person must decide on, before anything is written."""
     places = _places(target)
+    names = _names_by_folder(target, source)
     found = []
     for catalogue in source.catalogues():
         other = _held_catalogue(target, catalogue.uuid)
         if other is not None:
             if not other.deleted and _content(source, catalogue) != _content(target, other):
-                found.append(_conflict(Kind.SAME_UUID, target, other, source, catalogue))
+                found.append(_conflict(Kind.SAME_UUID, target, other, source, catalogue, names))
         elif not _same_view(target, catalogue) and _place(catalogue) in places:
-            found.append(_conflict(Kind.SAME_NAME, target, places[_place(catalogue)], source, catalogue))
+            found.append(_conflict(Kind.SAME_NAME, target, places[_place(catalogue)], source, catalogue, names))
     return found
 
 
-def _conflict(kind: Kind, target, other, source, catalogue) -> Conflict:
+def _names_by_folder(*projects) -> dict[tuple[str, ...], frozenset[str]]:
+    places = [_place(c) for project in projects for c in project.catalogues()]
+    return {folder: frozenset(name for name, f in places if f == folder) for _, folder in places}
+
+
+def _conflict(kind: Kind, target, other, source, catalogue, names: dict) -> Conflict:
     mine, theirs = _event_contents(source, catalogue), _event_contents(target, other)
     differing = sum(mine[u] != theirs[u] for u in mine.keys() & theirs.keys())
-    return Conflict(kind, tuple(subpath_of(catalogue.attributes)),
-                    _version(source, catalogue, mine, theirs, differing),
-                    _version(target, other, theirs, mine, differing))
+    folder = tuple(subpath_of(catalogue.attributes))
+    return Conflict(kind, folder, _version(source, catalogue, mine, theirs, differing),
+                    _version(target, other, theirs, mine, differing), names[folder])
+
+
+def name_problems(conflicts: list[Conflict], names: Mapping[str, str]) -> dict[str, str]:
+    """Why a name typed for a catalogue kept beside the other can't be used, by conflict key; `names`
+    holds only the conflicts kept both ways."""
+    folders = {c.key: c.folder for c in conflicts}
+    typed = [(folders[key], name) for key, name in names.items()]
+    return {c.key: problem for c in conflicts if c.key in names
+            if (problem := _name_problem(names[c.key], c, typed.count((c.folder, names[c.key])) > 1))}
+
+
+def _name_problem(name: str, conflict: Conflict, typed_twice: bool) -> str | None:
+    if not name.strip():
+        return "Type a name."
+    if name in conflict.taken:
+        return f"'{name}' is already a catalogue in this folder."
+    if typed_twice:
+        return f"'{name}' is typed for another catalogue of this folder too."
+    return None
 
 
 def _version(project, catalogue, mine: dict, theirs: dict, differing: int) -> Version:
@@ -157,10 +194,11 @@ def _event_contents(project, catalogue) -> dict[str, tuple]:
 
 # ---- bringing in ----
 
-def bring_into(target, source, label: str, choices: Mapping[str, Choice] | None = None) -> Brought:
+def bring_into(target, source, label: str, decisions: Mapping[str, Decision] | None = None) -> Brought:
     """Copies into `target` what `source` holds and `target` lacks, and settles each conflict by the
-    choice given for it (keyed by the source catalogue's uuid), else by `DEFAULT`; one edit."""
-    decided = {c.key: (c.kind, (choices or {}).get(c.key, DEFAULT[c.kind])) for c in conflicts(target, source)}
+    decision given for it (keyed by the source catalogue's uuid), else by `DEFAULT`; one edit.
+    Raises ValueError, writing nothing, when a name typed for one kept both ways can't be used."""
+    decided = _decided(conflicts(target, source), decisions or {}, label)
     places = _places(target)
     plans = [_plan(target, c, decided.get(c.uuid), places) for c in source.catalogues()]
     held = set(event_uuids(target, with_trash=True))
@@ -173,8 +211,17 @@ def bring_into(target, source, label: str, choices: Mapping[str, Choice] | None 
         renamed_copies = {u: _copy_event(target, source.event(u), keep_uuid=False)
                           for u in _members_of(plans, _Step.BESIDE) & differing}
         for plan in plans:
-            _apply(target, source, plan, label, differing, renamed_copies)
+            _apply(target, source, plan, differing, renamed_copies)
     return _summary(plans, len(new_events) + len(renamed_copies))
+
+
+def _decided(found: list[Conflict], decisions: Mapping[str, Decision], label: str) -> dict[str, tuple]:
+    """(kind, choice, name) by conflict key, every name given."""
+    chosen = {c.key: decisions.get(c.key, Decision(DEFAULT[c.kind])) for c in found}
+    names = {c.key: chosen[c.key].name or c.renamed(label) for c in found if chosen[c.key].choice is Choice.BOTH}
+    if problems := name_problems(found, names):
+        raise ValueError("; ".join(problems.values()))
+    return {c.key: (c.kind, chosen[c.key].choice, names.get(c.key)) for c in found}
 
 
 def _plan(target, catalogue, decided, places: dict) -> _Plan:
@@ -183,9 +230,9 @@ def _plan(target, catalogue, decided, places: dict) -> _Plan:
         held = _held_catalogue(target, catalogue.uuid) is not None
         step = _Step.SKIP if held or _same_view(target, catalogue) else _Step.NEW
         return _Plan(catalogue, step, members=members)
-    kind, choice = decided
+    kind, choice, name = decided
     other = _held_catalogue(target, catalogue.uuid) if kind is Kind.SAME_UUID else places[_place(catalogue)]
-    return _Plan(catalogue, STEPS[(kind, choice)], other, members)
+    return _Plan(catalogue, STEPS[(kind, choice)], other, members, name)
 
 
 STEPS = {(Kind.SAME_UUID, Choice.TARGET): _Step.SKIP, (Kind.SAME_UUID, Choice.SOURCE): _Step.REPLACE,
@@ -205,7 +252,7 @@ def _members_of(plans: list[_Plan], step: _Step) -> set[str]:
     return {u for plan in plans if plan.step is step for u in plan.members}
 
 
-def _apply(target, source, plan: _Plan, label: str, differing: set[str], renamed_copies: dict) -> None:
+def _apply(target, source, plan: _Plan, differing: set[str], renamed_copies: dict) -> None:
     catalogue, step = plan.catalogue, plan.step
     if step is _Step.SKIP:
         return
@@ -214,8 +261,7 @@ def _apply(target, source, plan: _Plan, label: str, differing: set[str], renamed
     if step is _Step.INSTEAD:
         plan.other.delete()
     members = [renamed_copies.get(u, u) for u in plan.members] if step is _Step.BESIDE else plan.members
-    renamed = step in (_Step.BESIDE, _Step.RENAMED)
-    _copy_catalogue(target, catalogue, f"{catalogue.name} ({label})" if renamed else catalogue.name,
+    _copy_catalogue(target, catalogue, plan.name or catalogue.name,
                     None if step is _Step.BESIDE else catalogue.uuid, members)
 
 
@@ -252,7 +298,8 @@ def _summary(plans: list[_Plan], events: int) -> Brought:
     return Brought(catalogues=len(names(_Step.NEW, _Step.BESIDE, _Step.RENAMED, _Step.INSTEAD)), events=events,
                    kept=tuple(p.catalogue.name for p in plans if p.step is _Step.SKIP and p.other is not None),
                    replaced=names(_Step.REPLACE), trashed=names(_Step.INSTEAD),
-                   renamed=names(_Step.BESIDE, _Step.RENAMED))
+                   renamed=tuple((p.catalogue.name, p.name) for p in plans
+                                 if p.step in (_Step.BESIDE, _Step.RENAMED)))
 
 
 # ---- reading and copying objects ----

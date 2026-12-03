@@ -260,12 +260,12 @@ def test_closing_sciqlop_while_tscat_is_read_leaves_no_start_half_done(qapp, tmp
 
 @pytest.mark.parametrize("answer, shown_after", [(None, "Shocks"), ("source", "Shocks, from tscat again")])
 def test_importing_again_from_the_menu_asks_about_a_catalogue_changed_since(start, monkeypatch, answer, shown_after):
-    from SciQLop.plugins.sciqlop_cocat.merging import Choice
+    from SciQLop.plugins.sciqlop_cocat.merging import Choice, Decision
     asked = []
 
     def ask(conflicts, here, there, label, parent):
         asked.append((here, [c.kind.value for c in conflicts]))
-        return None if answer is None else {c.key: Choice(answer) for c in conflicts}
+        return None if answer is None else {c.key: Decision(Choice(answer)) for c in conflicts}
     monkeypatch.setattr(provider_module, "ask_conflicts", ask)
     changed = SHOCKS.replace('"name": "Shocks"', '"name": "Shocks, from tscat again"')
     p = start(Tscat(SHOCKS, changed))

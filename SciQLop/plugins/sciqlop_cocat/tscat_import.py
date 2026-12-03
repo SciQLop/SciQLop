@@ -217,7 +217,7 @@ class TscatContent:
 def as_brought(imported: Imported, brought: Brought) -> Imported:
     """What the scratch project held, counted as what reached the project it was brought into."""
     return replace(imported, catalogues=brought.catalogues, events=brought.events,
-                   settled=brought.details(FROM_TSCAT))
+                   settled=brought.details())
 
 
 def show_unlisted(project) -> int:

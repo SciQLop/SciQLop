@@ -19,7 +19,7 @@ from SciQLop.components.catalogs import CatalogEvent, CatalogRegistry
 from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
 from SciQLop.plugins.sciqlop_cocat.session import Session
 from .conftest import HOUR, T0
-from SciQLop.plugins.sciqlop_cocat.merging import Choice, Kind
+from SciQLop.plugins.sciqlop_cocat.merging import Choice, Decision, Kind
 from .test_tscat_first_start import Tscat
 
 pytestmark = [
@@ -581,13 +581,13 @@ def conflicts_answer(monkeypatch):
     from SciQLop.plugins.sciqlop_cocat import provider as provider_module
 
     class Answer:
-        choice, cancel, shown = None, False, []
+        choice, name, cancel, shown = None, None, False, []
 
     def ask(conflicts, here, there, label, parent):
         Answer.shown.append(conflicts)
         if Answer.cancel:
             return None
-        return {} if Answer.choice is None else {c.key: Answer.choice for c in conflicts}
+        return {} if Answer.choice is None else {c.key: Decision(Answer.choice, Answer.name) for c in conflicts}
 
     Answer.shown = []
     monkeypatch.setattr(provider_module, "ask_conflicts", ask)
@@ -789,6 +789,15 @@ def test_two_catalogues_of_one_name_end_as_chosen(qapp, server, tmp_path, move_a
     assert asyncio.run(_as_the_server_has_it(url, tmp_path, "elsewhere")) == expected
 
 
+def test_both_kept_under_the_name_typed(qapp, server, tmp_path, move_accepted, conflicts_answer):
+    url, _ = server
+    conflicts_answer.choice, conflicts_answer.name = Choice.BOTH, "Shocks, laptop"
+    here = _moved_at_sign_in(url, tmp_path, _tscat_text(str(uuid.uuid4()), str(uuid.uuid4())),
+                             _made_online(url, tmp_path, "Shocks"))
+    assert here.errors == []
+    assert asyncio.run(_as_the_server_has_it(url, tmp_path, "elsewhere")) == [("Shocks", [2]), ("Shocks, laptop", [1])]
+
+
 def test_cancelling_the_choice_moves_nothing_and_asks_again_later(qapp, server, tmp_path, move_accepted,
                                                                   conflicts_answer):
     url, _ = server
@@ -803,7 +812,7 @@ def test_cancelling_the_choice_moves_nothing_and_asks_again_later(qapp, server, 
 
 def test_the_conflicts_window_follows_the_move_question_on_the_main_window(qapp, qtbot, server, tmp_path):
     from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QMainWindow, QMessageBox, QRadioButton
+    from PySide6.QtWidgets import QLineEdit, QMainWindow, QMessageBox, QPushButton, QRadioButton
     from SciQLop.plugins.sciqlop_cocat.conflicts_dialog import ConflictsDialog
     from tests.helpers import windows_shown_while
     url, _ = server
@@ -823,7 +832,8 @@ def test_the_conflicts_window_follows_the_move_question_on_the_main_window(qapp,
         elif isinstance(window, ConflictsDialog):
             parents.append(window.parentWidget())
             next(b for b in window.findChildren(QRadioButton) if b.text().startswith("Keep both")).click()
-            return window.accept()
+            window.findChild(QLineEdit).setText("Shocks, laptop")
+            return next(b for b in window.findChildren(QPushButton) if b.text() == "Bring in").click()
         QTimer.singleShot(20, answer)
 
     def run_it():
@@ -834,4 +844,4 @@ def test_the_conflicts_window_follows_the_move_question_on_the_main_window(qapp,
     shown = windows_shown_while(qapp, run_it)
     assert shown == ["QMessageBox", "ConflictsDialog"] and parents == [main, main]
     assert asyncio.run(_as_the_server_has_it(url, tmp_path, "elsewhere")) == [
-        ("Shocks (from this computer)", [1, 2]), ("Shocks, checked", [1, 5])]
+        ("Shocks, checked", [1, 5]), ("Shocks, laptop", [1, 2])]
