@@ -35,13 +35,14 @@ from .tool_server import SciqlopToolServer
 
 try:
     import acp
-    from acp import helpers as acp_helpers
     from acp.schema import (
         AvailableCommandsUpdate,
         ClientCapabilities,
         FileSystemCapabilities,
         HttpMcpServer,
+        ImageContentBlock,
         Implementation,
+        TextContentBlock,
         UsageUpdate,
     )
 
@@ -243,17 +244,10 @@ class AcpAgentBackend:
             await self._ensure_session()
             queue: asyncio.Queue = asyncio.Queue()
             self._updates = queue
-            blocks = [acp_helpers.text_block(prompt or "")]
-            for path in image_paths or []:
-                try:
-                    data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
-                except OSError:
-                    continue
-                blocks.append(acp_helpers.image_block(data, _mime_for(path)))
             prompt_task = asyncio.create_task(
                 self._conn.prompt(
                     session_id=self._session_id,
-                    prompt=blocks,
+                    prompt=prompt_blocks(prompt, image_paths),
                 )
             )
             prompt_task.add_done_callback(lambda _t: queue.put_nowait(None))
@@ -370,6 +364,18 @@ class AcpAgentBackend:
 
     async def __aexit__(self, *exc):
         await self._disconnect()
+
+
+def prompt_blocks(prompt: str, image_paths: Optional[List[str]] = None) -> list:
+    """The ACP content blocks for a chat prompt; unreadable images are skipped."""
+    blocks = [TextContentBlock(type="text", text=prompt or "")]
+    for path in image_paths or []:
+        try:
+            data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+        except OSError:
+            continue
+        blocks.append(ImageContentBlock(type="image", data=data, mime_type=_mime_for(path)))
+    return blocks
 
 
 def _mime_for(path: str) -> str:
