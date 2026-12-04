@@ -435,20 +435,21 @@ wheels = [
 
 [[package]]
 name = "cocat-rs"
-version = "0.12.11"
+version = "0.13.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "keyring" },
     { name = "numpy" },
     { name = "platformdirs" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3a/ed/ed4b5317d999ef423307fd2ca6571dc438d27eef086884508df888c99f28/cocat_rs-0.12.11.tar.gz", hash = "sha256:270b01a9aa522dfa1ab11c99911978a4e9a3b66da23eca26bd7734fe312e6a60", size = 5331718, upload-time = "2026-11-27T15:37:46.269Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/83/b3/7ff44a54a475429870c2531bb39eef32ef06866cd9756f0421aa4c149d86/cocat_rs-0.13.6.tar.gz", hash = "sha256:dd2b8ac72a3d7e83584dfc7bc0b54dc93c1fb53244b24282a925c65249d1839b", size = 6931062, upload-time = "2026-12-04T17:47:04.73Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/d2/e47c27349d163f8d71aa5be3cbffc70bfc4f0aedafb67dd76fb83509a05f/cocat_rs-0.12.11-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:873f0a8640b627d61b1e40d3fd3443aabb876612772b16cd3c67fd0cca1a7b91", size = 5120505, upload-time = "2026-11-27T15:37:37.783Z" },
-    { url = "https://files.pythonhosted.org/packages/13/a1/fabd0b2c9cba1da54fe61188174f186a0170b46307d4faa7dcac04fe17aa/cocat_rs-0.12.11-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:992df8a1c9dd2406a4585e21eb09e1cb7805dccd0ac592a89f8f42848f3db2e0", size = 4929626, upload-time = "2026-11-27T15:37:39.529Z" },
-    { url = "https://files.pythonhosted.org/packages/d2/4e/02a8536ef12ac0a17486a68c033c011b0282cf30a7b4c4eefd4cf16c074b/cocat_rs-0.12.11-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:dc057257cc6ebb8b6ca2154fa0a821a661d46b89489b5c96457063aeed8a1642", size = 5502478, upload-time = "2026-11-27T15:37:41.109Z" },
-    { url = "https://files.pythonhosted.org/packages/7d/b2/157859563192767dd3510e68372a898fbc4316df1eb1d9f156b177751650/cocat_rs-0.12.11-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:c25fca96e7d97e020c7b093e7209b4d21bf68fdeadf6a7303ea78aaf3952eeed", size = 5528069, upload-time = "2026-11-27T15:37:42.803Z" },
-    { url = "https://files.pythonhosted.org/packages/ac/7f/d9a682bf8bd65b73d4fb35254f4b41db5a1cf74d649dfd899dce16e4818b/cocat_rs-0.12.11-cp310-abi3-win_amd64.whl", hash = "sha256:256a838a932d970f598e596a935e7e4d4ef80a3b40456b7d8e1f2b0bf0d81319", size = 4816056, upload-time = "2026-11-27T15:37:44.35Z" },
+    { url = "https://files.pythonhosted.org/packages/20/15/623d432f733b268addc73d48380a356a370dc787a932e58e5cf95f55d833/cocat_rs-0.13.6-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:c744d8194d7605b8dbabb2a0b9f063aad12eed8eede0360e30fca010b6155e77", size = 5216684, upload-time = "2026-12-04T17:46:54.458Z" },
+    { url = "https://files.pythonhosted.org/packages/38/ba/2a3dfbcdc18ee145759c97393c1d4afe7977bc05750cc9f2a98366eb2a25/cocat_rs-0.13.6-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:2067760cf014cf9b42d770af944a025f9f4ebcc4805396ac51df14b746a15e8c", size = 5024835, upload-time = "2026-12-04T17:46:56.221Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/e1/54197c5e8289597778e42233fd33febe714ce39b39964c376ddadfcabae1/cocat_rs-0.13.6-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:423807b2a669d76e5add8aa0d107c3db666d04e935a269314e0fb8e607b0ae6e", size = 5601637, upload-time = "2026-12-04T17:46:58.662Z" },
+    { url = "https://files.pythonhosted.org/packages/00/c4/d17a822752be5788e6a82408c7f698168ec83a7344ff87e16f54b2c54bb7/cocat_rs-0.13.6-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:a286e4f29fbfc2f40b98b417332e0a0e3c7fc4f6517a5296f9cfcc5e5b0c6a78", size = 5621079, upload-time = "2026-12-04T17:47:00.285Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/3e/6338ae52b417bc4c0b84430a339e27752c32febd0f62639969a5338d2343/cocat_rs-0.13.6-cp310-abi3-win_amd64.whl", hash = "sha256:66fea85b6896986cc22a1bb45be053ff7b3470b541a2fdfa0bec5db19b3bb6c8", size = 4907795, upload-time = "2026-12-04T17:47:01.75Z" },
+    { url = "https://files.pythonhosted.org/packages/86/1a/848de839fd15828a30810589dd19ff0b1bab54eee9837fb88bb923184b37/cocat_rs-0.13.6-cp310-abi3-win_arm64.whl", hash = "sha256:a7726f000bf1ccf44e60886f1f46d730b88d59aa36df629957a215bf9fba4c5e", size = 4603998, upload-time = "2026-12-04T17:47:03.324Z" },
 ]
 
 [[package]]
@@ -3462,7 +3463,7 @@ dev = [
 requires-dist = [
     { name = "agent-client-protocol", marker = "extra == 'dev'", specifier = ">=0.12.0,<2" },
     { name = "cloudpickle", marker = "extra == 'all'" },
-    { name = "cocat-rs", marker = "extra == 'all'", specifier = ">=0.12.11,<0.13" },
+    { name = "cocat-rs", marker = "extra == 'all'", specifier = ">=0.13.6,<0.14" },
     { name = "defusedxml", marker = "extra == 'all'" },
     { name = "expression", marker = "extra == 'all'" },
     { name = "huggingface-hub", marker = "extra == 'all'" },
