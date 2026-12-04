@@ -7,6 +7,7 @@ import json
 import os
 import socket
 import subprocess
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -521,6 +522,63 @@ def test_every_name_completion_offers_reads_in_its_scope(qapp, qtbot, server, tm
         asyncio.run(scenario())
     finally:
         CatalogRegistry.instance()._forget_for_tests(provider)
+
+
+# ---- the server out of reach ----
+
+class _Silent:
+    """An address that takes connections and never answers: a server switched off behind a
+    proxy, or stuck. Closing it ends the calls still waiting on it."""
+
+    def __init__(self):
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self._listener.getsockname()[1]}"
+        self._held = []
+        threading.Thread(target=self._hold, daemon=True).start()
+
+    def _hold(self):
+        while True:
+            try:
+                self._held.append(self._listener.accept()[0])
+            except OSError:
+                return
+
+    def close(self):
+        self._listener.close()
+        for connection in self._held:
+            connection.close()
+
+
+@pytest.mark.skipif(not hasattr(cocat_rs, "ServerUnavailable"),
+                    reason="this cocat-rs waits for ever on a silent server: no time limit on its calls")
+def test_a_start_with_the_server_silent_shows_the_last_session_s_projects(qapp, server, tmp_path):
+    url, room_id = server
+    session = _signed_in(url)
+    silent = _Silent()
+
+    async def scenario():
+        before = CocatRsProvider(author=EMAIL, session=session, cache_dir=tmp_path / "cache")
+        try:
+            assert await before.connect()
+            await _until(lambda: before.room_status(room_id) == "synced")
+            before.create_catalog("kept", [room_id])
+            await asyncio.to_thread(before._rooms[room_id].save, 10)
+        finally:
+            await before.close()
+            CatalogRegistry.instance()._forget_for_tests(before)
+        later = CocatRsProvider(author=EMAIL, session=Session(silent.url, session._client),
+                                cache_dir=tmp_path / "cache")
+        try:
+            await asyncio.wait_for(later._start(), 60)
+            return later._offline, sorted(c.name for c in later.catalogs() if c.path[:1] == [room_id])
+        finally:
+            await later.close()
+            CatalogRegistry.instance()._forget_for_tests(later)
+
+    try:
+        assert asyncio.run(scenario()) == (True, ["All events", "kept"])
+    finally:
+        silent.close()
 
 
 # ---- online first, tscat imported signed out, then the sign-in (two projects, one person) ----
