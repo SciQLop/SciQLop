@@ -65,7 +65,7 @@ class _CapturedText:
     """Stands for the project cocat-rs imports into: keeps the text instead."""
     text = ""
 
-    def import_tscat_json(self, text: str) -> list:
+    def import_tscat_json(self, text: str, keep_existing: bool = False) -> list:  # cocat-rs > 0.13.5 passes both
         self.text = text
         return []
 
