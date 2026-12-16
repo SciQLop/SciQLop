@@ -1,6 +1,7 @@
 """Plugins load one by one, after the first backend plugin has created the dock and its session: a tool or a
 skill contributed later must still reach the agent, and last run's plugin skills must survive start-up."""
 import asyncio
+import inspect
 
 import pytest
 
@@ -61,7 +62,8 @@ def _published(ws, name="late-skill"):
 
 def _built_for(dock, built):
     """Docks left over by earlier tests follow the extension points too."""
-    return [b for b in built if b.ctx is not None and b.ctx.confirm_cb.__self__ is dock]
+    return [b for b in built if b.ctx is not None
+            and inspect.getclosurevars(b.ctx.confirm_cb).nonlocals["self"] is dock]
 
 
 def _tool_names(backend):
@@ -144,7 +146,7 @@ def test_withdrawing_the_backend_in_use_cancels_its_turn(dock, late, qtbot, monk
     dock._input.setPlainText("hello")
     dock._on_send()
     _settle(qtbot)
-    turn = dock._turn_task
+    turn = dock._sessions[_Hanging.display_name].turn
     assert turn is not None and not turn.done()
 
     cancels = []

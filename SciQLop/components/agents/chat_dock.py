@@ -83,6 +83,12 @@ class _AgentSession:
     version_reminder: Optional[str] = None
     source: Optional[AgentBackendEntry] = None
     stale: bool = False
+    agent: str = ""
+    turn: Optional[asyncio.Task] = None
+
+    @property
+    def running(self) -> bool:
+        return self.turn is not None and not self.turn.done()
 
 
 NO_ASSISTANT_NOTICE = "No AI assistant is installed yet. The Plugin Store has several."
@@ -114,8 +120,8 @@ class AgentChatDock(QWidget):
         self._current: Optional[str] = None
         self._write_mode = AgentChatSettings().write_mode
         self._session_filter = ""
-        self._turn_task: Optional[asyncio.Task] = None
-        self._turn_session: Optional[_AgentSession] = None
+        # Conversations off screen that are still answering; each is closed once its answer lands.
+        self._background: List[_AgentSession] = []
         self._bg_tasks: set[asyncio.Task] = set()
         self._pending_pane_width = 0
         self._pane_width_timer = QTimer(self)
@@ -158,7 +164,7 @@ class AgentChatDock(QWidget):
         for session in self._sessions.values():
             session.stale = True
         session = self._sessions.get(self._current)
-        if session is not None and not session.messages and self._turn_task is None:
+        if session is not None and not session.messages and not session.running:
             self._rebuild_current_session()
 
     def _rebuild_current_session(self) -> None:
@@ -166,10 +172,28 @@ class AgentChatDock(QWidget):
         self._on_backend_changed(self._backend_combo.findData(self._current))
 
     def _forget_session(self, name: str) -> None:
-        session = self._sessions.pop(name)
-        if session is self._turn_session and self._turn_task is not None:
-            self._turn_task.cancel()
-        self._close_backend(session.backend)
+        self._retire(self._sessions.pop(name))
+
+    def _retire(self, session: _AgentSession) -> None:
+        """A conversation leaves the screen: one still answering finishes in the background."""
+        if session.running:
+            self._background.append(session)
+        else:
+            self._close_backend(session.backend)
+
+    def _show(self, session: _AgentSession) -> None:
+        """Put a background conversation back on screen, in place of the one shown for its agent."""
+        self._background.remove(session)
+        self._retire(self._sessions.pop(session.agent))
+        self._sessions[session.agent] = session
+        self._bind_to_session(session)
+
+    def _agent_sessions(self, agent: Optional[str]) -> List[_AgentSession]:
+        shown = self._sessions.get(agent)
+        return ([shown] if shown else []) + [s for s in self._background if s.agent == agent]
+
+    def _running_ids(self) -> set:
+        return {self._live_session_id(s) for s in self._agent_sessions(self._current) if s.running} - {None}
 
     def _close_backend(self, backend) -> None:
         """Best effort, on the event loop: a connected backend's loop tasks keep it, and its agent process,
@@ -190,7 +214,8 @@ class AgentChatDock(QWidget):
     async def close_backends(self) -> None:
         """At exit, awaited: an agent process must not outlive SciQLop, and a task spawned here would die
         with the event loop before it ran."""
-        await asyncio.gather(*(self._closed(session.backend) for session in self._sessions.values()))
+        live = [*self._sessions.values(), *self._background]
+        await asyncio.gather(*(self._closed(session.backend) for session in live))
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -356,7 +381,11 @@ class AgentChatDock(QWidget):
 
     def _drop_stale_sessions(self) -> None:
         """Forget sessions whose backend was withdrawn, or replaced while not in use, so the next
-        selection builds one from the current factory. The live session survives a replacement."""
+        selection builds one from the current factory. The live session survives a replacement; a withdrawn
+        backend's answers are cancelled, its code is going away."""
+        for session in [*self._sessions.values(), *self._background]:
+            if session.agent not in AGENT_BACKENDS and session.running:
+                session.turn.cancel()
         for name in [n for n, s in self._sessions.items() if self._is_stale(n, s)]:
             self._forget_session(name)
 
@@ -516,6 +545,14 @@ class AgentChatDock(QWidget):
     def _create_session(self, name: str) -> _AgentSession:
         be_tempdir = self._tempdir / name / "tool_images"
         be_tempdir.mkdir(parents=True, exist_ok=True)
+        session: Optional[_AgentSession] = None  # bound below; the callbacks need to know who asks
+
+        async def confirm(tool_name: str, tool_input: dict) -> bool:
+            return await self._confirm_tool_call(session, tool_name, tool_input)
+
+        async def ask_question(questions: list) -> dict:
+            return await self._ask_question(session, questions)
+
         # Publish before the backend exists: the CLI agents read AGENTS.md when
         # they create a session, not when they answer a prompt.
         guidance = load_guidance(current_workspace_dir())
@@ -523,14 +560,15 @@ class AgentChatDock(QWidget):
             main_window=self._main_window,
             tools=build_sciqlop_tools(self._main_window),
             tempdir=be_tempdir,
-            confirm_cb=self._confirm_tool_call,
+            confirm_cb=confirm,
             write_mode=self._write_mode,
-            ask_question_cb=self._ask_question,
+            ask_question_cb=ask_question,
             guidance=guidance,
         )
         backend = create_backend(name, ctx)
         source = AGENT_BACKENDS.get(name) if name in AGENT_BACKENDS else None
-        return _AgentSession(backend=backend, source=source)
+        session = _AgentSession(backend=backend, source=source, agent=name)
+        return session
 
     def _clear_effort(self) -> None:
         """Drop the previous backend's effort levels from the shared popup.
@@ -551,6 +589,7 @@ class AgentChatDock(QWidget):
         self._populate_session_list(be)
         self._transcript.render_messages(session.messages)
         self._transcript.flush_now()
+        self._set_running(session.running)
         on_activated = getattr(be, "on_activated", None)
         if on_activated is not None:
             try:
@@ -612,7 +651,8 @@ class AgentChatDock(QWidget):
         groups = grouped_sessions(entries, AgentSessionMeta(),
                                   backend.display_name, self._session_filter,
                                   recent_limit=AgentChatSettings().recent_sessions)
-        self._session_panel.set_groups(groups, current_id, can_delete=deletes_sessions(backend))
+        self._session_panel.set_groups(groups, current_id, can_delete=deletes_sessions(backend),
+                                       running_ids=self._running_ids())
 
     def _on_model_changed(self, index: int) -> None:
         if self._current is None:
@@ -634,7 +674,7 @@ class AgentChatDock(QWidget):
     def _on_write_mode_changed(self, index: int) -> None:
         mode = self._writes_combo.currentData() or AgentWriteMode.CONFIRM
         self._write_mode = mode
-        for session in self._sessions.values():
+        for session in [*self._sessions.values(), *self._background]:
             backend = session.backend
             if hasattr(backend, "set_write_mode"):
                 backend.set_write_mode(mode)
@@ -660,8 +700,8 @@ class AgentChatDock(QWidget):
     def _on_reset(self) -> None:
         if self._current is None:
             return
-        if self._needs_new_backend(self._sessions[self._current]):
-            self._purge_replay_tempdir(self._current)
+        session = self._sessions[self._current]
+        if self._needs_new_backend(session) or session.running:
             self._rebuild_current_session()
             return
         self._spawn(self._reset_backend(self._clear_session()))
@@ -693,7 +733,6 @@ class AgentChatDock(QWidget):
         session = self._sessions[self._current]
         session.messages = []
         session.resume_id = None
-        self._purge_replay_tempdir(self._current)
         self._transcript.render_messages(session.messages)
         return session
 
@@ -704,13 +743,21 @@ class AgentChatDock(QWidget):
     def _on_session_selected(self, session_id: str) -> None:
         if self._current is None:
             return
-        session = self._sessions[self._current]
-        backend = session.backend
-        if not backend.supports_sessions or session_id == session.resume_id:
+        answering = self._background_session(session_id)
+        if answering is not None:
+            self._show(answering)
             return
+        session = self._sessions[self._current]
+        if not session.backend.supports_sessions or session_id in (
+                session.resume_id, self._live_session_id(session)):
+            return
+        if session.running:
+            self._rebuild_current_session()
+            session = self._sessions[self._current]
+        backend = session.backend
         session.resume_id = session_id
-        self._purge_replay_tempdir(self._current)
-        replay_dir = self._tempdir / self._current / "session_replay"
+        replay_dir = self._tempdir / self._current / "session_replay" / session_id
+        shutil.rmtree(replay_dir, ignore_errors=True)
         self._set_status(f"Loading session {session_id[:8]}…")
         # Session replay can take seconds (it spawns an agent process). Keep it
         # off the Qt main thread so the GUI stays responsive and a later click
@@ -911,6 +958,9 @@ class AgentChatDock(QWidget):
         if self._live_session_id(self._sessions.get(self._current)) == session_id:
             self._set_status("Cannot delete the session you are in")
             return
+        if session_id in self._running_ids():
+            self._set_status("Cannot delete a session that is still answering")
+            return
         name = AgentSessionMeta().get(be.display_name, session_id).name or session_id
         if QMessageBox.question(
                 self, "Delete session",
@@ -989,8 +1039,9 @@ class AgentChatDock(QWidget):
         self._h_splitter.setSizes([width, max(width, 600)])
         self._session_panel.setVisible(cfg.sessions_pane_visible)
 
-    def _purge_replay_tempdir(self, backend_name: str) -> None:
-        shutil.rmtree(self._tempdir / backend_name / "session_replay", ignore_errors=True)
+    def _background_session(self, session_id: str) -> Optional[_AgentSession]:
+        return next((s for s in self._background
+                     if s.agent == self._current and self._live_session_id(s) == session_id), None)
 
     def _on_send(self) -> None:
         if self._current is None:
@@ -999,6 +1050,8 @@ class AgentChatDock(QWidget):
         if not body and not image_paths:
             return
         session = self._sessions[self._current]
+        if session.running:
+            return
         user_blocks: list = []
         if body:
             user_blocks.append(TextBlock(text=body))
@@ -1006,16 +1059,12 @@ class AgentChatDock(QWidget):
             user_blocks.append(ImageBlock(path=path))
         session.messages.append(ChatMessage(role="user", blocks=user_blocks, done=True))
         self._transcript.render_messages(session.messages)
-        self._turn_session = session
-        self._turn_task = asyncio.ensure_future(
-            self._run_turn(session, body, image_paths)
-        )
+        session.turn = asyncio.ensure_future(self._run_turn(session, body, image_paths))
 
     async def _run_turn(
         self, session: _AgentSession, prompt: str, image_paths: list
     ) -> None:
-        self._set_running(True)
-        self._set_status("Thinking…")
+        self._set_turn_state(session, True, "Thinking…")
         if session.version_reminder:
             prompt = f"{session.version_reminder}{prompt}"
             session.version_reminder = None
@@ -1034,9 +1083,10 @@ class AgentChatDock(QWidget):
             if session_id is not None:
                 AgentSessionMeta().set_sciqlop_version(
                     session.backend.display_name, session_id, _SCIQLop_VERSION)
-            self._set_status("Ready.")
-            # An ACP agent announces its slash commands once the turn has opened its session.
-            self._spawn(self._refresh_completions_then_usage())
+            if self._is_current(session):
+                self._set_status("Ready.")
+                # An ACP agent announces its slash commands once the turn has opened its session.
+                self._spawn(self._refresh_completions_then_usage())
         except asyncio.CancelledError:
             session.messages.append(
                 ChatMessage(
@@ -1047,7 +1097,7 @@ class AgentChatDock(QWidget):
             )
             if self._is_current(session):
                 self._transcript.render_messages(session.messages)
-            self._set_status("Cancelled.")
+                self._set_status("Cancelled.")
             raise
         except Exception as e:
             session.messages.append(
@@ -1057,20 +1107,29 @@ class AgentChatDock(QWidget):
                     done=True,
                 )
             )
-            self._transcript.render_messages(session.messages)
-            self._set_status("Error. See history.")
+            if self._is_current(session):
+                self._transcript.render_messages(session.messages)
+                self._set_status("Error. See history.")
         finally:
-            self._set_running(False)
-            if self._turn_session in (session, None):
-                self._turn_task, self._turn_session = None, None
+            session.turn = None
+            self._set_turn_state(session, False)
             self._sessions_after_turn(session)
+            if session in self._background:
+                self._background.remove(session)
+                self._close_backend(session.backend)
+
+    def _set_turn_state(self, session: _AgentSession, running: bool, status: Optional[str] = None) -> None:
+        if self._is_current(session):
+            self._set_running(running)
+            if status is not None:
+                self._set_status(status)
 
     def _sessions_after_turn(self, session: _AgentSession) -> None:
         """A new session reaches disk only once its first turn lands, so without
         a rebuild here the conversation in progress is missing from the panel —
         and a claimed session's archived copy would lag a turn behind."""
-        if self._is_current(session):
-            self._populate_session_list(session.backend)  # archives as it goes
+        if session.agent == self._current:
+            self._populate_session_list(self._current_backend())  # archives as it goes
             return
         self._archive_claimed(session.backend, self._list_sessions(session.backend))
 
@@ -1081,9 +1140,9 @@ class AgentChatDock(QWidget):
         )
 
     def _on_stop(self) -> None:
-        if self._turn_task is None or self._turn_session is None:
-            return
-        self._spawn(self._turn_session.backend.cancel())
+        session = self._sessions.get(self._current)
+        if session is not None and session.running:
+            self._spawn(session.backend.cancel())
 
     def _set_running(self, running: bool) -> None:
         self._send_btn.setVisible(not running)
@@ -1113,11 +1172,14 @@ class AgentChatDock(QWidget):
                     return
             message.blocks.append(block)
 
-    async def _confirm_tool_call(self, tool_name: str, tool_input: dict) -> bool:
+    def _asker(self, session: _AgentSession) -> str:
+        return session.agent if self._is_current(session) else f"{session.agent} (in the background)"
+
+    async def _confirm_tool_call(self, session: _AgentSession, tool_name: str, tool_input: dict) -> bool:
         box = QMessageBox(self)
-        box.setWindowTitle(f"{self._current}: tool call")
+        box.setWindowTitle(f"{session.agent}: tool call")
         box.setIcon(QMessageBox.Icon.Question)
-        text, preview = tool_call_question(self._current, tool_name, tool_input)
+        text, preview = tool_call_question(self._asker(session), tool_name, tool_input)
         box.setText(text)
         box.setDetailedText(preview)
         box.setStandardButtons(
@@ -1138,11 +1200,11 @@ class AgentChatDock(QWidget):
         box.open()
         return await future
 
-    async def _ask_question(self, questions: list) -> dict:
+    async def _ask_question(self, session: _AgentSession, questions: list) -> dict:
         """Render the model's AskUserQuestion inline and await the user's answers."""
         from .chat.question_card import QuestionCard
 
-        card = QuestionCard(questions, self)
+        card = QuestionCard(questions, self, heading=f"{self._asker(session)} asks:")
         future: asyncio.Future = asyncio.Future()
 
         def _on_answered(answers: dict) -> None:

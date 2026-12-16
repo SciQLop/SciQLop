@@ -81,7 +81,7 @@ class SessionListPanel(QWidget):
         self._tree.dropped.connect(self.session_moved)
         layout.addWidget(self._tree, 1)
 
-    def set_groups(self, groups, current_id=None, can_delete: bool = True) -> None:
+    def set_groups(self, groups, current_id=None, can_delete: bool = True, running_ids=frozenset()) -> None:
         # The active backend may not implement delete_session (e.g. the ACP
         # backends share a base that only supports usage reporting, not
         # session archiving) -- offering an action the backend will refuse
@@ -98,7 +98,8 @@ class SessionListPanel(QWidget):
             header.setFlags((header.flags() & ~Qt.ItemFlag.ItemIsDragEnabled
                              & ~Qt.ItemFlag.ItemIsSelectable) | Qt.ItemFlag.ItemIsDropEnabled)
             for s in g.sessions:
-                child = QTreeWidgetItem(header, [("📌 " if s.pinned else "") + s.name])
+                marks = ("⏳ " if s.id in running_ids else "") + ("📌 " if s.pinned else "")
+                child = QTreeWidgetItem(header, [marks + s.name])
                 child.setData(0, _ID_ROLE, s.id)
                 child.setData(0, _PIN_ROLE, bool(s.pinned))
                 child.setFlags((child.flags() | Qt.ItemFlag.ItemIsDragEnabled)

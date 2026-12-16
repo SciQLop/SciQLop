@@ -241,6 +241,7 @@
 
 ### Agents
 
+- Several conversations can work at once. Opening another session, starting a new one, or switching to another agent no longer interrupts an answer in progress. That conversation finishes in the background, marked ⏳ in the session list, and clicking it shows it again. Before, opening another session while an answer streamed hid the answer and could send your next message to the wrong session. An approval or a question from a conversation you are not looking at says which agent asks and that it is in the background.
 - With no assistant installed, the Agents panel says so in plain words and offers "Open the Plugin Store". It showed a red error.
 - An assistant that fails to start can be retried with a "Try again" button, and one that needs a tool keeps an "Install…" button after you decline the offer. The message no longer starts with the error's class name.
 - The permission modes are "Read-only", "Ask before changes" and "Auto-approve" (they were "No writes", "Confirm writes" and "Yolo"). The approval question says what the assistant wants to do and shows code as code.

@@ -1,0 +1,248 @@
+"""Several conversations answer at once: another session, or another agent, can be opened while one works."""
+import asyncio
+
+import pytest
+
+from .fixtures import qapp_cls, sciqlop_resources  # noqa: F401 — fixtures
+from .test_agent_chat_dock_wiring import _FakeBackend
+from .test_agent_session_archive_dock import _Entry, loop  # noqa: F401 — fixture
+
+_AGENT = "ParallelAgent"
+_OTHER = "OtherParallelAgent"
+
+
+class _GatedBackend(_FakeBackend):
+    """Answers only once its gate opens; remembers what the dock asked of it."""
+    display_name = _AGENT
+    supports_sessions = True
+
+    def __init__(self, ctx=None):
+        super().__init__(ctx)
+        self.ctx = ctx
+        self.gate = asyncio.Event()
+        self.live_id = None
+        self.resumed = []
+        self.cancelled = False
+        self.closed = False
+
+    def list_sessions(self):
+        return [_Entry("a", "Session A", 2.0), _Entry("b", "Session B", 1.0)]
+
+    def current_session_id(self):
+        return self.live_id
+
+    def load_session(self, session_id, image_tempdir):
+        from SciQLop.components.agents.chat import ChatMessage, TextBlock
+        return [ChatMessage(role="user", blocks=[TextBlock(text=f"history of {session_id}")], done=True)]
+
+    async def resume(self, session_id):
+        self.resumed.append(session_id)
+        self.live_id = session_id
+
+    async def cancel(self):
+        self.cancelled = True
+        self.gate.set()
+
+    async def aclose(self):
+        self.closed = True
+
+    async def ask(self, prompt, image_paths=None):
+        from SciQLop.components.agents.chat import TextBlock
+        await self.gate.wait()
+        yield TextBlock(text=f"answer to {prompt}")
+
+
+class _OtherBackend(_GatedBackend):
+    display_name = _OTHER
+
+
+@pytest.fixture
+def dock(qtbot, sciqlop_resources, monkeypatch, loop):
+    from SciQLop.components.agents import model_capabilities
+    from SciQLop.components.agents.chat_dock import AgentChatDock
+    from SciQLop.components.agents.registry import register_agent_backend, unregister_agent_backend
+    from SciQLop.components.agents.settings import AgentChatSettings
+
+    async def _no_network():
+        return None
+
+    monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", _no_network)
+    saved = AgentChatSettings()
+    restore = (dict(saved.effort), saved.tool_verbosity, saved.last_backend)
+    register_agent_backend(_GatedBackend)
+    register_agent_backend(_OtherBackend)
+    try:
+        widget = AgentChatDock(main_window=None)
+        qtbot.addWidget(widget)
+        widget._backend_combo.setCurrentText(_AGENT)
+        _run(loop)
+        yield widget
+    finally:
+        unregister_agent_backend(_AGENT)
+        unregister_agent_backend(_OTHER)
+        with AgentChatSettings() as cfg:
+            cfg.effort, cfg.tool_verbosity, cfg.last_backend = restore
+
+
+def _run(loop):
+    loop.run_until_complete(asyncio.sleep(0.05))
+
+
+def _shown(dock):
+    return dock._sessions[dock._current]
+
+
+def _send(dock, loop, text):
+    dock._input.setPlainText(text)
+    dock._on_send()
+    _run(loop)
+
+
+def _texts(session):
+    return [b.text for m in session.messages for b in m.blocks if hasattr(b, "text")]
+
+
+def _start_turn_in_a(dock, loop):
+    dock._on_session_selected("a")
+    _run(loop)
+    first = _shown(dock)
+    _send(dock, loop, "question for A")
+    return first
+
+
+def test_opening_another_session_lets_the_running_turn_finish_where_it_started(dock, loop):
+    first = _start_turn_in_a(dock, loop)
+
+    dock._on_session_selected("b")
+    _run(loop)
+
+    second = _shown(dock)
+    assert second is not first
+    assert second.backend is not first.backend
+    assert second.backend.resumed == ["b"]
+    assert first.backend.resumed == ["a"]
+    assert "history of b" in _texts(second)
+
+    first.backend.gate.set()
+    _run(loop)
+    assert "answer to question for A" in _texts(first)
+    assert "answer to question for A" not in _texts(second)
+
+
+def test_a_background_session_is_closed_once_its_answer_lands(dock, loop):
+    first = _start_turn_in_a(dock, loop)
+    dock._on_session_selected("b")
+    _run(loop)
+    assert not first.backend.closed
+
+    first.backend.gate.set()
+    _run(loop)
+    assert first.backend.closed
+    assert not _shown(dock).backend.closed
+
+
+def test_send_and_stop_follow_the_session_on_screen(dock, loop):
+    first = _start_turn_in_a(dock, loop)
+    assert dock._stop_btn.isVisibleTo(dock)
+
+    dock._on_session_selected("b")
+    _run(loop)
+    assert dock._send_btn.isVisibleTo(dock)
+    assert not dock._stop_btn.isVisibleTo(dock)
+
+    dock._on_stop()
+    _run(loop)
+    assert not first.backend.cancelled
+
+
+def test_reopening_a_running_session_shows_it_again(dock, loop):
+    first = _start_turn_in_a(dock, loop)
+    dock._on_session_selected("b")
+    _run(loop)
+
+    dock._on_session_selected("a")
+    _run(loop)
+    assert _shown(dock) is first
+    assert dock._stop_btn.isVisibleTo(dock)
+
+
+def test_a_running_session_is_marked_in_the_list(dock, loop):
+    from PySide6.QtCore import Qt
+
+    _start_turn_in_a(dock, loop)
+    dock._on_session_selected("b")
+    _run(loop)
+
+    tree = dock._session_panel._tree
+    labels = {tree.topLevelItem(g).child(c).data(0, Qt.ItemDataRole.UserRole):
+              tree.topLevelItem(g).child(c).text(0)
+              for g in range(tree.topLevelItemCount())
+              for c in range(tree.topLevelItem(g).childCount())}
+    assert labels["a"].startswith("⏳")
+    assert not labels["b"].startswith("⏳")
+
+
+def test_new_session_while_answering_does_not_cancel_the_answer(dock, loop):
+    first = _start_turn_in_a(dock, loop)
+
+    dock._on_reset()
+    _run(loop)
+    assert _shown(dock) is not first
+    assert _shown(dock).messages == []
+
+    first.backend.gate.set()
+    _run(loop)
+    assert not first.backend.cancelled
+    assert "answer to question for A" in _texts(first)
+
+
+def test_another_agent_can_be_used_while_one_answers(dock, loop):
+    first = _start_turn_in_a(dock, loop)
+
+    dock._backend_combo.setCurrentText(_OTHER)
+    _run(loop)
+    assert dock._send_btn.isVisibleTo(dock)
+    _send(dock, loop, "question for other")
+    other = _shown(dock)
+    assert other.backend is not first.backend
+
+    dock._on_stop()
+    _run(loop)
+    assert other.backend.cancelled
+    assert not first.backend.cancelled
+
+    first.backend.gate.set()
+    _run(loop)
+    assert "answer to question for A" in _texts(first)
+
+
+def test_a_tool_approval_names_the_agent_that_asks(dock, loop, qtbot):
+    from PySide6.QtWidgets import QMessageBox
+
+    first = _start_turn_in_a(dock, loop)
+    dock._backend_combo.setCurrentText(_OTHER)
+    _run(loop)
+
+    asking = asyncio.ensure_future(first.backend.ctx.confirm_cb("plot", {}))
+    _run(loop)
+    boxes = [b for b in dock.findChildren(QMessageBox) if b.isVisible()]
+    assert len(boxes) == 1
+    assert boxes[0].windowTitle().startswith(_AGENT)
+    boxes[0].button(QMessageBox.StandardButton.No).click()
+    _run(loop)
+    assert asking.result() is False
+
+
+def test_a_permission_change_reaches_background_answers(dock, loop):
+    from SciQLop.components.agents.settings import AgentWriteMode
+
+    first = _start_turn_in_a(dock, loop)
+    dock._on_session_selected("b")
+    _run(loop)
+
+    previous = dock._writes_combo.currentData()
+    try:
+        dock._set_writes_combo(AgentWriteMode.NONE)
+        assert first.backend.write_mode == AgentWriteMode.NONE
+    finally:
+        dock._set_writes_combo(previous)

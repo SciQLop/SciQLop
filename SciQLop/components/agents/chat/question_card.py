@@ -31,11 +31,13 @@ class QuestionCard(QFrame):
 
     answered = Signal(dict)
 
-    def __init__(self, questions: List[Dict[str, Any]], parent: Optional[QWidget] = None):
+    def __init__(self, questions: List[Dict[str, Any]], parent: Optional[QWidget] = None, heading: str = ""):
         super().__init__(parent)
         self.setObjectName("agentQuestionCard")
         self.setFrameShape(QFrame.Shape.StyledPanel)
         layout = QVBoxLayout(self)
+        if heading:
+            layout.addWidget(QLabel(heading))
         # (question_text, multiSelect, [(label, button)])
         self._groups: List[tuple] = []
 
