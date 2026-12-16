@@ -6,6 +6,7 @@ the cases tscat's own tests exercise (typed attributes, trash, shared events, dy
 from __future__ import annotations
 
 import csv
+import logging
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -21,6 +22,20 @@ def hours(n: float) -> datetime:
 
 
 @contextmanager
+def _loggers_kept():
+    """A new tscat database is upgraded by alembic, whose script reads alembic.ini with
+    logging.config.fileConfig: that disables every logger existing then, and later tests in the
+    process miss the warnings they check."""
+    enabled = [logger for logger in logging.root.manager.loggerDict.values()
+               if isinstance(logger, logging.Logger) and not logger.disabled]
+    try:
+        yield
+    finally:
+        for logger in enabled:
+            logger.disabled = False
+
+
+@contextmanager
 def tscat_at(folder: Path):
     """tscat on a database of its own, `folder`/backend.sqlite; then back on the one it had."""
     import tscat
@@ -28,7 +43,8 @@ def tscat_at(folder: Path):
     import tscat.orm_sqlalchemy as orm
     previous = (orm.user_data_dir, tscat.base._backend)
     orm.user_data_dir = lambda appname: str(folder)
-    tscat.base._backend = orm.Backend()
+    with _loggers_kept():
+        tscat.base._backend = orm.Backend()
     try:
         yield tscat
         tscat.save()
