@@ -110,10 +110,19 @@ def _variables():
 def test_panel_notebook_aligns_spectrograms_and_lines_over_the_panel_range(panel, monkeypatch):
     import matplotlib.dates as mdates
     import speasy
+    from SciQLop.components.plotting.ui import graph_context_snippets
     from SciQLop.components.plotting.ui.graph_context_snippets import panel_notebook_snippet, _iso_range
     from SciQLop.components.plotting.panel_template import PanelTemplate
-    from datetime import datetime
+    from datetime import datetime, timezone
     import matplotlib.pyplot as plt
+
+    class _FrozenClock(datetime):
+        """A panel with no range ends at now: the snippet and this test must read the same now."""
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2024, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(graph_context_snippets, "datetime", _FrozenClock)
     variables = _variables()
     monkeypatch.setattr(speasy, "get_data", lambda speasy_id, start, stop, **kw: variables[speasy_id])
     monkeypatch.setattr(plt, "show", lambda *a, **k: None)
