@@ -701,10 +701,25 @@ class AgentChatDock(QWidget):
         if self._current is None:
             return
         session = self._sessions[self._current]
+        if session.running and not session.backend.supports_sessions:
+            if not self._stop_answer_for_new_session(session):
+                return
         if self._needs_new_backend(session) or session.running:
             self._rebuild_current_session()
             return
         self._spawn(self._reset_backend(self._clear_session()))
+
+    def _stop_answer_for_new_session(self, session: _AgentSession) -> bool:
+        """An agent without a session list could never show this answer again, yet it would keep using
+        tools out of sight: stop it, or stay."""
+        if QMessageBox.question(
+                self, "New session",
+                f"{session.agent} is still answering, and this answer cannot be reopened later. "
+                "Stop it and start a new session?"
+        ) != QMessageBox.StandardButton.Yes:
+            return False
+        self._spawn(session.backend.cancel())
+        return True
 
     def _needs_new_backend(self, session: _AgentSession) -> bool:
         """Tools or skills changed since it was built, or its backend was replaced (kept alive while in use)."""

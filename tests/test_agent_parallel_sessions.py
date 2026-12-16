@@ -9,6 +9,7 @@ from .test_agent_session_archive_dock import _Entry, loop  # noqa: F401 — fixt
 
 _AGENT = "ParallelAgent"
 _OTHER = "OtherParallelAgent"
+_SESSIONLESS = "SessionlessParallelAgent"
 
 
 class _GatedBackend(_FakeBackend):
@@ -56,6 +57,12 @@ class _OtherBackend(_GatedBackend):
     display_name = _OTHER
 
 
+class _SessionlessBackend(_GatedBackend):
+    """Like Albert or Copilot: no session list, so an answer moved off screen could never be shown again."""
+    display_name = _SESSIONLESS
+    supports_sessions = False
+
+
 @pytest.fixture
 def dock(qtbot, sciqlop_resources, monkeypatch, loop):
     from SciQLop.components.agents import model_capabilities
@@ -71,6 +78,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
     restore = (dict(saved.effort), saved.tool_verbosity, saved.last_backend)
     register_agent_backend(_GatedBackend)
     register_agent_backend(_OtherBackend)
+    register_agent_backend(_SessionlessBackend)
     try:
         widget = AgentChatDock(main_window=None)
         qtbot.addWidget(widget)
@@ -80,6 +88,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
     finally:
         unregister_agent_backend(_AGENT)
         unregister_agent_backend(_OTHER)
+        unregister_agent_backend(_SESSIONLESS)
         with AgentChatSettings() as cfg:
             cfg.effort, cfg.tool_verbosity, cfg.last_backend = restore
 
@@ -246,3 +255,24 @@ def test_a_permission_change_reaches_background_answers(dock, loop):
         assert first.backend.write_mode == AgentWriteMode.NONE
     finally:
         dock._set_writes_combo(previous)
+
+
+@pytest.mark.parametrize("answer, stopped", [("Yes", True), ("No", False)])
+def test_new_session_mid_answer_asks_first_when_the_answer_could_not_be_reopened(
+        dock, loop, monkeypatch, answer, stopped):
+    from PySide6.QtWidgets import QMessageBox
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *a, **k: asked.append(a) or getattr(QMessageBox.StandardButton, answer))
+    dock._backend_combo.setCurrentText(_SESSIONLESS)
+    _run(loop)
+    _send(dock, loop, "question")
+    first = _shown(dock)
+
+    dock._on_reset()
+    _run(loop)
+
+    assert len(asked) == 1
+    assert first.backend.cancelled is stopped
+    assert (_shown(dock) is not first) is stopped
