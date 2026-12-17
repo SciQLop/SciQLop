@@ -805,8 +805,15 @@ class CatalogBrowser(QWidget):
                 w = cell_fm.horizontalAdvance(str(text))
                 if w > width:
                     width = w
-            width = min(width + self._COLUMN_FIT_PADDING_PX, self._COLUMN_FIT_MAX_WIDTH)
+            width = min(width + self._COLUMN_FIT_PADDING_PX + self._badge_room(col), self._COLUMN_FIT_MAX_WIDTH)
             header.resizeSection(col, width)
+
+    def _badge_room(self, col: int) -> int:
+        """The start column holds a provider's event badge (EventTableModel), which may come after the fit."""
+        if col != 0:
+            return 0
+        style = self._event_table.style()
+        return style.pixelMetric(QStyle.PixelMetric.PM_SmallIconSize) + 4
 
     def _on_section_resized(self, logical: int, _old: int, new_size: int) -> None:
         header = self._event_table.horizontalHeader()

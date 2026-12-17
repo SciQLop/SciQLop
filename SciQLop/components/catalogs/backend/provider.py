@@ -136,6 +136,13 @@ class CatalogSearch:
     public: bool = False
 
 
+@dataclass(frozen=True)
+class EventBadge:
+    """A small icon on an event's row, with what it means as its tooltip."""
+    icon: QIcon
+    tooltip: str
+
+
 @dataclass
 class ProviderAction:
     name: str
@@ -173,6 +180,7 @@ class CatalogProvider(QObject):
     notice = Signal(str)  # information for the user that is not an error
     open_requested = Signal(object)  # a catalogue to show now, its filter box focused (a search to edit)
     sections_changed = Signal()  # placement() answers differently: the tree places everything again
+    event_badges_changed = Signal(object)  # a catalog, or None for all: event_badge() answers differently
 
     def __init__(self, name: str, parent: QObject | None = None, description: str = ""):
         super().__init__(parent)
@@ -304,6 +312,10 @@ class CatalogProvider(QObject):
     def _persist_attribute_spec_removal(self, catalog: Catalog, key: str) -> None:
         """Subclass hook: drop the schema from backend persistence."""
         pass
+
+    def event_badge(self, catalog: Catalog, event: CatalogEvent) -> EventBadge | None:
+        """Called for every painted row: answer from memory, never from a file or the network."""
+        return None
 
     def actions(self, catalog: Catalog | None = None) -> list[ProviderAction]:
         return []

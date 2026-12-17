@@ -169,18 +169,26 @@ class EventTableModel(QAbstractTableModel):
         if self._provider is not None:
             self._provider.event_meta_changed.connect(self._on_event_meta_changed)
             self._provider.event_range_changed.connect(self._on_event_range_changed)
+            self._provider.event_badges_changed.connect(self._on_event_badges_changed)
             self._signals_provider = self._provider
 
     def _disconnect_provider_signals(self) -> None:
         if self._signals_provider is None:
             return
         for signal, slot in ((self._signals_provider.event_meta_changed, self._on_event_meta_changed),
-                             (self._signals_provider.event_range_changed, self._on_event_range_changed)):
+                             (self._signals_provider.event_range_changed, self._on_event_range_changed),
+                             (self._signals_provider.event_badges_changed, self._on_event_badges_changed)):
             try:
                 signal.disconnect(slot)
             except RuntimeError:
                 pass
         self._signals_provider = None
+
+    def _on_event_badges_changed(self, catalog) -> None:
+        if self._catalog is None or not self.rowCount() or (catalog is not None and catalog.uuid != self._catalog.uuid):
+            return
+        self.dataChanged.emit(self.index(0, 0), self.index(self.rowCount() - 1, 0),
+                              [int(Qt.ItemDataRole.DecorationRole), int(Qt.ItemDataRole.ToolTipRole)])
 
     def _on_event_range_changed(self, catalog, event) -> None:
         if self._catalog is None or catalog.uuid != self._catalog.uuid:
@@ -309,7 +317,15 @@ class EventTableModel(QAbstractTableModel):
             else:
                 key = self._meta_keys[col - len(self._FIXED_COLUMNS)]
                 return _format_meta_value(event.meta.get(key, ""))
+        if col == 0 and role in (Qt.ItemDataRole.DecorationRole, Qt.ItemDataRole.ToolTipRole):
+            return self._badge_data(event, role)
         return None
+
+    def _badge_data(self, event, role):
+        badge = self._provider.event_badge(self._catalog, event) if self._provider and self._catalog else None
+        if badge is None:
+            return None
+        return badge.icon if role == Qt.ItemDataRole.DecorationRole else badge.tooltip
 
     def setData(self, index: QModelIndex, value: Any, role: int = Qt.ItemDataRole.EditRole) -> bool:
         if role != Qt.ItemDataRole.EditRole or not index.isValid():
