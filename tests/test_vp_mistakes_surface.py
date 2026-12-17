@@ -29,7 +29,8 @@ def _plot_vp(plot_panel, callback, **kwargs):
 
 
 def _overlay_text_after_fetch(qtbot, plot):
-    qtbot.waitUntil(lambda: plot.overlay().text() != "", timeout=5000)
+    # 10 s, not 5: under a loaded parallel run the first fetch alone took over 5 s.
+    qtbot.waitUntil(lambda: plot.overlay().text() != "", timeout=10000)
     return plot.overlay().text()
 
 

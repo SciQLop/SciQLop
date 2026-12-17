@@ -738,6 +738,7 @@ def _dispose_graph_knobs(graph):
 
 def _targets_in_menu_order():
     from SciQLop.core.export_targets import EXPORT_TARGETS
+    import SciQLop.components.plotting.export  # noqa: F401  contributes the core formats; startup may not have yet
     return sorted(EXPORT_TARGETS.list(), key=lambda t: EXPORT_TARGETS.owner_of(t.id) != "sciqlop")
 
 

@@ -321,7 +321,10 @@ def test_settings_picker_snapshots_changed_knobs(main_window, qtbot):
 
 
 def test_panel_menu_opens_the_dialog_on_that_panel(main_window, qtbot, opened):
+    from SciQLop.components.command_palette.backend.registry import CommandRegistry
+    from SciQLop.components.comparison.ui.commands import register_comparison_commands
     from SciQLop.components.comparison.ui.wizard import CompareDialog
+    register_comparison_commands(CommandRegistry())
     base = _base_panel(main_window, qtbot, "vp_panel_menu")
     menu = base._build_context_menu()
     [action] = [a for a in menu.actions() if a.text() == "Compare with…"]
