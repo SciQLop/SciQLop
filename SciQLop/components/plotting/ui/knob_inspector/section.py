@@ -79,6 +79,18 @@ class KnobsSection(QWidget):
             if spec.apply == "manual":
                 self._commit(name, value)
 
+    def hideEvent(self, event):
+        self._commit_typed()
+        super().hideEvent(event)
+
+    def _commit_typed(self):
+        """Commit values still waiting for their delay, so closing the box never drops them.
+        Values waiting for Apply stay pending."""
+        for name, timer in self._timers.items():
+            if timer.isActive():
+                timer.stop()
+                self._commit_pending(name)
+
     def _on_widget_changed(self, name: str, value):
         spec = next(s for s in self._state.specs if s.name == name)
         if spec.apply == "manual":

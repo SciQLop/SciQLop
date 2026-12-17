@@ -1573,6 +1573,8 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
         self._add_crosshair_action(menu)
         self._add_layout_actions(menu, source)
         self._add_selection_actions(menu, source)
+        if not self._read_only:
+            self._add_property_menus(menu, source, global_pos)
         menu.addSeparator()
         if not self._read_only:
             self._build_export_share_menu(menu, self._plot_containing(source))
@@ -1596,6 +1598,13 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
         if hit is not None:
             from SciQLop.components.catalogs.ui.event_menu import add_event_section
             add_event_section(menu, self, *hit)
+
+    def _add_property_menus(self, menu, source, global_pos):
+        from PySide6.QtGui import QCursor
+        from SciQLop.components.plotting.ui.property_menus import add_property_menus
+        plot = self._plot_containing(source)
+        if plot is not None:
+            add_property_menus(menu, plot, self, global_pos or QCursor.pos())
 
     def _add_plugin_menus(self, menu):
         from SciQLop.components.plotting.backend.panel_menus import add_plugin_menus
