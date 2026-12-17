@@ -248,3 +248,40 @@ def test_dropping_on_a_nested_folder_submits_to_its_whole_path(nested, form):
     mine = p.create_catalog("shocks", ["a"])
     dropped(p, mine, ["public", "Literature", "Earth"])
     assert asked[0][2] == "Literature/Earth"
+
+
+INDEXED = {**DONKI, "first": "2010-04-03T09:54:00Z", "last": "2026-11-09T18:00:00Z",
+           "tags": [{"kind": "collection", "name": "DONKI"}, {"kind": "phenomenon", "name": "CME"},
+                    {"kind": "observer", "name": "SOHO"}, {"kind": "observer", "name": "STEREO A"},
+                    {"kind": "tag", "name": "heliosphere"}]}
+
+
+def test_a_listed_catalogue_says_when_it_runs_and_its_tags_before_it_is_loaded():
+    from SciQLop.plugins.sciqlop_cocat.tips import public_tip
+    text = public_tip(INDEXED, state=None, events=[])
+    assert "2010-04-03 → 2026-11-09" in text
+    assert "Phenomenon" in text and "CME" in text and "SOHO, STEREO A" in text and "heliosphere" in text
+
+
+def test_a_loaded_catalogue_keeps_the_server_s_tags():
+    from SciQLop.plugins.sciqlop_cocat.tips import public_tip
+    assert "SOHO, STEREO A" in public_tip(INDEXED, state="synced", events=[])
+
+
+def test_a_server_without_the_index_fields_still_gives_a_tooltip():
+    from SciQLop.plugins.sciqlop_cocat.tips import public_tip
+    text = public_tip(DONKI, state=None, events=[])
+    assert "Covers" not in text and "Phenomenon" not in text and "40 events" in text
+
+
+def test_offline_a_followed_one_keeps_the_server_s_span_and_tags(make_provider, opened):
+    from SciQLop.components.catalogs.backend.provider import NodeType
+    indexed = server()
+    indexed.public = [*PUBLIC, INDEXED]
+    p = make_provider(indexed)
+    run(p.connect())
+    opened_once(p, opened)
+    run(p.close())
+    again = make_provider(server(reachable=False))
+    run(again.connect())
+    assert "SOHO, STEREO A" in again.node_tooltip(NodeType.CATALOG, catalog=listed(again))

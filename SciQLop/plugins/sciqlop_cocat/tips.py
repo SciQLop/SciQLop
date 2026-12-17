@@ -174,16 +174,30 @@ def _relay(row: dict) -> list[tuple[str, str]]:
             ("Link", relay.get("url") or "")]
 
 
+# The server's index tags by kind (cocat-rs 0.13.22); "collection" is the folder, shown already.
+_INDEX_TAG_KINDS = (("phenomenon", "Phenomenon"), ("observer", "Observer"), ("tag", "Tags"))
+
+
+def _index_tags(row: dict) -> list[tuple[str, str]]:
+    tags = row.get("tags") or []
+    return [(label, ", ".join(t["name"] for t in tags if t.get("kind") == kind)) for kind, label in _INDEX_TAG_KINDS]
+
+
+def _index_span(row: dict) -> str:
+    return f"{_date(row['first'])} → {_date(row['last'])}" if row.get("first") and row.get("last") else ""
+
+
 def public_tip(row: dict, *, state: str | None, events: list) -> str:
-    """A listed public catalogue; `row` is the server's listing of it, `state` None until it is loaded."""
+    """A listed public catalogue; `row` is the server's listing of it, `state` None until it is loaded.
+    Servers before cocat-rs 0.13.22 send no span (`first`, `last`) nor `tags`: those rows are left out."""
     if state:
         rows = [("Sync", STATES.get(state, state)), ("Events", _plural(len(events), "event")),
                 ("Covers", _span(events))]
         notes = []
     else:
         count = row.get("count")
-        rows = [("Events", _plural(count, "event") if count is not None else "")]
+        rows = [("Events", _plural(count, "event") if count is not None else ""), ("Covers", _index_span(row))]
         notes = ["Not loaded: select it to load it"]
-    rows = _relay(row) + [("Folder", row.get("folder") or "")] + rows
+    rows = _relay(row) + [("Folder", row.get("folder") or "")] + rows + _index_tags(row)
     return _html(row["name"], rows, notes + ["Public catalogue: read-only, kept up to date by the server"],
                  row.get("description") or "")

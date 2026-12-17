@@ -17,7 +17,7 @@ from .sharing_dialog import describe
 
 log = getLogger(__name__)
 
-KEPT = ("id", "name", "folder", "description", "relay", "count")
+KEPT = ("id", "name", "folder", "description", "relay", "count", "first", "last", "tags")
 PUBLIC = "public"  # the folder listing them; project ids are uuids or "public.<key>", never this
 PUBLIC_FOLDER = "Public catalogues"
 VIEW_PREFIX = "public/"  # a listed catalogue's uuid in SciQLop, before its own is known
