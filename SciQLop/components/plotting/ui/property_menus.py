@@ -7,7 +7,7 @@ inspector stays in step.
 """
 from __future__ import annotations
 
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QKeySequence
@@ -39,64 +39,81 @@ class EditorWindow(QFrame):
             super().keyPressEvent(event)
 
 
-def _visible_axes(plot) -> list[tuple[str, object]]:
+class Entry(NamedTuple):
+    label: str   # in the menu
+    title: str   # of the editor's window
+    target: object
+
+
+def _visible_axes(plot) -> list[Entry]:
     axes = [(label, getattr(plot, getter, lambda: None)()) for label, getter in AXES]
-    return [(label, axis) for label, axis in axes if axis is not None and axis.visible()]
+    return [Entry(label, label, axis) for label, axis in axes if axis is not None and axis.visible()]
 
 
-def _styled_parts(graph) -> list[tuple[str, object]]:
-    """A line graph's look (colour, width, style) is set per component (Bx, By, Bz);
-    a colour map has no components and carries its look itself."""
+def _curve(graph) -> Entry | tuple[str, list[Entry]]:
+    """A line graph's look (colour, width, style) is set per component: a submenu of them, named after
+    the curve. A curve of one component, or a colour map (which has none), is one entry."""
+    name = graph_name(graph)
     components = graph.components() if hasattr(graph, "components") else []
-    return [(c.name(), c) for c in components] or [(graph_name(graph), graph)]
+    if len(components) > 1:
+        return name, [Entry(c.name(), f"{name} › {c.name()}", c) for c in components]
+    return Entry(name, name, components[0] if components else graph)
 
 
-def _property_targets(plot) -> list[tuple[str, object]]:
-    curves = [part for g in plot_graphs(plot) for part in _styled_parts(g)]
-    return [("This plot", plot), *_visible_axes(plot), *curves]
-
-
-def _knob_states(plot) -> list[tuple[str, object]]:
+def _knob_states(plot) -> list[Entry]:
     states = [(graph_name(g), getattr(g, "_knob_state", None)) for g in plot_graphs(plot)]
-    return [(name, state) for name, state in states if state is not None and state.specs]
+    return [Entry(name, name, state) for name, state in states if state is not None and state.specs]
 
 
-def _property_editor(target):
+def _property_editor(entry: Entry):
     def build(parent):
         from SciQLopPlots import DelegateRegistry
-        return DelegateRegistry.instance().create_delegate(target, parent)
+        return DelegateRegistry.instance().create_delegate(entry.target, parent)
     return build
 
 
-def _knobs_editor(state, name):
+def _knobs_editor(entry: Entry):
     def build(parent):
         from SciQLop.components.plotting.ui.knob_inspector.section import KnobsSection
-        return KnobsSection(state, graph_name=name, parent=parent)
+        return KnobsSection(entry.target, graph_name=entry.title, parent=parent)
     return build
 
 
-def _open(title, target, build, parent, global_pos: QPoint) -> EditorWindow:
-    window = EditorWindow(title, target, build, parent)
+def _open(entry: Entry, editor, parent, global_pos: QPoint) -> EditorWindow:
+    window = EditorWindow(entry.title, entry.target, editor(entry), parent)
     window.move(global_pos)
     window.show()
     return window
 
 
-def _add_submenu(menu: QMenu, title: str, tooltip: str, entries, parent, global_pos) -> None:
-    if not entries:
+def _add_entries(menu: QMenu, entries, editor, parent, global_pos) -> None:
+    for entry in entries:
+        if isinstance(entry, Entry):
+            menu.addAction(entry.label).triggered.connect(
+                lambda _checked=False, e=entry: _open(e, editor, parent, global_pos))
+        else:
+            label, children = entry
+            _add_entries(menu.addMenu(label), children, editor, parent, global_pos)
+
+
+def _add_submenu(menu: QMenu, title: str, tooltip: str, groups: list[list], editor, parent, global_pos) -> None:
+    """``groups``: lists of entries, a separator between two."""
+    if not any(groups):
         return
     sub = menu.addMenu(title)
     sub.setToolTipsVisible(True)
     sub.menuAction().setToolTip(tooltip)
-    for label, target, build in entries:
-        sub.addAction(label).triggered.connect(
-            lambda _checked=False, lb=label, t=target, b=build: _open(lb, t, b, parent, global_pos))
+    for group in filter(None, groups):
+        if sub.actions():
+            sub.addSeparator()
+        _add_entries(sub, group, editor, parent, global_pos)
 
 
 def add_property_menus(menu: QMenu, plot, parent: QWidget, global_pos: QPoint) -> None:
-    """Append 'Properties ▸' (plot, visible axes, curves) and 'Inputs ▸' (curves with inputs)."""
+    """Append 'Properties ▸' (plot, visible axes, then curves) and 'Inputs ▸' (curves with inputs)."""
+    plot_and_axes = [Entry("This plot", "This plot", plot), *_visible_axes(plot)]
+    curves = [_curve(g) for g in plot_graphs(plot)]
     _add_submenu(menu, "Properties", "Edit the look of this plot, one of its axes or one of its curves.",
-                 [(label, t, _property_editor(t)) for label, t in _property_targets(plot)], parent, global_pos)
+                 [plot_and_axes, curves], _property_editor, parent, global_pos)
     _add_submenu(menu, "Inputs", "Change the adjustable inputs of a curve in this plot.",
-                 [(name, state, _knobs_editor(state, name)) for name, state in _knob_states(plot)],
-                 parent, global_pos)
+                 [_knob_states(plot)], _knobs_editor, parent, global_pos)

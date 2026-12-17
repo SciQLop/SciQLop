@@ -41,10 +41,25 @@ def _no_popup_left():
     _close_popups()
 
 
-def test_properties_lists_the_plot_its_visible_axes_and_each_curve_component(qtbot):
+def _properties(panel, plot):
+    return submenu(panel._build_context_menu(source=plot, global_pos=QPoint(10, 10)), "Properties")
+
+
+def test_properties_lists_the_plot_its_visible_axes_then_one_submenu_per_curve(qtbot):
     panel, plot, _graph = _panel_with_plot(qtbot)
-    sub = submenu(panel._build_context_menu(source=plot, global_pos=QPoint(10, 10)), "Properties")
-    assert leaf_labels(sub) == ["This plot", "X axis", "Y axis", "Bx", "By"]
+    sub = _properties(panel, plot)
+    assert leaf_labels(sub) == ["This plot", "X axis", "Y axis"]
+    assert submenu_titles(sub) == ["B"]
+    assert leaf_labels(submenu(sub, "B")) == ["Bx", "By"]
+
+
+def test_a_curve_of_one_component_is_one_entry_named_after_the_curve(qtbot):
+    from SciQLop.components.plotting.ui.time_sync_panel import plot_static_data
+    panel, plot, _graph = _panel_with_plot(qtbot)
+    plot_static_data(plot, np.array([0.0, 1.0]), np.array([1.0, 2.0]), name="plain")
+    sub = _properties(panel, plot)
+    assert leaf_labels(sub) == ["This plot", "X axis", "Y axis", "plain"]
+    assert submenu_titles(sub) == ["B"]
 
 
 def test_no_properties_without_a_plot_under_the_mouse(qtbot):
@@ -59,14 +74,16 @@ def test_read_only_panels_have_no_editors(qtbot):
     assert "Properties" not in titles and "Inputs" not in titles
 
 
-@pytest.mark.parametrize("label", ["This plot", "Y axis", "By"])
-def test_a_properties_entry_opens_the_inspector_editor(qtbot, label):
+@pytest.mark.parametrize("path", [("This plot",), ("Y axis",), ("B", "By")])
+def test_a_properties_entry_opens_the_inspector_editor(qtbot, path):
     from SciQLopPlots import PropertyDelegateBase
     panel, plot, _graph = _panel_with_plot(qtbot)
-    sub = submenu(panel._build_context_menu(source=plot, global_pos=QPoint(10, 10)), "Properties")
-    find_action(sub, label).trigger()
-    qtbot.waitUntil(lambda: len(_open_popups()) == 1)
-    assert _open_popups()[0].findChildren(PropertyDelegateBase)
+    assert _open_editor(qtbot, panel, plot, *path).findChildren(PropertyDelegateBase)
+
+
+def test_a_component_s_editor_names_its_curve(qtbot):
+    panel, plot, _graph = _panel_with_plot(qtbot)
+    assert _open_editor(qtbot, panel, plot, "B", "By").windowTitle() == "B › By"
 
 
 def test_the_y_axis_editor_edits_this_plots_y_axis(qtbot):
@@ -120,9 +137,11 @@ def test_hiding_the_inputs_box_commits_what_was_typed(qtbot):
     assert state.values == {"fft": 512}
 
 
-def _open_editor(qtbot, panel, plot, label):
-    sub = submenu(panel._build_context_menu(source=plot, global_pos=QPoint(10, 10)), "Properties")
-    find_action(sub, label).trigger()
+def _open_editor(qtbot, panel, plot, *path):
+    sub = _properties(panel, plot)
+    for title in path[:-1]:
+        sub = submenu(sub, title)
+    find_action(sub, path[-1]).trigger()
     qtbot.waitUntil(lambda: len(_open_popups()) == 1)
     return _open_popups()[0]
 
@@ -132,7 +151,7 @@ def test_the_colour_dialog_does_not_close_the_editor(qtbot):
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QColorDialog, QPushButton
     panel, plot, _graph = _panel_with_plot(qtbot)
-    window = _open_editor(qtbot, panel, plot, "By")
+    window = _open_editor(qtbot, panel, plot, "B", "By")
     seen = {}
 
     def answer_the_dialog():
@@ -157,6 +176,6 @@ def test_escape_closes_the_editor(qtbot):
 
 def test_the_editor_closes_when_its_curve_is_removed(qtbot):
     panel, plot, graph = _panel_with_plot(qtbot)
-    _open_editor(qtbot, panel, plot, "By")
+    _open_editor(qtbot, panel, plot, "B", "By")
     graph.deleteLater()
     qtbot.waitUntil(lambda: not _open_popups())
