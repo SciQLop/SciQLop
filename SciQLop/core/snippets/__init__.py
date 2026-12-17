@@ -28,15 +28,18 @@ def merge_notebook_parts(parts: Iterable[Optional[NotebookPart]]) -> Optional[No
                         lines=[line for p in parts for line in p.lines])
 
 
-def render_notebook(slots: list[tuple[str, Optional[NotebookPart]]], start_iso: str, stop_iso: str) -> str:
+def render_notebook(slots: list[tuple[str, Optional[NotebookPart]]], start_iso: str, stop_iso: str,
+                    event_zones: list = ()) -> str:
     """A matplotlib notebook snippet with one axes per (label, part) slot, stacked with a shared x axis;
-    a slot without a part keeps its axes and gets a comment naming it."""
+    a slot without a part keeps its axes and gets a comment naming it. ``event_zones``: (catalogue name,
+    [(start, stop, "#RRGGBBAA")]) drawn on every axes, as the panel shows its catalogue events."""
     parts = [part for _, part in slots if part is not None]
     return render_snippet(
         "notebook_figure.j2",
         start_iso=start_iso, stop_iso=stop_iso,
         imports=list(dict.fromkeys(i for p in parts for i in p.imports)),
         slots=[{"label": label, "lines": part.lines if part else []} for label, part in slots],
+        event_zones=list(event_zones),
     )
 
 

@@ -157,11 +157,32 @@ def _plot_label(plot) -> str:
     return ", ".join(graph_name(g) for g in plot_graphs(plot)) or "empty plot"
 
 
+def _mpl_colour(color) -> str:
+    """A QColor as matplotlib's ``#RRGGBBAA`` (Qt's own hex form puts the alpha first)."""
+    return f"#{color.red():02x}{color.green():02x}{color.blue():02x}{color.alpha():02x}"
+
+
+def _utc_iso(when: datetime) -> str:
+    return when.astimezone(timezone.utc).isoformat()
+
+
+def event_zones(panel, start_iso: str, stop_iso: str) -> list[tuple[str, list[tuple[str, str, str]]]]:
+    """The catalogue events ``panel`` draws over the range, per catalogue: (name, [(start, stop, colour)])."""
+    manager = getattr(panel, "catalog_manager", None)
+    if manager is None:
+        return []
+    start, stop = (datetime.fromisoformat(t).astimezone(timezone.utc) for t in (start_iso, stop_iso))
+    drawn = [(o.catalog.name, o.drawn_events(start, stop)) for o in manager.overlays()]
+    return [(name, [(_utc_iso(e.start), _utc_iso(e.stop), _mpl_colour(c)) for e, c in events])
+            for name, events in drawn if events]
+
+
 def _notebook(panel, slots) -> Optional[str]:
     from SciQLop.core.snippets import render_notebook
     if not any(part for _, part in slots):
         return None
-    return render_notebook(slots, *_iso_range(PanelTemplate.from_panel(panel)))
+    start_iso, stop_iso = _iso_range(PanelTemplate.from_panel(panel))
+    return render_notebook(slots, start_iso, stop_iso, event_zones(panel, start_iso, stop_iso))
 
 
 def plot_notebook_snippet(panel, plot) -> Optional[str]:

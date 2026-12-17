@@ -31,6 +31,26 @@ ax, cax = axes[{{ loop.index0 }}]
 {% endfor %}
 colorbar_beside(ax, cax)
 {% endfor %}
+{% if event_zones %}
+
+# The catalogue events the panel shows: (catalogue, [(start, stop, colour), ...])
+event_zones = [
+{% for name, zones in event_zones %}
+    ({{ name | pystr }}, [
+{% for zone_start, zone_stop, colour in zones %}
+        ("{{ zone_start }}", "{{ zone_stop }}", "{{ colour }}"),
+{% endfor %}
+    ]),
+{% endfor %}
+]
+for ax in axes[:, 0]:
+    for _, zones in event_zones:
+        for zone_start, zone_stop, colour in zones:
+            if zone_start == zone_stop:
+                ax.axvline(datetime.fromisoformat(zone_start), color=colour[:7], lw=1)
+            else:
+                ax.axvspan(datetime.fromisoformat(zone_start), datetime.fromisoformat(zone_stop), color=colour, lw=0)
+{% endif %}
 
 for ax in axes[:, 0]:
     ax.label_outer()

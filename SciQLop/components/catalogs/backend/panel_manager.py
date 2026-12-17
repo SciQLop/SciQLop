@@ -86,6 +86,10 @@ class PanelCatalogManager(QObject):
     def catalog_uuids(self) -> set[str]:
         return set(self._overlays.keys())
 
+    def overlays(self) -> list[CatalogOverlay]:
+        """The panel's catalogue overlays, in the order they were added."""
+        return list(self._overlays.values())
+
     @property
     def mode(self) -> InteractionMode:
         return self._mode

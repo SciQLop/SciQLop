@@ -3,6 +3,7 @@ from __future__ import annotations
 from html import escape
 
 from PySide6.QtCore import QObject, Signal, QTimer
+from PySide6.QtGui import QColor
 from datetime import datetime, timezone
 
 from SciQLopPlots import MultiPlotsVSpanCollection
@@ -286,6 +287,15 @@ class CatalogOverlay(QObject):
         for event in new_events:
             if event.uuid not in current_uuids:
                 self._add_span(event)
+
+    def drawn_events(self, start: datetime, stop: datetime) -> list[tuple[CatalogEvent, QColor]]:
+        """The events drawn between *start* and *stop*, each with the colour of its span; none while
+        the spans are hidden. Worked out afresh: a big catalogue draws only around the visible range."""
+        if not self._spans_visible:
+            return []
+        events = self._shown_events(start, stop)
+        colors = self._mapper(events, self._color)
+        return [(e, colors.get(e.uuid, self._color)) for e in events]
 
     def _shown_events(self, start=None, stop=None) -> list[CatalogEvent]:
         events = self._catalog.provider.events(self._catalog, start, stop)
