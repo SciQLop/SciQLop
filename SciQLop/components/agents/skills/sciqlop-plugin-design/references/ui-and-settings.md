@@ -249,6 +249,7 @@ When an entry is triggered, the callback gets the context values whose key match
 |---|---|---|
 | `panel` | panel right-click menu | `panel` (panel name) |
 | `panel.export` | Export submenu of the panel menu | `panel` |
+| `panel.catalogs` | Catalogs submenu of the panel menu | `panel` |
 | `graph` | per-graph submenu under Export > Graphs | `panel`, `graph` (graph name) |
 | `product_tree` | right-click on a plottable product | `product` (path string, `//` separated) |
 | `catalog_tree` | right-click in the catalog tree | `provider`, and `catalog` when on a catalog |

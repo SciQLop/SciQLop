@@ -85,6 +85,22 @@ class Following:
         self._set_events(catalog, self._readable_members(catalog, source) if source is not None else [])
         self.catalog_added.emit(catalog)
 
+    def public_view(self, public_id: str) -> Catalog | None:
+        """The listed public catalogue of that id, as the tree shows it; None when not listed."""
+        return self._catalogs.get(VIEW_PREFIX + public_id)
+
+    def listed_public(self) -> list[dict]:
+        return list(self._public_views.values())
+
+    def can_search_public(self) -> bool:
+        return self._online() and bool(self._rooms)
+
+    async def public_here(self, start, stop):
+        """The public catalogues with events between ``start`` and ``stop``: a ``public_here.Found``."""
+        from . import public_here
+        room = next(iter(self._rooms.values()))
+        return await asyncio.to_thread(public_here.search, room, start, stop)
+
     def _public_room_id(self, catalog: Catalog) -> str | None:
         row = self._public_views.get(catalog.uuid)
         return row["id"] if row is not None else None

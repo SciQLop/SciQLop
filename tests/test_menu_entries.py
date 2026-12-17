@@ -6,7 +6,7 @@ from SciQLop.components.command_palette.arg_types import PanelArg, ProductArg
 from SciQLop.components.command_palette.backend.registry import COMMANDS, PaletteCommand
 from SciQLop.components.command_palette.menu_entries import add_menu_entries
 from SciQLop.core.extensions import owned_by
-from SciQLop.core.menus import MENUS, PANEL, PANEL_EXPORT, PRODUCT_TREE, MenuEntry
+from SciQLop.core.menus import MENUS, PANEL, PANEL_CATALOGS, PANEL_EXPORT, PRODUCT_TREE, MenuEntry
 
 
 @pytest.fixture
@@ -82,6 +82,19 @@ def test_the_export_submenu_shows_entries_with_the_panel_name(qtbot, demo):
     extra = next(a for a in export.actions() if a.text() == "Export extra")
     extra.trigger()
     assert demo == [panel.windowTitle()]
+
+
+def test_the_catalogs_submenu_shows_entries_with_the_panel_name(qtbot, demo):
+    from SciQLop.components.plotting.ui.time_sync_panel import TimeSyncPanel
+    with owned_by("mn_demo"):
+        MENUS.contribute(MenuEntry("mn_demo.in_catalogs", PANEL_CATALOGS, "mn_demo.zoom", label="Catalogs extra"))
+    panel = TimeSyncPanel("mn_panel_catalogs", show_search_overlay=False)
+    qtbot.addWidget(panel)
+    menu = QMenu()
+    panel.catalog_manager.build_catalogs_menu(menu)
+    catalogs = next(a.menu() for a in menu.actions() if a.text() == "Catalogs")
+    next(a for a in catalogs.actions() if a.text() == "Catalogs extra").trigger()
+    assert demo == [panel.objectName()]
 
 
 def test_the_product_menu_shows_entries_with_the_product_path(qtbot, demo):

@@ -199,6 +199,7 @@ class PanelCatalogManager(QObject):
                 action.toggled.connect(
                     lambda checked, c=catalog: self.add_catalog(c) if checked else self.remove_catalog(c)
                 )
+        self._add_contributed_entries(menu)
 
         menu.addSeparator()
         mode_menu = QMenu("Mode\t" + shortcut_text("panel.cycle_catalog_mode"), menu)
@@ -212,6 +213,11 @@ class PanelCatalogManager(QObject):
             action.setChecked(m == self._mode)
             action.triggered.connect(lambda checked, mode=m: setattr(self, 'mode', mode))
         return menu
+
+    def _add_contributed_entries(self, menu: QMenu) -> None:
+        from SciQLop.components.command_palette.menu_entries import add_menu_entries
+        from SciQLop.core.menus import PANEL_CATALOGS
+        add_menu_entries(menu, PANEL_CATALOGS, {"panel": self._panel.objectName()})
 
     def _add_loaded_catalog_entries(self, menu: QMenu) -> None:
         """One submenu per catalog shown on this panel: remove it, or reach
