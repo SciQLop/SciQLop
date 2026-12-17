@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QObject, Signal, QTimer
+from PySide6.QtCore import QObject, Signal, QTimer, Slot
 from PySide6.QtGui import QColor
 from datetime import datetime, timezone
 
@@ -12,6 +12,7 @@ from SciQLop.components.catalogs.backend.provider import CatalogEvent, Catalog, 
 from SciQLop.components.catalogs.backend.color_palette import color_for_catalog
 from SciQLop.components.catalogs.backend.color_mapper import ColorMapper
 from SciQLop.components.catalogs.backend.color_mapper_storage import get_color_mapper
+from SciQLop.components.catalogs.backend.span_settings import CatalogSpanSettings, edge_color
 from SciQLop.components.sciqlop_logging import getLogger
 
 from speasy.core import make_utc_datetime
@@ -66,6 +67,9 @@ class CatalogOverlay(QObject):
         self._lazy = False
         self._mapper = get_color_mapper(catalog)
         self._only: set[str] | None = None  # the event filter's kept events; None draws them all
+        # Read once: a ConfigEntry re-reads its YAML file on each construction, too slow per span.
+        self._solid_edges = CatalogSpanSettings().solid_edges
+        CatalogSpanSettings._notifier.changed.connect(self._on_span_setting_changed)
 
         self._span_collection = MultiPlotsVSpanCollection(panel)
         self._event_by_span_id: dict[str, CatalogEvent] = {}
@@ -100,6 +104,10 @@ class CatalogOverlay(QObject):
             self._catalog.provider.events_changed.disconnect(self._on_events_changed)
         except RuntimeError:
             pass
+        try:
+            CatalogSpanSettings._notifier.changed.disconnect(self._on_span_setting_changed)
+        except RuntimeError:
+            pass
         if self._lazy and hasattr(self._panel, 'time_range_changed'):
             try:
                 self._panel.time_range_changed.disconnect(self._on_time_range_changed)
@@ -118,7 +126,15 @@ class CatalogOverlay(QObject):
     @color.setter
     def color(self, color: str) -> None:
         self._color = color
-        # Redraw existing spans with the new color.
+        self._redraw_spans()
+
+    @Slot(str, object)
+    def _on_span_setting_changed(self, name: str, value) -> None:
+        if name == "solid_edges":
+            self._solid_edges = value
+            self._redraw_spans()
+
+    def _redraw_spans(self) -> None:
         all_events = list(self._event_by_span_id.values())
         self._event_colors = self._mapper(all_events, self._color)
         self._delete_spans()
@@ -175,11 +191,7 @@ class CatalogOverlay(QObject):
 
     def update_color_mapper(self, mapper: ColorMapper) -> None:
         self._mapper = mapper
-        all_events = list(self._event_by_span_id.values())
-        self._event_colors = self._mapper(all_events, self._color)
-        self._delete_spans()
-        for event in all_events:
-            self._add_span(event)
+        self._redraw_spans()
 
     def _add_span(self, event: CatalogEvent):
         if not self._spans_visible:
@@ -193,6 +205,7 @@ class CatalogOverlay(QObject):
             tool_tip=_format_tooltip(event, self._catalog.name),
             id=event.uuid,
         )
+        span.set_borders_color(edge_color(color, event.start == event.stop, self._solid_edges))
         self._event_by_span_id[event.uuid] = event
 
         # Bidirectional sync: event range <-> span range

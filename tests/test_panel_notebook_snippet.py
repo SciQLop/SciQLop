@@ -140,20 +140,28 @@ def test_panel_notebook_aligns_spectrograms_and_lines_over_the_panel_range(panel
     assert xlims == {(start, stop)}
 
 
-def _with_events_shown(panel, show_spans=True):
+@pytest.fixture
+def event_provider():
+    """Unregistered after the test: a leftover "DummyProvider" shadows other tests' lookups by name."""
+    from SciQLop.components.catalogs import CatalogRegistry
+    from SciQLop.components.catalogs.backend.dummy_provider import DummyProvider
+    provider = DummyProvider(num_catalogs=0)
+    yield provider
+    CatalogRegistry.instance()._forget_for_tests(provider)
+
+
+def _with_events_shown(panel, provider, show_spans=True):
     """A catalogue with an event inside the panel's range, an instant inside it and an event outside it."""
     from datetime import datetime, timezone
-    from SciQLop.components.catalogs.backend.dummy_provider import DummyProvider
     from SciQLop.components.catalogs.backend.provider import CatalogEvent
     from SciQLop.core import TimeRange
     at = lambda h: datetime(2020, 1, 1, h, tzinfo=timezone.utc)  # noqa: E731
     panel.time_range = TimeRange(at(0).timestamp(), at(12).timestamp())
-    provider = DummyProvider(num_catalogs=0)
     catalog = provider.import_events("Shocks", [CatalogEvent(uuid="in", start=at(2), stop=at(3)),
                                                 CatalogEvent(uuid="instant", start=at(5), stop=at(5)),
                                                 CatalogEvent(uuid="out", start=at(20), stop=at(21))])
     panel.catalog_manager.add_catalog(catalog, show_spans=show_spans)
-    return panel.catalog_manager.overlay(catalog.uuid), provider
+    return panel.catalog_manager.overlay(catalog.uuid)
 
 
 def _hour(x) -> int:
@@ -162,10 +170,10 @@ def _hour(x) -> int:
     return x.hour if hasattr(x, "hour") else mdates.num2date(x).hour
 
 
-def test_the_notebook_draws_the_event_zones_the_panel_shows_on_every_plot(panel, monkeypatch):
+def test_the_notebook_draws_the_event_zones_the_panel_shows_on_every_plot(panel, event_provider, monkeypatch):
     from matplotlib.colors import to_rgba
     from SciQLop.components.plotting.ui.graph_context_snippets import panel_notebook_snippet
-    overlay, _provider = _with_events_shown(panel)
+    overlay = _with_events_shown(panel, event_provider)
     axes, _, _ = _run(panel_notebook_snippet(panel), monkeypatch)
     colour = overlay.color
     expected = to_rgba(colour.name(), colour.alphaF())
@@ -176,9 +184,9 @@ def test_the_notebook_draws_the_event_zones_the_panel_shows_on_every_plot(panel,
         assert to_rgba(instant.get_color()) == pytest.approx(expected[:3] + (1.0,))
 
 
-def test_hidden_event_zones_stay_out_of_the_notebook(panel):
+def test_hidden_event_zones_stay_out_of_the_notebook(panel, event_provider):
     from SciQLop.components.plotting.ui.graph_context_snippets import panel_notebook_snippet
-    _with_events_shown(panel, show_spans=False)
+    _with_events_shown(panel, event_provider, show_spans=False)
     assert "event_zones" not in panel_notebook_snippet(panel)
 
 
