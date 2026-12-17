@@ -7,6 +7,7 @@ from SciQLop.components.storage import user_data_dir
 
 from .provider import CocatRsProvider
 from .public_here import register as register_public_here
+from .discussions import register as register_discussions
 from .session import Session
 from .settings import CocatRsSettings
 from .tscat_import import read_tscat_database, stop_reading
@@ -21,6 +22,7 @@ class Plugin(QObject):
                                         local_dir=user_data_dir("cocat_rs_local"),
                                         read_tscat=read_tscat_database, parent=self)
         register_public_here(self.provider)
+        register_discussions(self.provider)
         QTimer.singleShot(0, self.provider.start)
 
     def close(self):

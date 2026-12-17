@@ -49,6 +49,7 @@ from .submission import Submitting
 from .tscat_first_start import ImportingTscat
 from .sections import Placing
 from .rereading import Rereading, Snapshot
+from .discussions import Discussing
 from .sharing_dialog import describe, show_sharing_dialog
 from .convert import (
     SCHEMA_ATTR_PREFIX,
@@ -217,7 +218,7 @@ def _default_project(infos) -> str | None:
     return next((i.id for i in infos if i.personal), infos[0].id if infos else None)
 
 
-class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following, Linking, Submitting, ImportingTscat, CatalogProvider):
+class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvents, Following, Linking, Submitting, ImportingTscat, CatalogProvider):
     NAME = PROVIDER_NAME
     FORMER_NAMES = ("My Catalogs", "Tscat Catalogs")  # the tscat provider and plugin: imported at first start
     CATALOG_WORD = "catalogue"
@@ -285,6 +286,7 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         self._retry_timer.setInterval(CONNECT_RETRY_S * 1000)
         self._retry_timer.timeout.connect(lambda: asyncio.ensure_future(self._retry()))
         self._start_rereading()
+        self._start_discussions()
 
     # ---- rooms ----
 
@@ -448,6 +450,7 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
     def start(self) -> None:
         """At SciQLop start: connect when a sign-in from an earlier session is still kept."""
         self._starting = asyncio.ensure_future(self._start())
+        self._poll_discussions()
 
     async def _stop_starting(self) -> None:
         """A start still under way (the tscat catalogues being read) ends with SciQLop."""
@@ -856,6 +859,7 @@ class CocatRsProvider(Placing, Rereading, Searching, ShowingAllEvents, Following
         if self._versions_provider is not None:
             await self._versions_provider.close()
         self._stop_rereading()
+        self._stop_discussions()
         for room_id in list(self._rooms):
             self.leave_room(room_id)
         self._give_cache_back()

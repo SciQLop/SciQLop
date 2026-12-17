@@ -144,3 +144,30 @@ def colour_dot(colour: str) -> QIcon:
     painter.drawEllipse(4, 4, SIZE - 8, SIZE - 8)
     painter.end()
     return QIcon(pixmap)
+
+
+def message_badge(count: int) -> QIcon:
+    """A speech bubble holding how many messages an event has, for its row in the event table."""
+    return _bubble("9+" if count > 9 else str(count), QApplication.palette().highlight().color().name())
+
+
+@cache
+def _bubble(text: str, colour: str) -> QIcon:
+    side = 2 * SIZE  # drawn at twice the row's icon size, so it stays sharp on HiDPI screens
+    pixmap = QPixmap(side, side)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    _filled(painter, QColor(colour))
+    body = QRectF(1, 2, side - 2, side - 10)
+    painter.drawRoundedRect(body, 7, 7)
+    painter.drawPolygon(QPolygonF([QPointF(7, body.bottom() - 1), QPointF(15, body.bottom() - 1),
+                                   QPointF(6, side - 1)]))
+    font = painter.font()
+    font.setPixelSize(17)
+    font.setBold(True)
+    painter.setFont(font)
+    painter.setPen(QColor("white"))
+    painter.drawText(body, Qt.AlignmentFlag.AlignCenter, text)
+    painter.end()
+    return QIcon(pixmap)

@@ -128,6 +128,7 @@ def make_provider(qapp, tmp_path):
 
     yield make
     for p in made:
+        p._stop_discussions()  # a test that called start() left its message polls running
         CatalogRegistry.instance()._forget_for_tests(p)
 
 
