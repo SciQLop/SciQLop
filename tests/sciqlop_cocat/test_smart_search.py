@@ -57,3 +57,12 @@ def test_a_search_in_a_catalogue_is_checked_and_previewed_there(project):
     assert everywhere.count == 3 and len(everywhere.rows) == 2
     first = everywhere.rows[0]
     assert first.meta["tags"] == ["shock"] and first.stop - first.start == timedelta(hours=1)
+
+
+def test_a_search_can_read_the_events_notes(project):
+    """cocat-rs 0.13.22 added note:; older clients call such a search, and a smart catalogue using it, invalid."""
+    noted = project.create_event(start=T0, stop=T0 + HOUR, author="me")
+    noted.comment = "bow shock crossing"
+    assert "note" in [f.name for f in ss.fields(project)]
+    assert ss.problem(project, "note:bow") is None
+    assert ss.preview_answer(project, "note:bow", None, 5).preview.count == 1
