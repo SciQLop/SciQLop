@@ -97,7 +97,7 @@ def _dialog_parent():
 
 
 def _still_open(box) -> bool:
-    """Cancel closes the box, which then deletes itself."""
+    """A box or window that deletes itself when closed (Cancel, or its close button)."""
     return shiboken6.isValid(box) and box.isVisible()
 
 
@@ -905,8 +905,8 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
 
     def _refresh_histories(self) -> None:
         """An open History window shows the version just saved."""
-        for (kind, _), window in list(self._windows.items()):
-            if kind == "history" and window.isVisible():
+        for key, window in list(self._windows.items()):
+            if key[0] == "history" and _still_open(window):
                 window.refresh()
 
     async def copy_public_catalogue(self, row: dict) -> None:
@@ -946,9 +946,10 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
             asyncio.ensure_future(self.create_project(name))
 
     def _show_window(self, key: tuple, make) -> None:
-        """One window per thing: asking again brings the open one forward."""
+        """One window per thing: asking again brings the open one forward. A window may delete
+        itself when closed (the discussions do): then a new one opens."""
         window = self._windows.get(key)
-        if window is not None and window.isVisible():
+        if window is not None and _still_open(window):
             window.raise_()
             window.activateWindow()
             return

@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 
 import cocat_rs
 import pytest
@@ -356,3 +357,42 @@ def test_closing_leaves_no_poll_behind(connected):
     p.status_changed.emit()
 
     assert not p._discussions._timer.isActive() and not p._discussions._soon.isActive()
+
+
+def test_a_closed_discussion_opens_again(qtbot, connected, monkeypatch):
+    """The window deletes itself on close: asking whether it was still visible raised, and nothing opened."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QWidget
+    from SciQLop.plugins.sciqlop_cocat import discussion_dialog
+    p, catalog = connected
+    opened = []
+
+    def show(*args):
+        window = QWidget()
+        window.setAttribute(discussion_dialog.Qt.WidgetAttribute.WA_DeleteOnClose)
+        window.show()
+        opened.append(window)
+        return window
+    monkeypatch.setattr(discussion_dialog, "show_discussion", show)
+
+    p.show_discussion(catalog, _event(p, catalog))
+    opened[0].close()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    p.show_discussion(catalog, _event(p, catalog))
+
+    assert len(opened) == 2 and opened[1].isVisible()
+    opened[1].close()
+
+
+def test_saving_a_version_with_a_discussion_open_refreshes_the_histories(connected, monkeypatch):
+    """The History refresh read every window key as (kind, id); a discussion's has three parts."""
+    p, _ = connected
+    refreshed = []
+    history = SimpleNamespace(isVisible=lambda: True, refresh=lambda: refreshed.append(True))
+    monkeypatch.setattr("shiboken6.isValid", lambda obj: True)
+    p._windows[("discussion", "a", "e1")] = SimpleNamespace(isVisible=lambda: True)
+    p._windows[("history", "a")] = history
+
+    p._refresh_histories()
+
+    assert refreshed == [True]
