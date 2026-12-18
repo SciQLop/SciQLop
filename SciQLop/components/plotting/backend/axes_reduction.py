@@ -8,6 +8,8 @@ from typing import Literal, Optional, Sequence
 
 import numpy as np
 
+from SciQLop.components.plotting.backend.energy_flux import OP as ENERGY_FLUX, can_show_energy_flux
+
 Mode = Literal["keep", "value", "sum", "mean", "integrate"]
 MODES: tuple[Mode, ...] = ("keep", "value", "sum", "mean", "integrate")
 _REDUCING = ("sum", "mean", "integrate")
@@ -20,6 +22,7 @@ class AxisInfo:
     lo: float
     hi: float
     size: int
+    energy_flux: bool = False  # the values can be shown as an energy flux when this axis is the one kept
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,8 @@ def axes_of(variable) -> tuple[AxisInfo, ...]:
     if len(axes) != variable.values.ndim - 1:
         return ()
     return tuple(AxisInfo(name=a.name or "", unit=getattr(a, "unit", "") or "", lo=_bounds(a.values)[0],
-                          hi=_bounds(a.values)[1], size=int(np.shape(a.values)[-1])) for a in axes)
+                          hi=_bounds(a.values)[1], size=int(np.shape(a.values)[-1]),
+                          energy_flux=can_show_energy_flux(variable.unit, getattr(a, "unit", None))) for a in axes)
 
 
 def kept(choices: Sequence[AxisChoice]) -> int:
@@ -108,8 +112,21 @@ def _choice(ops: list[dict]) -> Optional[AxisChoice]:
     return AxisChoice(rest[0]["op"] if rest else "keep")
 
 
+def show_as_from(ops: Sequence[dict]) -> Optional[str]:
+    """How the editor shows the values: None as they are, "e2" times E², else an energy flux for that particle."""
+    flux = next((op for op in ops if op.get("op") == ENERGY_FLUX), None)
+    return None if flux is None else flux.get("species") or "e2"
+
+
+def show_as_operations(show_as: Optional[str]) -> list[dict]:
+    if show_as is None:
+        return []
+    return [{"op": ENERGY_FLUX}] if show_as == "e2" else [{"op": ENERGY_FLUX, "species": show_as}]
+
+
 def choices_from(axes: Sequence[AxisInfo], ops: Sequence[dict]) -> Optional[list[AxisChoice]]:
     """The editor's choices that give ``ops``, None when it cannot show them (an isel, weights, edges, ...)."""
+    ops = [op for op in ops if op.get("op") != ENERGY_FLUX]
     keys = [_axis_key(axes, d) for d in range(1, len(axes) + 1)]
     if any(op.get("axis") not in keys for op in ops):
         return None

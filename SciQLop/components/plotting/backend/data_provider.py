@@ -16,6 +16,7 @@ from SciQLop.user_api.data_types import Colored
 from SciQLop.user_api.threading import on_main_thread
 from .color_axis import ColorAxis
 from .axes_reduction import NeedsReduction, axes_of
+from .energy_flux import OP as ENERGY_FLUX, energy_flux
 
 log = sciqlop_logging.getLogger(__name__)
 
@@ -148,10 +149,19 @@ REDUCE_OPS = ("isel", "sel", "sum", "mean", "integrate")  # speasy.plotting.sciq
 
 def _checked_op_names(operations) -> None:
     """Said even when this speasy cannot reduce: a template naming an op nobody has is wrong anywhere."""
+    known = REDUCE_OPS + (ENERGY_FLUX,)
     for op in operations:
         name = op.get("op") if isinstance(op, dict) else None
-        if name not in REDUCE_OPS:
-            raise ValueError(f"unknown reduce operation {name!r}: expected one of {', '.join(REDUCE_OPS)}")
+        if name not in known:
+            raise ValueError(f"unknown reduce operation {name!r}: expected one of {', '.join(known)}")
+
+
+def split_energy_flux(operations) -> tuple[list, Optional[dict]]:
+    """speasy's operations, and SciQLop's energy flux conversion, applied after them, if any."""
+    flux = [op for op in operations if op.get("op") == ENERGY_FLUX]
+    if len(flux) > 1:
+        raise ValueError("a reduction converts to an energy flux once at most")
+    return [op for op in operations if op.get("op") != ENERGY_FLUX], (flux[0] if flux else None)
 
 
 def _speasy_apply_operations():
@@ -183,7 +193,9 @@ def reduced(variable, operations, product: str):
         return _unreduced(variable, product, "this speasy cannot reduce (a newer one, with SciQLop/speasy#446, can)")
     if not isinstance(variable, SpeasyVariable):
         return _unreduced(variable, product, "its data is not a SpeasyVariable")
-    return apply_operations(variable, operations)
+    speasy_ops, flux = split_energy_flux(operations)
+    variable = apply_operations(variable, speasy_ops) if speasy_ops else variable
+    return energy_flux(variable, flux.get("species")) if flux else variable
 
 
 def _drawable(variable, source):

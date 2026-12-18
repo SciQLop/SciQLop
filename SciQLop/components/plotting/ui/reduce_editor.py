@@ -12,11 +12,14 @@ from PySide6.QtCore import QObject, QPoint, Signal, Slot
 from PySide6.QtWidgets import (QComboBox, QGridLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget)
 
 from SciQLop.components.plotting.backend.axes_reduction import (
-    MODES, AxisChoice, AxisInfo, choices_from, default_choices, kept, operations)
+    MODES, AxisChoice, AxisInfo, choices_from, default_choices, kept, operations, show_as_from, show_as_operations)
 from SciQLop.components.plotting.ui.property_menus import EditorWindow
 from SciQLop.core.graph_context import context_of, graph_name, rich_of
 
 MODE_LABELS = {"keep": "Keep", "value": "One value", "sum": "Sum", "mean": "Average", "integrate": "Integrate"}
+SHOW_AS = ((None, "Values as stored"), ("e2", "Energy flux shape (values × E²)"),
+           ("proton", "Energy flux of protons"), ("electron", "Energy flux of electrons"),
+           ("alpha", "Energy flux of alpha particles"), ("oxygen+", "Energy flux of O⁺ ions"))
 
 
 class ReductionRequest(QObject):
@@ -112,7 +115,7 @@ class _AxisRow:
 
 class ReduceEditor(QWidget):
     def __init__(self, axes: Sequence[AxisInfo], choices: Optional[list[AxisChoice]],
-                 apply: Callable[[list, bool], None], parent: Optional[QWidget] = None):
+                 apply: Callable[[list, bool], None], parent: Optional[QWidget] = None, show_as: Optional[str] = None):
         super().__init__(parent)
         self._axes, self._apply = tuple(axes), apply
         layout = QVBoxLayout(self)
@@ -122,6 +125,8 @@ class ReduceEditor(QWidget):
         self.rows = [_AxisRow(grid, i + 1, axis, choice, self._update)
                      for i, (axis, choice) in enumerate(zip(self._axes, choices or default_choices(axes)))]
         layout.addLayout(grid)
+        self.show_as = self._show_as_box(show_as)
+        layout.addWidget(self.show_as)
         if choices is None:
             layout.addWidget(QLabel("The current reduction has steps this editor cannot show: "
                                     "applying replaces them."))
@@ -131,6 +136,20 @@ class ReduceEditor(QWidget):
         self.apply_button.clicked.connect(self._on_apply)
         layout.addWidget(self.apply_button)
         self._update()
+
+    def _show_as_box(self, current: Optional[str]) -> QComboBox:
+        box = QComboBox()
+        box.setToolTip("A phase space density kept along its energy axis can be shown as an energy flux, "
+                       "like the instrument's omni spectrogram: f × 2E²/m² for the chosen particle.")
+        for data, label in SHOW_AS:
+            box.addItem(label, data)
+        box.setCurrentIndex(max(box.findData(current), 0))
+        box.currentIndexChanged.connect(self._update)
+        return box
+
+    def _energy_flux_possible(self, choices: list[AxisChoice]) -> bool:
+        kept_axes = [axis for axis, c in zip(self._axes, choices) if c.mode == "keep"]
+        return len(kept_axes) == 1 and kept_axes[0].energy_flux
 
     def choices(self) -> list[AxisChoice]:
         return [row.choice() for row in self.rows]
@@ -146,13 +165,18 @@ class ReduceEditor(QWidget):
         return (f"Gives a spectrogram over {kept_axes[0]}." if kept_axes else "Gives a line."), True
 
     def _update(self) -> None:
+        try:
+            self.show_as.setEnabled(self._energy_flux_possible(self.choices()))
+        except ValueError:
+            pass
         text, ok = self._verdict()
         self.status.setText(text)
         self.apply_button.setEnabled(ok)
 
     def _on_apply(self) -> None:
         choices = self.choices()
-        self._apply(operations(self._axes, choices), kept(choices) == 1)
+        show_as = self.show_as.currentData() if self.show_as.isEnabled() else None
+        self._apply(operations(self._axes, choices) + show_as_operations(show_as), kept(choices) == 1)
 
 
 def replot_reduced(plot, graph, ops: list, spectrogram: bool):
@@ -173,7 +197,7 @@ def open_reduce_editor(plot, graph, axes: Sequence[AxisInfo], global_pos: Option
 
     def build(parent):
         return ReduceEditor(axes, choices, lambda ops, spectrogram: replot_reduced(plot, graph, ops, spectrogram),
-                            parent)
+                            parent, show_as=show_as_from(current))
 
     window = EditorWindow(f"Reduce {graph_name(graph)}", graph, build, plot)
     window.move(global_pos if global_pos is not None else plot.mapToGlobal(plot.rect().center()))

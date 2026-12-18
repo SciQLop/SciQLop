@@ -366,16 +366,28 @@ def _get_data_call(ctx) -> str:
     extra = "".join(f", {k}={v!r}" for k, v in kwargs.items())
     from SciQLop.core.snippets import py_str
     call = f'spz.get_data({py_str(ctx.speasy_id)}, start, stop{extra})'
-    return f"apply_operations({call}, {ctx.reduce!r})" if ctx.reduce else call
+    if not ctx.reduce:
+        return call
+    from SciQLop.components.plotting.backend.data_provider import split_energy_flux
+    speasy_ops, flux = split_energy_flux(ctx.reduce)
+    call = f"apply_operations({call}, {speasy_ops!r})" if speasy_ops else call
+    return f"energy_flux({call}, {flux.get('species')!r})" if flux else call
 
 
 _APPLY_OPERATIONS_IMPORT = "from speasy.plotting.sciqlop_template import apply_operations"
+_ENERGY_FLUX_IMPORT = "from SciQLop.components.plotting.backend.energy_flux import energy_flux"
+
+
+def _reduce_imports(ctxs) -> list[str]:
+    ops = [op.get("op") for ctx in ctxs for op in (ctx.reduce or [])]
+    return ([_APPLY_OPERATIONS_IMPORT] if any(op != "energy_flux" for op in ops) else []) + (
+        [_ENERGY_FLUX_IMPORT] if "energy_flux" in ops else [])
 
 
 def _speasy_notebook_part(ctxs):
     """speasy.get_data for each ctx, all drawn on the axes ``ax``."""
     from SciQLop.core.snippets import NotebookPart
-    imports = ["import speasy as spz"] + ([_APPLY_OPERATIONS_IMPORT] if any(ctx.reduce for ctx in ctxs) else [])
+    imports = ["import speasy as spz"] + _reduce_imports(ctxs)
     if len(ctxs) == 1:
         lines = [f"v = {_get_data_call(ctxs[0])}", "v.plot(ax=ax)"]
     else:
