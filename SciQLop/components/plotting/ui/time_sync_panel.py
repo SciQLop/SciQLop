@@ -22,6 +22,8 @@ from SciQLop.core import TimeRange
 from SciQLop.core import listify
 from SciQLop.components import sciqlop_logging
 from SciQLop.components.plotting.backend.data_provider import providers, DataProvider
+from SciQLop.components.plotting.backend.axes_reduction import NeedsReduction
+from SciQLop.components.plotting.ui.reduce_editor import ReductionPrompt, ReductionRequest
 from SciQLop.components.plotting.backend.color_axis import apply_color_axis
 from SciQLop.components.plotting.backend.easy_provider import EasyProvider
 from SciQLop.components.plotting.backend.fetch_messages import describe_fetch_error, no_data_message
@@ -285,17 +287,29 @@ class _ProductCallbackBase:
         self._post_fetch = post_fetch
         self.knob_state = knob_state
         self.last_error: Optional[str] = None
+        self.source_axes: tuple = ()  # the data's axes besides time, before any reduction
         # Created with the callback: the first fetch can fail before the plot exists.
         self.error_reporter = _PlotErrorReporter(
             node.display_name() if hasattr(node, "display_name") else str(node))
+        self.reduction_request = ReductionRequest()
+
+    def _remember_source_axes(self, axes) -> None:
+        self.source_axes = axes
 
     def _record_error(self, exc: Exception) -> None:
         # Runs on the fetch worker thread: a plain attribute, never a Qt call
         # (e.g. setProperty) on the graph.
+        if isinstance(exc, NeedsReduction):
+            return self._record_needs_reduction(exc)
         self.last_error = describe_fetch_error(exc)
         self.error_reporter.report(self.last_error)
         backtrace = "".join(traceback.format_exception(exc))
         log.error(f"Error getting data for {self.node}: {exc}\n\n{backtrace}")
+
+    def _record_needs_reduction(self, exc: NeedsReduction) -> None:
+        self.last_error = str(exc)
+        self.error_reporter.report(f"{self.error_reporter.name}: {exc}", OverlayLevel.Info)
+        self.reduction_request.ask(exc.axes)
 
     def _record_success(self) -> None:
         self.last_error = None
@@ -313,7 +327,8 @@ class _ProductCallbackBase:
         result = self.provider._get_data(self.node, start + self.time_offset,
                                          stop + self.time_offset,
                                          on_variable=observer,
-                                         knobs=self._knob_values(), reduce=self.reduce)
+                                         knobs=self._knob_values(), reduce=self.reduce,
+                                         on_source_axes=self._remember_source_axes)
         return shift_buffers(result, self.time_offset)
 
 
@@ -807,6 +822,14 @@ def _attach_error_reporter(callback, r, target) -> None:
         reporter.attach(plot, _graph_from_result(r))
 
 
+def _attach_reduction_request(callback, r, target) -> None:
+    """Data with too many axes is not drawn: the reduction editor opens over the plot instead."""
+    request = getattr(getattr(callback, "_inner", callback), "reduction_request", None)
+    plot, graph = _plot_from_result(r, target), _graph_from_result(r)
+    if request is not None and plot is not None and graph is not None:
+        request.attach(ReductionPrompt(plot, graph).open)
+
+
 def _post_plot(r, provider, node, callback, target, product_path_str, existing_plot,
                product_inputs: Optional[dict] = None, time_offset: float = 0.0, reduce: Optional[list] = None):
     if not hasattr(r, '__iter__') and existing_plot is not None:
@@ -815,6 +838,7 @@ def _post_plot(r, provider, node, callback, target, product_path_str, existing_p
     _set_time_offset(r, time_offset)
     _set_reduce(r, reduce)
     _attach_error_reporter(callback, r, target)
+    _attach_reduction_request(callback, r, target)
     callback._post_fetch = _register_graph_hints(provider, node, r, target)
     _attach_knob_state(provider, node, callback, r, target)
     _attach_graph_context(r, provider, node, target, fetch_callback=callback)
@@ -880,6 +904,11 @@ def _attach_plot_sections(plot) -> None:
     plot.graph_list_changed.connect(functools.partial(attach_graph_sections, plot))
 
 
+def _with_reduce(ctx, fetch_callback):
+    reduce = getattr(getattr(fetch_callback, "_inner", fetch_callback), "reduce", None)
+    return ctx.model_copy(update={"reduce": list(reduce)}) if reduce else ctx
+
+
 def _attach_graph_context(r, provider, node, target, fetch_callback=None):
     """Attach a GraphContext + rich refs to the graph just produced.
 
@@ -929,6 +958,7 @@ def _attach_graph_context(r, provider, node, target, fetch_callback=None):
             rich = GraphRichRefs(callback=provider._callback,
                                  knobs_model=provider._knobs_model,
                                  fetch_callback=fetch_callback)
+            ctx = _with_reduce(ctx, fetch_callback)
             attach_context(graph, ctx, rich)
             _install_graph_context_ui(plot, graph)
             return
@@ -942,11 +972,13 @@ def _attach_graph_context(r, provider, node, target, fetch_callback=None):
                 product_path=product_path,
                 knobs=knobs,
             )
+            ctx = _with_reduce(ctx, fetch_callback)
             attach_context(graph, ctx, GraphRichRefs(fetch_callback=fetch_callback))
             _install_graph_context_ui(plot, graph)
             return
         ctx = build_provider_ctx(graph, panel_name=panel_name, plot_index=plot_index, provider=provider,
                                  graph_type=graph_type, product_path=product_path, knobs=knobs)
+        ctx = _with_reduce(ctx, fetch_callback)
         attach_context(graph, ctx, GraphRichRefs(fetch_callback=fetch_callback))
         _install_graph_context_ui(plot, graph)
     except Exception:

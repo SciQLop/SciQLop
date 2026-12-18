@@ -367,3 +367,21 @@ def test_context_product_path_is_slash_joined_without_root():
     )
     assert _product_path_arg(static_ctx) == ""
 
+
+
+def test_a_reduced_curve_is_reduced_in_the_notebook_as_sciqlop_does():
+    from SciQLop.plugins.speasy_provider.speasy_provider import SpeasyPlugin
+    p = SpeasyPlugin.__new__(SpeasyPlugin)
+    p._name = "Speasy"
+    ops = [{"op": "mean", "axis": "theta"}, {"op": "mean", "axis": "phi"}]
+    ctxs = [GraphContext(kind="speasy", graph_id="g0", panel_name="P", plot_index=0, graph_type="SciQLopColorMap",
+                         speasy_id="cda/dist", provider_name="Speasy", reduce=ops),
+            GraphContext(kind="speasy", graph_id="g1", panel_name="P", plot_index=0, graph_type="Line",
+                         speasy_id="amda/imf", provider_name="Speasy")]
+    part = p.python_notebook_part(ctxs)
+    body = "\n".join(part.lines)
+    assert "from speasy.plotting.sciqlop_template import apply_operations" in part.imports
+    assert f'apply_operations(spz.get_data("cda/dist", start, stop), {ops!r})' in body
+    assert 'spz.get_data("amda/imf", start, stop),' in body
+    assert "reduce" not in GraphContext(kind="speasy", graph_id="g", panel_name="P", plot_index=0,
+                                        graph_type="Line").to_meta_data()

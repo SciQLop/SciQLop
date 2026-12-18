@@ -15,6 +15,7 @@ from SciQLop.core.extensions import ExtensionPoint, NotRegistered, contribute_ta
 from SciQLop.user_api.data_types import Colored
 from SciQLop.user_api.threading import on_main_thread
 from .color_axis import ColorAxis
+from .axes_reduction import NeedsReduction, axes_of
 
 log = sciqlop_logging.getLogger(__name__)
 
@@ -185,6 +186,20 @@ def reduced(variable, operations, product: str):
     return apply_operations(variable, operations)
 
 
+def _drawable(variable, source):
+    """``variable`` when a plot can show it: time plus at most one axis. Otherwise the user chooses a reduction
+    of ``source``, the variable before any; with a speasy that cannot reduce, it is drawn as it is."""
+    too_many_axes = isinstance(variable, SpeasyVariable) and variable.values.ndim > 2
+    if too_many_axes and _speasy_apply_operations() is not None:
+        raise NeedsReduction(axes_of(source))
+    return variable
+
+
+def _tell_source_axes(variable, on_source_axes) -> None:
+    if on_source_axes is not None and isinstance(variable, SpeasyVariable) and variable.values.ndim > 1:
+        on_source_axes(axes_of(variable))
+
+
 class DataProvider:
     def __init__(self, name: str, data_order: DataOrder = DataOrder.X_FIRST, cacheable: bool = False,
                  owns_fetched_variables: bool = False):
@@ -249,7 +264,7 @@ class DataProvider:
         """Return a list of KnobSpec for this product (empty = not parameterized)."""
         return []
 
-    def _get_data(self, node, start, stop, on_variable=None, knobs=None, reduce=None) -> Union[
+    def _get_data(self, node, start, stop, on_variable=None, knobs=None, reduce=None, on_source_axes=None) -> Union[
         List[np.ndarray], Tuple[np.ndarray, np.ndarray], Tuple[np.ndarray, np.ndarray, np.ndarray]]:
         product = _node_label(node)
         try:
@@ -261,7 +276,8 @@ class DataProvider:
                                   start=float(start), stop=float(stop)):
                     v = self.get_data(node, start, stop, knobs=knobs) if knobs is not None \
                         else self.get_data(node, start, stop)
-                v = reduced(v, reduce, product)
+                _tell_source_axes(v, on_source_axes)
+                v = _drawable(reduced(v, reduce, product), v)
                 if v is not None and on_variable is not None:
                     try:
                         on_variable(v.data if isinstance(v, Colored) else v)
@@ -269,7 +285,7 @@ class DataProvider:
                         log.debug("on_variable callback failed", exc_info=True)
                 if isinstance(v, Colored):
                     return self._colored_buffers(node, product, v)
-                return self._to_buffers(node, product, v)
+                return self._to_buffers(node, product, v, by_shape=bool(reduce))
         except Exception:
             # Not logged here: _get_data's only caller (_ProductCallbackBase._fetch,
             # in time_sync_panel.py) records it as the graph's last_error and logs
@@ -287,7 +303,9 @@ class DataProvider:
             return []
         return {"data": list(data), "color": c.color}
 
-    def _to_buffers(self, node, product, v):
+    def _to_buffers(self, node, product, v, by_shape: bool = False):
+        """``by_shape``: a line or a spectrogram as the data's axes say, not as the product's type says (a reduced
+        distribution, a spectrogram integrated over its energies)."""
         if v is None:
             tracing.counter("provider.points", 0, cat="data")
             return []
@@ -308,7 +326,8 @@ class DataProvider:
             time = epoch_in_place(v.time) if self._owns_fetched_variables \
                 else datetime64_to_epoch(v.time)
             axes = _filter_axis_numeric_axes(v.axes[1:])
-            if len(axes) == 0 or self.graph_type(node) in (GraphType.MultiLines, GraphType.SingleLine):
+            as_lines = not by_shape and self.graph_type(node) in (GraphType.MultiLines, GraphType.SingleLine)
+            if len(axes) == 0 or as_lines:
                 result = [time, _ensure_contiguous(v.values)]
             else:
                 result = [time, _ensure_contiguous(axes[0].values), _ensure_contiguous(v.values)]

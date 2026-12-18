@@ -361,21 +361,27 @@ def _speasy_sciqlop_snippet(ctx, graph=None) -> str:
 
 
 def _get_data_call(ctx) -> str:
+    """A reduced curve (a distribution drawn as a spectrogram) is reduced as SciQLop does, by speasy's template code."""
     kwargs = speasy_kwargs(ctx.speasy_id, ctx.knobs)
     extra = "".join(f", {k}={v!r}" for k, v in kwargs.items())
     from SciQLop.core.snippets import py_str
-    return f'spz.get_data({py_str(ctx.speasy_id)}, start, stop{extra})'
+    call = f'spz.get_data({py_str(ctx.speasy_id)}, start, stop{extra})'
+    return f"apply_operations({call}, {ctx.reduce!r})" if ctx.reduce else call
+
+
+_APPLY_OPERATIONS_IMPORT = "from speasy.plotting.sciqlop_template import apply_operations"
 
 
 def _speasy_notebook_part(ctxs):
     """speasy.get_data for each ctx, all drawn on the axes ``ax``."""
     from SciQLop.core.snippets import NotebookPart
+    imports = ["import speasy as spz"] + ([_APPLY_OPERATIONS_IMPORT] if any(ctx.reduce for ctx in ctxs) else [])
     if len(ctxs) == 1:
         lines = [f"v = {_get_data_call(ctxs[0])}", "v.plot(ax=ax)"]
     else:
         lines = ["variables = [", *(f"    {_get_data_call(ctx)}," for ctx in ctxs), "]",
                  "for v in variables:", "    v.plot(ax=ax)"]
-    return NotebookPart(imports=["import speasy as spz"], lines=lines)
+    return NotebookPart(imports=imports, lines=lines)
 
 
 def _speasy_matplotlib_snippet(ctxs, graph=None) -> str:

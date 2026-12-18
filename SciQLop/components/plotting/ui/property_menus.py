@@ -1,4 +1,4 @@
-"""Right-click 'Properties ▸' and 'Inputs ▸' submenus for the plot under the mouse.
+"""Right-click 'Properties ▸', 'Inputs ▸' and 'Reduce ▸' submenus for the plot under the mouse.
 
 Each entry opens, in a small window at the mouse, the same editor the inspector shows:
 the plotting library's property editor for the plot, an axis or a curve, or the
@@ -117,3 +117,18 @@ def add_property_menus(menu: QMenu, plot, parent: QWidget, global_pos: QPoint) -
                  [plot_and_axes, curves], _property_editor, parent, global_pos)
     _add_submenu(menu, "Inputs", "Change the adjustable inputs of a curve in this plot.",
                  [_knob_states(plot)], _knobs_editor, parent, global_pos)
+    _add_reduce_menu(menu, plot, global_pos)
+
+
+def _add_reduce_menu(menu: QMenu, plot, global_pos: QPoint) -> None:
+    from SciQLop.components.plotting.ui.reduce_editor import open_reduce_editor, reducible_graphs
+    reducible = reducible_graphs(plot)
+    if not reducible:
+        return
+    sub = menu.addMenu("Reduce")
+    sub.setToolTipsVisible(True)
+    sub.menuAction().setToolTip("Choose how a curve's extra axes are reduced: keep one, pick a value, "
+                                "sum, average or integrate.")
+    for graph, axes in reducible:
+        sub.addAction(graph_name(graph)).triggered.connect(
+            lambda _checked=False, g=graph, a=axes: open_reduce_editor(plot, g, a, global_pos))

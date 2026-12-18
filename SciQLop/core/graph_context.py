@@ -39,6 +39,8 @@ class GraphContext(BaseModel):
     # (e.g. ISTP attrs of a SpeasyVariable). Empty until the first successful
     # fetch fills it via attach_data_meta — see _PostFetchHintsApplier.
     data_meta: dict[str, Any] = Field(default_factory=dict)
+    # speasy's template 'reduce' list applied after the fetch (a distribution drawn as a spectrogram)
+    reduce: Optional[list[dict[str, Any]]] = None
 
     model_config = {"extra": "forbid"}
 
