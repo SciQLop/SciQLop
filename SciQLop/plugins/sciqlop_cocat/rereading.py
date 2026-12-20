@@ -127,8 +127,9 @@ class Rereading:
         self._applying = None                         # the slices of the result being applied
         self._snapshots: dict[str, Snapshot] = {}     # uuid -> the read its events show
         self._members: dict[str, dict] = {}           # uuid -> {member id: event}, as shown
-        self._unread: set[str] = set()                # smart catalogues nobody has used yet
+        self._unread: set[str] = set()                # catalogues nobody has used yet
         self._first_reads: set[str] = set()           # those being read for the first time
+        self._changed_in_first_read: set[str] = set()  # ... and edited meanwhile: read again once shown
         # A child timer, not QTimer.singleShot(0, self, ...): it stops and goes with the provider, where
         # posted one-shot calls outlived a test's provider and crashed in QObject::event.
         self._slice_timer = QTimer(self)
@@ -154,12 +155,9 @@ class Rereading:
         return catalog.uuid in self._first_reads or super().is_loading(catalog)
 
     def reread(self, catalog: Catalog) -> None:
-        """Read again in the background, unless nobody has used it yet and it is still smart."""
+        """Read again in the background, unless nobody has used it yet: its first use reads it."""
         if catalog.uuid in self._unread:
-            cocat_cat = self._cocat_catalogue(catalog)
-            if cocat_cat is not None and cocat_cat.rule is not None:
-                return
-            self._unread.discard(catalog.uuid)
+            return
         self._queue_rereads([catalog])
 
     def _read_once_used(self, catalog: Catalog) -> bool:
@@ -258,16 +256,26 @@ class Rereading:
             return self._slice_timer.start()
         self._apply_next()
 
+    def _read_again_after_first_read(self, catalog: Catalog) -> None:
+        """A first read shows the catalogue as the worker read it, replacing what is shown: an event
+        added or removed after that would be undone by it."""
+        if catalog.uuid in self._first_reads:
+            self._changed_in_first_read.add(catalog.uuid)
+
     def _end_first_read(self, catalog: Catalog) -> None:
         if catalog.uuid in self._first_reads:
             self._first_reads.discard(catalog.uuid)
             self.loading_finished.emit(catalog)
+        if catalog.uuid in self._changed_in_first_read:
+            self._changed_in_first_read.discard(catalog.uuid)
+            self._queue_rereads([catalog])
 
     def _forget_reads_of(self, catalog_uuid: str) -> None:
         for kept in (self._snapshots, self._members):
             kept.pop(catalog_uuid, None)
         self._unread.discard(catalog_uuid)
         self._first_reads.discard(catalog_uuid)
+        self._changed_in_first_read.discard(catalog_uuid)
 
     def _stop_rereading(self) -> None:
         """At close: the read in flight ends first; its result is then dropped with the catalogues."""

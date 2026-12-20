@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from .conftest import HOUR, T0, only, own_catalogs
+from .conftest import HOUR, T0, loaded, only, own_catalogs
 
 
 def _schema(spec):
@@ -10,13 +10,13 @@ def _schema(spec):
     return json.dumps(spec_to_dict(spec))
 
 
-def test_attach_room_loads_catalogues_with_folder_path(provider, room):
+def test_attach_room_loads_catalogues_with_folder_path(provider, room, qtbot):
     ev = room.create_event(start=T0, stop=T0 + HOUR, author="t", attributes={"note": "x"})
     room.create_catalogue(name="c", author="t", attributes={"sciqlop_path": "a/b"}, events=[ev])
     provider.attach_room("r", room)
     c = only(provider)
     assert (c.name, c.path) == ("c", ["r", "a", "b"])
-    [event] = provider.events(c)
+    [event] = loaded(provider, c, qtbot)
     assert (event.uuid, event.start, event.stop, event.meta) == (ev.uuid, T0, T0 + HOUR, {"note": "x"})
 
 
@@ -34,13 +34,13 @@ def test_attach_room_loads_persisted_schema(provider, room):
     assert spec_to_dict(provider.attribute_spec(only(provider), "rating")) == spec_to_dict(spec)
 
 
-def test_event_in_two_catalogues_is_one_object(provider, room):
+def test_event_in_two_catalogues_is_one_object(provider, room, qtbot):
     ev = room.create_event(start=T0, stop=T0 + HOUR, author="t")
     room.create_catalogue(name="a", author="t", events=[ev])
     room.create_catalogue(name="b", author="t", events=[ev])
     provider.attach_room("r", room)
     a, b = own_catalogs(provider)
-    assert provider.events(a)[0] is provider.events(b)[0]
+    assert loaded(provider, a, qtbot)[0] is loaded(provider, b, qtbot)[0]
 
 
 def test_create_catalog_writes_room_and_subpath(attached, room, qtbot):

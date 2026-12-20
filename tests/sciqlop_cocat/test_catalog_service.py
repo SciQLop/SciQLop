@@ -5,7 +5,7 @@ import pytest
 from SciQLop.components.catalogs import CatalogRegistry
 from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
 from SciQLop.user_api.catalogs._service import CatalogService
-from .conftest import own_catalogs
+from .conftest import loaded, own_catalogs
 from .test_provider_rooms import FakeSession, run
 
 PROVIDER = "Catalogs under test"  # the shared test main window has a "Catalogs (cocat-rs)" too
@@ -146,13 +146,14 @@ def test_tags_and_rating_come_back_from_get(catalogs, path):
     assert "rating" not in second.meta and "tags" not in second.meta
 
 
-def test_tags_and_rating_come_back_after_a_restart(catalogs, path, provider, tmp_path):
+def test_tags_and_rating_come_back_after_a_restart(catalogs, path, provider, tmp_path, qtbot):
     catalogs.create(path("t"), [("2020-01-01", "2020-01-02", {"tags": ["shock"], "rating": 7})])
     run(provider.close())
     CatalogRegistry.instance()._forget_for_tests(provider)  # a restart: only the new one is listed
     again = under_test(FakeSession(signed_in=False), tmp_path)
     try:
         run(again.show_signed_out())
+        loaded(again, *own_catalogs(again), qtbot)  # as get() waits from a cell; here on the GUI thread
         [event] = catalogs.get(path("t"))
         assert (event.meta["tags"], event.meta["rating"]) == (["shock"], 7)
     finally:
@@ -160,7 +161,7 @@ def test_tags_and_rating_come_back_after_a_restart(catalogs, path, provider, tmp
         CatalogRegistry.instance()._forget_for_tests(again)
 
 
-def test_tags_and_rating_edited_through_save_survive_a_restart(catalogs, path, provider, tmp_path):
+def test_tags_and_rating_edited_through_save_survive_a_restart(catalogs, path, provider, tmp_path, qtbot):
     catalogs.create(path("t"), [("2020-01-01", "2020-01-02", {"tags": ["shock"], "rating": 7})])
     catalogue = catalogs.get(path("t"))
     [event] = catalogue
@@ -171,6 +172,7 @@ def test_tags_and_rating_edited_through_save_survive_a_restart(catalogs, path, p
     again = under_test(FakeSession(signed_in=False), tmp_path)
     try:
         run(again.show_signed_out())
+        loaded(again, *own_catalogs(again), qtbot)
         [event] = catalogs.get(path("t"))
         assert (event.meta["tags"], event.meta["rating"]) == (["foreshock", "shock"], 2)
     finally:
@@ -214,7 +216,6 @@ def test_add_events_of_speasy_events_keeps_their_meta(catalogs, path):
 
 def _read(catalogs, provider, path, qtbot):
     provider_, catalog = catalogs._resolve(path)
-    from .conftest import loaded
     return loaded(provider_, catalog, qtbot)
 
 

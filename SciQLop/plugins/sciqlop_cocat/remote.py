@@ -55,7 +55,7 @@ class RoomListener:
         if cocat_cat.deleted:  # made and trashed before this computer synced: found by uuid all the same
             return
         with self._provider.remote_changes():
-            self._provider._wrap_catalogue(self._room_id, cocat_cat)
+            self._provider._wrap_catalogue(self._room_id, cocat_cat, read_now=False)
 
     def catalogue_removed(self, uuid):
         catalog = self._catalog(uuid)
@@ -101,8 +101,8 @@ class RoomListener:
 
     def events_added(self, catalogue, uuids):
         catalog = self._catalog(catalogue)
-        if catalog is None:
-            return
+        if catalog is None or not self._provider._read_once_used(catalog):
+            return  # nobody used it yet: its first read gets them
         held = {e.uuid for e in self._provider._events.get(catalog.uuid, [])}
         wrappers = self._read_events([u for u in uuids if u not in held])
         with self._provider.remote_changes(), self._provider.batch_events_update(catalog):

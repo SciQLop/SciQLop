@@ -12,7 +12,7 @@ from SciQLop.plugins.sciqlop_cocat.remembered import Remembered
 from SciQLop.plugins.sciqlop_cocat.tscat_import import TscatBusy, TscatUnreadable, read_tscat_database
 from .test_provider_rooms import ROOMS, FakeSession, _call_and_settle, opened, run  # noqa: F401
 from .tscat_databases import build, edge_cases
-from .conftest import own_catalogs
+from .conftest import loaded, own_catalogs
 
 EVENT, CATALOGUE = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 SHOCKS = json.dumps({
@@ -64,11 +64,11 @@ def shown(p) -> list[tuple[str, str]]:
     return [(p.folder_display_name(c.path[:1]), c.name) for c in own_catalogs(p)]
 
 
-def test_the_first_start_brings_the_tscat_catalogues_into_my_catalogues(start):
+def test_the_first_start_brings_the_tscat_catalogues_into_my_catalogues(start, qtbot):
     tscat = Tscat(SHOCKS)
     p = start(tscat)
     assert shown(p) == [("My catalogues", "Shocks")]
-    assert len(p.events(own_catalogs(p)[0])) == 1
+    assert len(loaded(p, own_catalogs(p)[0], qtbot)) == 1
     assert p.notices == ["1 catalogue(s) and 1 event(s) imported from tscat into My catalogues."]
     assert p.errors == [] and tscat.reads == 1
 
@@ -226,13 +226,13 @@ def test_the_menu_entry_says_when_there_is_nothing_to_import(start):
     assert p.errors == ["Cannot import your tscat catalogues: there is no tscat catalogue on this computer"]
 
 
-def test_a_real_tscat_database_comes_in_at_the_first_start(start, tmp_path):
+def test_a_real_tscat_database_comes_in_at_the_first_start(start, tmp_path, qtbot):
     database, held = build(tmp_path / "tscat", edge_cases)
     p = start(lambda: read_tscat_database(database))
     names = {c["name"] for c in held.catalogues.values() if not c["removed"]}
     assert {c.name for c in own_catalogs(p)} == names and len(names) == 10
     [a] = [c for c in own_catalogs(p) if c.name == "Catalogue A"]
-    assert len(p.events(a)) == len(held.catalogue("Catalogue A")["members"])
+    assert len(loaded(p, a, qtbot)) == len(held.catalogue("Catalogue A")["members"])
     assert p.errors == []
 
 

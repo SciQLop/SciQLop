@@ -8,7 +8,7 @@ from SciQLop.components.catalogs import CatalogEvent, CatalogRegistry
 from SciQLop.components.catalogs.backend.provider import NodeType
 from SciQLop.plugins.sciqlop_cocat import provider as provider_module
 from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
-from .conftest import HOUR, T0, own_catalogs, project_actions
+from .conftest import HOUR, T0, loaded, own_catalogs, project_actions
 from .test_provider_rooms import ROOMS, FakeSession, RecordingRoom, opened, run  # noqa: F401
 
 SIGNED_OUT_ACTIONS = ["Sign in…", "Open CoCat in browser"]
@@ -66,17 +66,17 @@ def test_a_first_start_signed_out_has_my_catalogues_on_this_computer(make, opene
     assert p.name == "Catalogs (cocat-rs)"
 
 
-def test_local_catalogues_survive_a_restart(make):
+def test_local_catalogues_survive_a_restart(make, qtbot):
     p, local_id, _ = local_with_shocks(make)
     run(p.close())
     again = make(FakeSession(signed_in=False))
     run(again.show_signed_out())
     [kept] = own_catalogs(again)
     assert list(again._room_infos) == [local_id]
-    assert kept.path == [local_id, "MMS"] and len(again.events(kept)) == 1
+    assert kept.path == [local_id, "MMS"] and len(loaded(again, kept, qtbot)) == 1
 
 
-def test_the_first_sign_in_moves_local_catalogues_to_the_account(make, opened, answers, tmp_path):
+def test_the_first_sign_in_moves_local_catalogues_to_the_account(make, opened, answers, tmp_path, qtbot):
     answer, asked = answers
     answer(True)
     p, local_id, catalog = local_with_shocks(make)
@@ -85,7 +85,7 @@ def test_the_first_sign_in_moves_local_catalogues_to_the_account(make, opened, a
     assert asked == [(["On this computer"], "My catalogues")]  # as the tree shows them
     assert list(p._room_infos) == ["a", "b"]
     [moved] = [c for c in own_catalogs(p) if c.uuid == catalog.uuid]
-    assert moved.path == ["a", "MMS"] and [e.uuid for e in p.events(moved)] == ["e1"]
+    assert moved.path == ["a", "MMS"] and [e.uuid for e in loaded(p, moved, qtbot)] == ["e1"]
     assert not list((tmp_path / "local").glob(f"{local_id}.*"))
     run(p.reconnect())
     assert len(asked) == 1

@@ -251,10 +251,10 @@ def one_unreadable(provider, room):
     return provider, {c.name: c for c in own_catalogs(provider)}
 
 
-def test_a_catalogue_that_cannot_be_read_leaves_the_rest_of_the_project_open(one_unreadable):
+def test_a_catalogue_that_cannot_be_read_leaves_the_rest_of_the_project_open(one_unreadable, qtbot):
     provider, catalogs = one_unreadable
     assert set(catalogs) == {"good", "bad"}
-    assert len(provider.events(catalogs["good"])) == 1 and provider.events(catalogs["bad"]) == []
+    assert len(loaded(provider, catalogs["good"], qtbot)) == 1 and loaded(provider, catalogs["bad"], qtbot) == []
 
 
 def test_it_says_why_and_offers_no_edit(one_unreadable):

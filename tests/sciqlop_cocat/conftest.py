@@ -78,7 +78,7 @@ def smart(attached, tagged):
 
 
 def loaded(provider, catalog, qtbot):
-    """A smart catalogue's events, once its first read (started by asking) has been shown."""
+    """A catalogue's events, once its first read (started by asking) has been shown."""
     provider.events(catalog)
     qtbot.waitUntil(lambda: not provider.is_loading(catalog), timeout=5000)
     return provider.events(catalog)

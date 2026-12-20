@@ -7,7 +7,7 @@ from SciQLop.components.catalogs import CatalogEvent, CatalogRegistry
 from SciQLop.components.catalogs.backend.provider import Section
 from SciQLop.plugins.sciqlop_cocat import provider as provider_module
 from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
-from .conftest import HOUR, T0, own_catalogs, project_actions
+from .conftest import HOUR, T0, loaded, own_catalogs, project_actions
 
 
 class FakeSignIn:
@@ -659,7 +659,7 @@ WRITABLE = [cocat_rs.ProjectInfo("a", "Mine", "owner", personal=True),
             cocat_rs.ProjectInfo("c", "Shared", "editor")]
 
 
-def test_an_exported_catalogue_imports_into_another_project(make_provider, opened, monkeypatch, tmp_path):
+def test_an_exported_catalogue_imports_into_another_project(make_provider, opened, monkeypatch, tmp_path, qtbot):
     from SciQLop.plugins.sciqlop_cocat import questions
     from SciQLop.plugins.sciqlop_cocat.transfer import FORMATS
     p = make_provider(FakeSession(rooms=WRITABLE))
@@ -674,7 +674,7 @@ def test_an_exported_catalogue_imports_into_another_project(make_provider, opene
     [import_] = [a for a in p.folder_actions(["c"]) if a.name == "Import…"]
     import_.callback(["c"])
     [imported] = [c for c in own_catalogs(p) if c.path == ["c"]]
-    assert imported.name == "shocks" and len(p.events(imported)) == 1
+    assert imported.name == "shocks" and len(loaded(p, imported, qtbot)) == 1
 
 
 def test_tfcat_export_asks_for_a_band(make_provider, opened, monkeypatch, tmp_path):
@@ -798,15 +798,16 @@ def _live_events() -> int:
     return sum(isinstance(o, provider_module.CocatRsEvent) for o in gc.get_objects())
 
 
-def test_events_are_freed_once_no_longer_shown(make_provider):
+def test_events_are_freed_once_no_longer_shown(make_provider, qtbot):
     p = make_provider(FakeSession(rooms=ROOMS))
     run(p.connect())
     before = _live_events()
     room = p._rooms["a"]
     big = room.create_catalogue(name="big", author="me")
     big.add_events([room.create_event(start=T0, stop=T0 + HOUR, author="me").uuid for _ in range(200)])
-    for _ in range(3):  # an import or a role change shows the project afresh
+    for _ in range(3):  # an import or a role change shows the project afresh, read again once used
         p._rewrap_room("a")
+        loaded(p, p._catalogs[big.uuid], qtbot)
     assert _live_events() - before == 200
     p.leave_room("a")
     assert _live_events() == before

@@ -297,7 +297,7 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         if room_id in self._public_ids:  # shown under Public catalogues, through its listed view
             return
         for cocat_cat in room.catalogues():
-            self._wrap_catalogue(room_id, cocat_cat)
+            self._wrap_catalogue(room_id, cocat_cat, read_now=False)
         self._show_all_events(room_id)
         if room_id not in self._room_infos:  # a listed project's folder is shown from the listing
             self.folder_added.emit([room_id])
@@ -387,7 +387,7 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
             self._forget_catalog(catalog)
         self._wrappers[room_id] = {}
         for cocat_cat in self._rooms[room_id].catalogues():
-            self._wrap_catalogue(room_id, cocat_cat)
+            self._wrap_catalogue(room_id, cocat_cat, read_now=False)
         self._show_all_events(room_id)
         if room_id == self._links_home():
             self.show_links()
@@ -1302,7 +1302,7 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         cocat_cat = self._cocat_catalogue(catalog)
         return list(cocat_cat.columns) if cocat_cat is not None else []
 
-    def _wrap_catalogue(self, room_id: str, cocat_cat) -> Catalog:
+    def _wrap_catalogue(self, room_id: str, cocat_cat, read_now: bool = True) -> Catalog:
         attributes = cocat_cat.attributes
         catalog = Catalog(uuid=cocat_cat.uuid, name=cocat_cat.name, provider=self,
                           path=[room_id, *subpath_of(attributes)])
@@ -1310,18 +1310,20 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         specs = schema_specs(attributes)
         if specs:
             self._attribute_specs[catalog.uuid] = specs
-        self._set_events(catalog, self._first_members(catalog, cocat_cat))
+        self._set_events(catalog, self._first_members(catalog, cocat_cat, read_now))
         self.catalog_added.emit(catalog)
         return catalog
 
-    def _first_members(self, catalog: Catalog, cocat_cat) -> list[CocatRsEvent]:
+    def _first_members(self, catalog: Catalog, cocat_cat, read_now: bool) -> list[CocatRsEvent]:
         """A smart catalogue is read once used, in the background (it may pick 100 000 events): only
-        its rule is noted now. Any other is read here: it lists its own events."""
+        its rule is noted now. So is every catalogue of a project being opened, which may hold one of
+        87 000 events, and every one the server sends (all of them, right after sign-in). One made or
+        frozen here is read here: it is small and in use."""
         try:
             self._note_rule(catalog, cocat_cat)
         except Exception as error:
             return self._members_from(catalog, None, error)
-        if catalog.uuid in self._smart:
+        if catalog.uuid in self._smart or not read_now:
             self._unread.add(catalog.uuid)
             return []
         return self._readable_members(catalog, cocat_cat)
@@ -1378,10 +1380,12 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
 
     def _add_event(self, catalog: Catalog, event) -> None:
         self._forget_shown_read(catalog)
+        self._read_again_after_first_read(catalog)
         super()._add_event(catalog, event)
 
     def _remove_event(self, catalog: Catalog, event) -> None:
         self._forget_shown_read(catalog)
+        self._read_again_after_first_read(catalog)
         super()._remove_event(catalog, event)
 
     def _forget_shown_read(self, catalog: Catalog) -> None:
