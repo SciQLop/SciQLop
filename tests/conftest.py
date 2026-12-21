@@ -457,6 +457,15 @@ def _no_blocking_modal_dialogs(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _plenty_of_memory(monkeypatch):
+    """The test window checks memory every second: on a busy CI machine a real low-memory notice
+    would pop up in the middle of unrelated tests. Tests of the watch build their own."""
+    from SciQLop.core import memory_watch
+    monkeypatch.setattr(memory_watch.WATCH, "check", lambda _state: None)
+    monkeypatch.setattr(memory_watch.WATCH, "low", False)
+
+
+@pytest.fixture(autouse=True)
 def _offline_store_lookup(monkeypatch):
     """A placeholder panel looks its plugin up in the App Store index: keep tests off the network.
     A test that wants an index patches install_offer.fetch_index itself, which wins over this."""

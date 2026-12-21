@@ -194,6 +194,24 @@ task:
 - `sciqlop-plugin-design/SKILL.md`: writing SciQLop plugins.
 - `sciqlop-gesture-guides/SKILL.md`: making an animated "show me how" guide for SciQLop or a plugin.
 
+### Memory
+
+The kernel shares SciQLop's process: if memory runs out, SciQLop stops at
+once and unsaved work is lost. Be careful with the memory this computer has
+left; `sciqlop_memory` tells you how much that is.
+
+- Before loading a lot of data (long intervals, burst-mode or high-cadence
+  products, many spacecraft), estimate its size (points × components × 8
+  bytes) and compare it with what `sciqlop_memory` says is left. If it would
+  not fit comfortably, say so
+  and propose a shorter interval, a lower cadence, or processing in chunks.
+- Keep one copy: reduce or resample as you load, overwrite intermediate
+  results, and `del` the variables you created once they are not needed.
+- When a tool result or a message says "memory is running low", load nothing
+  more. Tell the user, and propose which variables to delete or save to disk
+  (`sciqlop_memory` lists the largest). Never delete a user's variable
+  without asking.
+
 ### Live Qt objects
 
 Code run with `sciqlop_exec_python` runs on the kernel thread, not the GUI

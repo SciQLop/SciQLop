@@ -18,7 +18,7 @@ from SciQLop.components.sciqlop_logging.logs_widget import LogsWidget
 from SciQLopPlots import PropertiesPanel, ProductsView, Icons
 from SciQLop.components.plotting.ui.time_sync_panel import TimeSyncPanel
 from SciQLop.components.welcome import WelcomePage
-from SciQLop.core import TimeRange
+from SciQLop.core import TimeRange, memory_watch
 from SciQLop.core.sciqlop_application import sciqlop_app
 from SciQLop.core.unique_names import auto_name, release_name
 from SciQLop.components.workspaces import Workspace
@@ -51,6 +51,11 @@ __here__ = os.path.dirname(__file__)
 register_icon("plot_panel", QtGui.QIcon("://icons/plot_panel_128.png"))
 
 log = getLogger(__name__)
+
+_LOW_MEMORY_TEXT = (
+    "{} If memory runs out, SciQLop stops at once and unsaved work is lost. "
+    "Free large notebook variables (del name), save results to disk, or close other programs."
+)
 
 
 def catalog_error_status(message: str) -> str:
@@ -581,7 +586,9 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
         self._mem_usage.setFormat(f"System memory usage: %v / {self._sys_mem:.2f} MB")
         self._mem_usage.setToolTip(rich_tooltip(
             "Memory usage",
-            "Memory used by SciQLop out of system memory."))
+            "Memory used on this computer, by every program, out of its total. "
+            "SciQLop warns when little is left."))
+        self._memory_heard = None
 
         self._cpu_usage = Meter()
         self._cpu_usage.setFormat("CPU usage: %v%")
@@ -698,6 +705,18 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
 
     def _update_mem_usage(self):
         self._mem_usage.setValue(psutil.virtual_memory().used // 1024 ** 2)
+        self._warn_when_memory_runs_low()
+
+    def _warn_when_memory_runs_low(self):
+        watch = memory_watch.WATCH
+        watch.check(memory_watch.memory_state())
+        if watch.unheard(self._memory_heard):
+            self._memory_heard = watch.heard
+            box = QMessageBox(QMessageBox.Icon.Warning, "Memory is running low", _LOW_MEMORY_TEXT.format(watch.message),
+                              parent=self)
+            box.setModal(False)
+            box.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+            box.show()
 
     def _update_network_usage(self):
         self._network_usage_send_speed.setText(

@@ -241,3 +241,11 @@ def test_strip_legacy_alignment_also_after_a_version_reminder():
                 "API capabilities may have changed; verify the current API with "
                 "sciqlop_api_reference before assuming limitations.\n")
     assert strip_legacy_alignment(f"{reminder}{LEGACY_ALIGNMENT}\nplot B") == f"{reminder}plot B"
+
+
+def test_guidance_asks_agents_to_watch_memory_before_loading_data():
+    """A 16 GB laptop running a big notebook ran out of memory and SciQLop stopped at once."""
+    section = SCIQLOP_GUIDANCE.split("### Memory", 1)[1].split("###", 1)[0]
+    assert "sciqlop_memory" in section
+    assert "memory is running low" in section
+    assert "without asking" in section

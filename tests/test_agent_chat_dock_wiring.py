@@ -997,3 +997,32 @@ def test_the_approval_question_shows_code_as_code():
     text, details = tool_call_question("Claude", "sciqlop_set_time_range", {"start": 1, "stop": 2})
     assert text == "Claude wants to use <b>sciqlop_set_time_range</b>. Allow?"
     assert '"start": 1' in details
+
+
+def test_the_next_prompt_says_memory_runs_low_once_per_time(dock, qtbot, monkeypatch):
+    """An agent between turns hears it with the user's next message, then not again."""
+    from SciQLop.components.agents.chat_dock import _AgentSession
+    from SciQLop.core import memory_watch
+    from SciQLop.core.memory_watch import MemoryState, MemoryWatch
+
+    watch = MemoryWatch(namespace=lambda: {"spectra": [0] * 1000})
+    monkeypatch.setattr(memory_watch, "WATCH", watch)
+    captured = []
+
+    class _Capturing(_FakeBackend):
+        async def ask(self, prompt, image_paths=None):
+            captured.append(prompt)
+            if False:
+                yield None
+
+    session = _AgentSession(backend=_Capturing())
+    dock._sessions[dock._current] = session
+    gb = 1024 ** 3
+    watch.check(MemoryState(process=6 * gb, available=gb, total=16 * gb))
+    for prompt in ("plot something", "and again"):
+        dock._spawn(dock._run_turn(session, prompt, []))
+        _settle(qtbot)
+
+    assert captured[0].startswith("Note from SciQLop: memory is running low")
+    assert "spectra" in captured[0] and captured[0].endswith("plot something")
+    assert captured[1] == "and again"

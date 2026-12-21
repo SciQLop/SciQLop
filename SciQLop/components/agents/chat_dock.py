@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from SciQLop import __version__ as _SCIQLop_VERSION
 from SciQLop.components.sciqlop_logging import getLogger
 from SciQLop.components.theming import get_icon
+from SciQLop.core import memory_watch
 from SciQLop.core.ui import fit_combo_to_content
 
 from .backend import AgentBackend, BackendContext
@@ -81,6 +82,7 @@ class _AgentSession:
     messages: List[ChatMessage] = field(default_factory=list)
     resume_id: Optional[str] = None
     version_reminder: Optional[str] = None
+    memory_heard: Optional[tuple] = None  # see memory_watch.MemoryWatch.heard
     source: Optional[AgentBackendEntry] = None
     stale: bool = False
     agent: str = ""
@@ -89,6 +91,17 @@ class _AgentSession:
     @property
     def running(self) -> bool:
         return self.turn is not None and not self.turn.done()
+
+
+def _memory_reminder(session: _AgentSession) -> str:
+    """Once per time memory runs low, the next message says so: an idle agent hears no tool result."""
+    watch = memory_watch.WATCH
+    if not watch.unheard(session.memory_heard):
+        return ""
+    session.memory_heard = watch.heard
+    return (f"Note from SciQLop: memory is running low. {watch.message} Load no more data until "
+            "memory is freed; propose which variables to delete or save to disk, and never delete "
+            "one without asking.\n")
 
 
 NO_ASSISTANT_NOTICE = "No AI assistant is installed yet. The Plugin Store has several."
@@ -1083,6 +1096,7 @@ class AgentChatDock(QWidget):
         if session.version_reminder:
             prompt = f"{session.version_reminder}{prompt}"
             session.version_reminder = None
+        prompt = f"{_memory_reminder(session)}{prompt}"
         assistant = ChatMessage(role="assistant", blocks=[], done=False)
         session.messages.append(assistant)
         try:

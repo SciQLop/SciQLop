@@ -15,7 +15,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from SciQLop.core import products_loading
+from SciQLop.core import memory_watch, products_loading
 from SciQLop.user_api.threading import on_main_thread
 from SciQLop.user_api import jobs as user_api_jobs
 from SciQLop.user_api import screenshot as screenshot_api
@@ -63,6 +63,7 @@ def build_sciqlop_tools(main_window) -> List[Dict[str, Any]]:
         _list_notebooks_tool(),
         _read_notebook_tool(),
         _kernel_vars_tool(),
+        _memory_tool(),
         _inspect_tool(),
         _describe_tool(),
         _show_figure_tool(),
@@ -74,7 +75,7 @@ def build_sciqlop_tools(main_window) -> List[Dict[str, Any]]:
     tools.extend(_write_tools(main_window))
     from .contributed import contributed_tool_dicts
     tools.extend(contributed_tool_dicts({t["name"] for t in tools}))
-    return _journal_all_tool_calls(_run_all_tools_once_products_are_loaded(tools))
+    return _journal_all_tool_calls(_warn_when_memory_runs_low(_run_all_tools_once_products_are_loaded(tools)))
 
 
 def _run_all_tools_once_products_are_loaded(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -90,6 +91,33 @@ def _once_products_are_loaded(handler: Callable[[Dict[str, Any]], Any]) -> Calla
         result = handler(payload)
         return await result if asyncio.iscoroutine(result) else result
     return _run
+
+
+def _warn_when_memory_runs_low(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """An agent busy loading data hears that memory runs low in its next tool result, once per time."""
+    told = [None]
+
+    def _with_warning(handler: Callable[[Dict[str, Any]], Any]) -> Callable[[Dict[str, Any]], Any]:
+        async def _run(payload: Dict[str, Any]) -> Any:
+            result = handler(payload)
+            result = await result if asyncio.iscoroutine(result) else result
+            watch = memory_watch.WATCH
+            if watch.unheard(told[0]) and isinstance(result, dict) and isinstance(result.get("content"), list):
+                told[0] = watch.heard
+                result["content"].append({"type": "text", "text": _LOW_MEMORY_NOTE.format(watch.message)})
+            return result
+        return _run
+
+    for tool in tools:
+        tool["handler"] = _with_warning(tool["handler"])
+    return tools
+
+
+_LOW_MEMORY_NOTE = (
+    "SciQLop: memory is running low on this computer. {} If it runs out, SciQLop stops at once "
+    "and unsaved work is lost. Load no more data now: tell the user, and propose which variables "
+    "to delete or save to disk (sciqlop_memory lists them). Never delete a variable without asking."
+)
 
 
 def _journal_all_tool_calls(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -496,6 +524,24 @@ def _kernel_vars_tool() -> Dict[str, Any]:
         {"type": "object", "properties": {}, "required": []},
         _run,
         thread=True,  # repr() of arbitrary objects must not run on the GUI thread
+    )
+
+
+def _memory_tool() -> Dict[str, Any]:
+    def _run(_payload: Dict[str, Any]) -> Any:
+        km = _kernel_manager()
+        namespace = km.shell.user_ns if km is not None else {}
+        state = memory_watch.memory_state()
+        return (f"{memory_watch.describe(state, memory_watch.largest_variables(namespace, count=10))}\n"
+                f"SciQLop warns when less than {memory_watch.size_text(state.threshold)} is left.")
+    return _text_tool(
+        "sciqlop_memory",
+        "How much memory SciQLop uses, how much is left on this computer, and the largest "
+        "variables in the kernel. Check it before loading a lot of data (long intervals, "
+        "burst-mode or high-cadence products). Read-only.",
+        _NO_ARGS,
+        _run,
+        thread=True,  # sizing variables reads arbitrary objects: not on the GUI thread
     )
 
 
