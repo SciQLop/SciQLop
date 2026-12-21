@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional
 from types import SimpleNamespace
 from SciQLop.components.sciqlop_logging import getLogger
-from SciQLop.core import extensions, startup_timing
+from SciQLop.core import extensions, products_loading, startup_timing
 from SciQLop.core.extensions import owned_by
 from .context import STATES, PluginContext, PluginState, active_versions
 from .provides import provides_drift
@@ -153,6 +153,7 @@ def entry_point_host_compatible(ep: importlib.metadata.EntryPoint) -> bool:
 # Names whose activation ran (active or failed): a plugin is loaded at most once
 # per process, whether its load() returned something or not. Refused ones are not here.
 _attempted: set = set()
+_waiting: set = set()  # plugins that start once products are loaded, see _activate_in_order
 
 
 # Built-in plugins SciQLop no longer ships: their settings entry would show as a checkbox that does nothing.
@@ -390,11 +391,12 @@ def _already_ran(name: str) -> bool:
 
 
 def activate_all(plugin_list, main_window, ep_plugins=None) -> dict:
-    """Activate *plugin_list* [(folder or None, name)] in dependency order, then run their ready() hooks."""
+    """Activate *plugin_list* [(folder or None, name)] in dependency order, then run their ready() hooks.
+    A plugin waiting for products (see _activate_in_order) has no api yet: None."""
     ep_plugins = ep_plugins if ep_plugins is not None else _discover_entry_point_plugins()
-    fresh = [(folder, name) for folder, name in plugin_list if not _already_ran(name)]
+    fresh = [(folder, name) for folder, name in plugin_list if not _already_ran(name) and name not in _waiting]
     _activate_fresh(_entries(fresh, ep_plugins), main_window, ep_plugins)
-    return {name: STATES[name].api for _, name in plugin_list}
+    return {name: STATES[name].api if name in STATES else None for _, name in plugin_list}
 
 
 def _activate_fresh(entries, main_window, ep_plugins) -> None:
@@ -402,17 +404,35 @@ def _activate_fresh(entries, main_window, ep_plugins) -> None:
     resolution = resolve({n: e.candidate for n, e in entries.items()}, active_versions())
     for name, reason in resolution.refused.items():
         _refuse(name, entries[name].candidate.version, reason)
-    for name in resolution.order:
-        blocked = _blocked_by(resolution.required[name])
-        if blocked:
+    _activate_in_order(resolution.order, entries, resolution, main_window, ep_plugins)
+
+
+def _activate_in_order(order, entries, resolution, main_window, ep_plugins) -> None:
+    """A plugin built on a provider still loading its products starts once they are loaded: it may
+    read them as it starts (see products_loading)."""
+    waiting = []
+    for name in order:
+        _waiting.discard(name)
+        if _waits_for_products(resolution.declared[name], waiting):
+            waiting.append(name)
+        elif blocked := _blocked_by(resolution.required[name]):
             _refuse(name, entries[name].candidate.version, blocked)
         else:
             STATES[name] = _activate_one(entries[name], main_window, resolution.declared[name], ep_plugins)
-    _attempted.update(name for name in entries if _already_ran(name))
-    for name in resolution.order:
+    _waiting.update(waiting)
+    _attempted.update(name for name in entries if _already_ran(name) or name in waiting)
+    started = [name for name in order if name not in waiting]
+    for name in started:
         _ready(name)
-    _warn_on_provides_drift(entries, resolution.order)
+    _warn_on_provides_drift(entries, started)
     _refresh_palette(main_window)
+    if waiting:
+        products_loading.when_loaded(
+            lambda: _activate_in_order(waiting, entries, resolution, main_window, ep_plugins))
+
+
+def _waits_for_products(declared, waiting) -> bool:
+    return any(dep in waiting or dep in products_loading.pending() for dep in declared)
 
 
 def _refresh_palette(main_window) -> None:

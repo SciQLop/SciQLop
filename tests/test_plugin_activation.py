@@ -12,10 +12,10 @@ from .helpers import restore_extension_points
 
 @pytest.fixture
 def fresh(qapp):
-    saved = (dict(context.STATES), set(loader._attempted), dict(vars(loader.loaded_plugins)))
+    saved = (dict(context.STATES), set(loader._attempted), dict(vars(loader.loaded_plugins)), set(loader._waiting))
     saved_points = dict(extensions._EXTENSION_POINTS)
     yield
-    for live, old in zip((context.STATES, loader._attempted, vars(loader.loaded_plugins)), saved):
+    for live, old in zip((context.STATES, loader._attempted, vars(loader.loaded_plugins), loader._waiting), saved):
         live.clear()
         live.update(old)
     restore_extension_points(saved_points)
@@ -275,3 +275,74 @@ def test_plugin_and_has_accept_any_spelling_of_a_declared_dependency(tmp_path, f
     loader.activate_all(plugins, main_window=object(), ep_plugins={})
     import sys
     assert sys.modules["hy_user"].GOT == [1, 1, True, True]
+
+
+def test_a_plugin_built_on_a_provider_still_loading_products_starts_once_they_are_loaded(tmp_path, fresh):
+    """speasy fills its products in after the window shows; MSA, built on it, reads them at load."""
+    from SciQLop.core import products_loading
+    products_loading._reset_for_tests()
+    plugins = [
+        _plugin(tmp_path, "pl_provider", """
+            from SciQLop.core import products_loading
+            def activate(ctx):
+                products_loading.start("pl_provider")
+        """, _desc()),
+        _plugin(tmp_path, "pl_user", "def activate(ctx):\n    return 1\n", _desc(dependencies=["pl_provider"])),
+        _plugin(tmp_path, "pl_user_of_user", "def activate(ctx):\n    return 2\n", _desc(dependencies=["pl_user"])),
+        _plugin(tmp_path, "pl_other", "def activate(ctx):\n    return 3\n", _desc()),
+    ]
+    try:
+        loader.activate_all(plugins, main_window=object(), ep_plugins={})
+        assert context.STATES["pl_provider"].status == "active"
+        assert context.STATES["pl_other"].status == "active"
+        assert "pl_user" not in context.STATES and "pl_user_of_user" not in context.STATES
+        products_loading.finish("pl_provider")
+        assert context.STATES["pl_user"].status == "active"
+        assert context.STATES["pl_user_of_user"].status == "active"
+    finally:
+        products_loading._reset_for_tests()
+
+
+def test_a_plugin_waiting_for_products_is_not_queued_twice(tmp_path, fresh):
+    """The Plugin Store activates what it installed, possibly while products still load."""
+    from SciQLop.core import products_loading
+    products_loading._reset_for_tests()
+    provider = _plugin(tmp_path, "tw_provider", """
+        from SciQLop.core import products_loading
+        def activate(ctx):
+            products_loading.start("tw_provider")
+    """, _desc())
+    user = _plugin(tmp_path, "tw_user", """
+        RUNS = []
+        def activate(ctx):
+            RUNS.append(1)
+    """, _desc(dependencies=["tw_provider"]))
+    try:
+        loader.activate_all([provider, user], main_window=object(), ep_plugins={})
+        loader.activate_all([user], main_window=object(), ep_plugins={})
+        products_loading.finish("tw_provider")
+        import sys
+        assert sys.modules["tw_user"].RUNS == [1]
+    finally:
+        products_loading._reset_for_tests()
+
+
+def test_an_optional_dependency_still_loading_products_is_waited_for(tmp_path, fresh):
+    from SciQLop.core import products_loading
+    products_loading._reset_for_tests()
+    plugins = [
+        _plugin(tmp_path, "op_provider", """
+            from SciQLop.core import products_loading
+            def activate(ctx):
+                products_loading.start("op_provider")
+        """, _desc()),
+        _plugin(tmp_path, "op_user", "def activate(ctx):\n    return 1\n",
+                _desc(optional_dependencies=["op_provider"])),
+    ]
+    try:
+        loader.activate_all(plugins, main_window=object(), ep_plugins={})
+        assert "op_user" not in context.STATES
+        products_loading.finish("op_provider")
+        assert context.STATES["op_user"].status == "active"
+    finally:
+        products_loading._reset_for_tests()

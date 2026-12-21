@@ -307,3 +307,42 @@ def test_closing_the_main_window_closes_plugins_and_exits_cleanly(tmp_path):
 
     assert proc.returncode == 0, _without_faulthandler_noise(proc.stderr)
     assert marker.exists()
+
+
+def test_the_script_starts_once_products_are_loaded(tmp_path, monkeypatch):
+    """speasy fills its products in after the window shows: a script naming one must find it."""
+    from SciQLop.core import products_loading
+    from SciQLop.core.batch import run_once_products_are_loaded
+    monkeypatch.chdir(tmp_path)
+    script = _write_script(tmp_path / "s.py", "open('ran', 'w')")
+    products_loading._reset_for_tests()
+    codes = []
+    try:
+        products_loading.start("speasy_provider")
+        run_once_products_are_loaded(BatchRequest(script=str(script), args=[], cwd=str(tmp_path)), codes.append)
+        assert codes == [] and not (tmp_path / "ran").exists()
+        products_loading.finish("speasy_provider")
+        assert codes == [0] and (tmp_path / "ran").exists()
+    finally:
+        products_loading._reset_for_tests()
+
+
+def test_a_batch_script_finds_speasy_products_loaded(tmp_path):
+    """The window no longer waits for speasy's servers; a script still finds every product."""
+    script = _write_script(tmp_path / "products.py", """
+        from SciQLop.core import products_loading
+        from SciQLopPlots import ProductsModel
+        assert products_loading.pending() == set(), products_loading.pending()
+        assert ProductsModel.node(["speasy"]) is not None
+        from SciQLop.components.plugins import loaded_plugins
+        assert loaded_plugins.speasy_provider._catalog_provider is not None
+    """)
+    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")}
+    env[BATCH_ENV] = BatchRequest(script=str(script), args=[], cwd=str(tmp_path)).to_env()
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    env["SCIQLOP_NO_WEBENGINE"] = "1"
+
+    proc = subprocess.run([sys.executable, "-m", "SciQLop.sciqlop_app"], env=env,
+                          capture_output=True, text=True, timeout=180)
+
+    assert proc.returncode == 0, _without_faulthandler_noise(proc.stderr)

@@ -293,11 +293,11 @@ def main():
 
     def _run_batch():
         import asyncio
-        from SciQLop.core.batch import run_batch_script
+        from SciQLop.core.batch import run_once_products_are_loaded
         main_window = build_sciqlop()
         _lay_out_off_screen(main_window)
-        code = run_batch_script(batch)
-        asyncio.ensure_future(_close_then_quit(main_window, code), loop=loop)
+        run_once_products_are_loaded(
+            batch, lambda code: asyncio.ensure_future(_close_then_quit(main_window, code), loop=loop))
 
     def _run_startup():
         try:

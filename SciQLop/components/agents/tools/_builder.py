@@ -15,6 +15,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from SciQLop.core import products_loading
 from SciQLop.user_api.threading import on_main_thread
 from SciQLop.user_api import jobs as user_api_jobs
 from SciQLop.user_api import screenshot as screenshot_api
@@ -73,7 +74,22 @@ def build_sciqlop_tools(main_window) -> List[Dict[str, Any]]:
     tools.extend(_write_tools(main_window))
     from .contributed import contributed_tool_dicts
     tools.extend(contributed_tool_dicts({t["name"] for t in tools}))
-    return _journal_all_tool_calls(tools)
+    return _journal_all_tool_calls(_run_all_tools_once_products_are_loaded(tools))
+
+
+def _run_all_tools_once_products_are_loaded(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Products fill in after start-up (see products_loading): a tool naming one runs after them."""
+    for tool in tools:
+        tool["handler"] = _once_products_are_loaded(tool["handler"])
+    return tools
+
+
+def _once_products_are_loaded(handler: Callable[[Dict[str, Any]], Any]) -> Callable[[Dict[str, Any]], Any]:
+    async def _run(payload: Dict[str, Any]) -> Any:
+        await products_loading.loaded()
+        result = handler(payload)
+        return await result if asyncio.iscoroutine(result) else result
+    return _run
 
 
 def _journal_all_tool_calls(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

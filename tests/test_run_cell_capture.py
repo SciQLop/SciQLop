@@ -44,3 +44,22 @@ def test_run_cell_capture_keeps_user_out_prompt_lookalike(qtbot):
         assert "Out[" not in res["stdout"].split("Out[5]: hello", 1)[1]  # no echo leak after it
     finally:
         km.shutdown()
+
+
+@pytest.mark.timeout(30)
+def test_a_cell_runs_once_products_are_loaded(qtbot):
+    """speasy fills its products in after the window shows: a cell naming one must find it."""
+    from SciQLop.core import products_loading
+    products_loading._reset_for_tests()
+    km = KernelManager()
+    km.start(port=0)
+    try:
+        products_loading.start("speasy_provider")
+        fut = km.run_cell_capture("from SciQLop.core import products_loading\nsorted(products_loading.pending())")
+        with pytest.raises(TimeoutError):
+            fut.result(timeout=0.5)
+        products_loading.finish("speasy_provider")
+        assert fut.result(timeout=10)["result"] == "[]"
+    finally:
+        products_loading._reset_for_tests()
+        km.shutdown()

@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QColor
 from SciQLop.user_api.magics import register_all_magics
 from SciQLop.components.jupyter.kernel.namespace import follow_jupyter_namespace, kernel_poster
+from SciQLop.core import products_loading
 from SciQLop.user_api.threading import init_invoker, invoke_on_main_thread  # noqa: F401 — re-export
 
 
@@ -110,6 +111,12 @@ async def _run_and_capture_rich(shell, code: str, execution_count: int) -> Dict[
     }
 
 
+def _wait_for_products(_info) -> None:
+    """Products fill in after start-up (see products_loading): a cell naming one runs after them.
+    Cells run on the kernel thread, so the GUI keeps loading meanwhile."""
+    products_loading.wait()
+
+
 class KernelManager(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -118,6 +125,7 @@ class KernelManager(QObject):
         init_invoker(self._jupyter._invoker)
         register_all_magics(self._jupyter.shell, kernel_poster(self._jupyter.kernel_thread))
         follow_jupyter_namespace(self._jupyter)
+        self._jupyter.shell.events.register("pre_run_cell", _wait_for_products)
 
     @property
     def shell(self):

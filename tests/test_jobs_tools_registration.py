@@ -56,3 +56,28 @@ def test_cancel_job_handler_delegates(qtbot, monkeypatch):
     out = asyncio.run(_tool(qtbot, "sciqlop_cancel_job")["handler"]({"job_id": "job123"}))
     assert calls == ["job123"]
     assert "job123" in out["content"][0]["text"]
+
+
+def test_a_tool_runs_once_products_are_loaded(qtbot, monkeypatch):
+    """speasy fills its products in after the window shows: a tool naming one must find it."""
+    import SciQLop.components.agents.tools._builder as builder
+    from SciQLop.core import products_loading
+    calls = []
+    monkeypatch.setattr(builder.user_api_jobs, "job_status", lambda job_id: calls.append(job_id) or {})
+    handler = _tool(qtbot, "sciqlop_job_status")["handler"]
+
+    async def scenario():
+        products_loading.start("speasy_provider")
+        task = asyncio.ensure_future(handler({"job_id": "j"}))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert calls == [] and not task.done()
+        products_loading.finish("speasy_provider")
+        await task
+        assert calls == ["j"]
+
+    products_loading._reset_for_tests()
+    try:
+        asyncio.run(scenario())
+    finally:
+        products_loading._reset_for_tests()

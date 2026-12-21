@@ -1,4 +1,7 @@
+import asyncio
 import os
+import time
+import traceback
 from typing import List, Optional
 from PySide6.QtGui import QIcon
 import threading
@@ -11,7 +14,7 @@ from SciQLop.components.theming import register_icon, get_icon
 from SciQLop.components import sciqlop_logging
 from SciQLop.core.enums import ParameterType, GraphType
 from SciQLop.components.plotting.backend.data_provider import DataProvider, DataOrder
-from SciQLop.core import tracing, TimeRange
+from SciQLop.core import products_loading, startup_timing, tracing, TimeRange
 from SciQLop.core.plot_hints import PlotHints
 from SciQLop.core.source_kinds import SPEASY
 from SciQLop.core.istp_hints import istp_metadata_to_hints
@@ -20,6 +23,9 @@ from SciQLop import __version__ as sciqlop_version
 from SciQLopPlots import ProductsModel, ProductsModelNode, ProductsModelNodeType
 
 log = sciqlop_logging.getLogger(__name__)
+
+# Plugins that depend on this one wait for its products under this name (see products_loading).
+_PLUGIN_NAME = "speasy_provider"
 
 __here__ = os.path.dirname(__file__)
 
@@ -301,6 +307,12 @@ def explore_nodes(inventory_node, product_node: ProductsModelNode, provider, ins
     already carries the spelled-out name on the ancestor SCM folder node,
     previously used only for that folder's own tooltip and otherwise
     discarded. Folding it into the leaf's metadata makes it searchable."""
+    for _ in _explore_steps(inventory_node, product_node, provider, instrument_description):
+        pass
+
+
+def _explore_steps(inventory_node, product_node: ProductsModelNode, provider, instrument_description: str = ""):
+    """explore_nodes, pausing after each product and folder: see _in_slices."""
     for name, child in inventory_node.__dict__.items():
         if name and child:
             if hasattr(child, "name") and child.name != "AMDA":
@@ -311,16 +323,17 @@ def explore_nodes(inventory_node, product_node: ProductsModelNode, provider, ins
                 product_node.add_child(make_product(
                     name, child, provider=provider,
                     instrument_description=instrument_description))
+                yield
             elif hasattr(child, "__dict__"):
                 desc = getattr(child, "desc", None) or getattr(child, "description", None)
                 meta = {"description": desc} if desc else {}
                 cur_prod = ProductsModelNode(name, meta)
                 child_instrument_description = (
                     f"{instrument_description} {desc}".strip() if desc else instrument_description)
-                explore_nodes(child, cur_prod, provider=provider,
-                              instrument_description=child_instrument_description)
+                yield from _explore_steps(child, cur_prod, provider, child_instrument_description)
                 if cur_prod.children_count() > 0:
                     product_node.add_child(cur_prod)
+                yield
 
 
 def _resolve_iso_range(graph) -> tuple:
@@ -437,23 +450,71 @@ DATA_ARCHIVE_DESCRIPTIONS = {
 }
 
 
-def build_product_tree(root_node: ProductsModelNode, provider):
-    ws_icons = {
-        "amda": "amda",
-        "ssc": "nasa",
-        "cdaweb": "nasa",
-        "cda": "nasa",
-        "csa": "cluster",
-        "archive": "archive",
-        "uiowaephtool": "uiowaephtool",
-    }
-    for name, child in spz.inventories.tree.__dict__.items():
-        description = DATA_ARCHIVE_DESCRIPTIONS.get(name)
-        metadata = {"description": description} if description else {}
-        node = ProductsModelNode(name, metadata=metadata, icon=ws_icons.get(name))
-        root_node.add_child(node)
-        explore_nodes(child, node, provider=provider)
-    return root_node
+_ARCHIVE_ICONS = {
+    "amda": "amda",
+    "ssc": "nasa",
+    "cdaweb": "nasa",
+    "cda": "nasa",
+    "csa": "cluster",
+    "archive": "archive",
+    "uiowaephtool": "uiowaephtool",
+}
+_SLICE_S = 0.02
+
+
+async def fill_in_products(providers, start_provider, tree, under: list[str]) -> None:
+    """Start each speasy provider in a worker, one after another (speasy starts them under one lock),
+    and add each archive to the products tree as soon as its inventory is in *tree*."""
+    loop, shown = asyncio.get_running_loop(), set()
+    for provider in providers:
+        with startup_timing.phase(f"speasy provider {provider} started (in a worker)"):
+            await loop.run_in_executor(None, _start, start_provider, provider)
+        for name, inventory in _new_archives(tree, shown):
+            with startup_timing.phase(f"speasy archive {name} in the products tree (in slices)"):
+                node = _archive_root(name)
+                await _in_slices(_explore_steps(inventory, node, provider="Speasy"))
+                ProductsModel.instance().add_node(under, node)
+
+
+def fill_in_products_now(providers, start_provider, tree, under: list[str]) -> None:
+    """fill_in_products when no event loop runs (the test suite builds its window outside one)."""
+    shown = set()
+    for provider in providers:
+        _start(start_provider, provider)
+        for name, inventory in _new_archives(tree, shown):
+            node = _archive_root(name)
+            explore_nodes(inventory, node, provider="Speasy")
+            ProductsModel.instance().add_node(under, node)
+
+
+def _start(start_provider, provider) -> None:
+    try:
+        start_provider(provider)
+    except Exception:
+        log.error(f"speasy provider {provider} did not start: {traceback.format_exc()}")
+
+
+def _new_archives(tree, shown: set):
+    """The archives of *tree* not yet in *shown*, which they join."""
+    for name, inventory in list(vars(tree).items()):
+        if name not in shown:
+            shown.add(name)
+            yield name, inventory
+
+
+def _archive_root(name) -> ProductsModelNode:
+    description = DATA_ARCHIVE_DESCRIPTIONS.get(name)
+    return ProductsModelNode(name, metadata={"description": description} if description else {},
+                             icon=_ARCHIVE_ICONS.get(name))
+
+
+async def _in_slices(steps) -> None:
+    """Give the GUI its turn every _SLICE_S: cdaweb alone is 50 000 products, about 2 s of work."""
+    deadline = time.perf_counter() + _SLICE_S
+    for _ in steps:
+        if time.perf_counter() > deadline:
+            await asyncio.sleep(0)
+            deadline = time.perf_counter() + _SLICE_S
 
 
 def _speasy_index(speasy_id):
@@ -483,18 +544,54 @@ def speasy_coverage(speasy_id) -> Optional[TimeRange]:
     return TimeRange(start, stop) if stop > start else None
 
 
+def _event_loop_runs() -> bool:
+    try:
+        asyncio.get_running_loop()
+        return True
+    except RuntimeError:
+        return False
+
+
+def _speasy_catalog_provider():
+    from .speasy_catalog_provider import SpeasyCatalogProvider
+    return SpeasyCatalogProvider()
+
+
 class SpeasyPlugin(DataProvider):
     def __init__(self):
         super(SpeasyPlugin, self).__init__(name="Speasy", data_order=DataOrder.Y_FIRST, cacheable=True,
                                           owns_fetched_variables=True)
-        from speasy.core.requests_scheduling.request_dispatch import init_providers
         import speasy.core.http as http
         http.USER_AGENT = f"SciQLop/{sciqlop_version}/{http.USER_AGENT}"
         _patch_speasy_inventory_registration()
-        init_providers()
-        root_node = ProductsModelNode("speasy", icon="speasy")
-        build_product_tree(root_node, provider=self.name)
-        ProductsModel.instance().add_node([], root_node)
+        self._catalog_provider = None
+        self._loading = None
+        ProductsModel.instance().add_node([], ProductsModelNode("speasy", icon="speasy"))
+        if _event_loop_runs():
+            self._loading = asyncio.ensure_future(self._load_products())  # asyncio keeps tasks weakly
+            products_loading.start(_PLUGIN_NAME)
+        else:
+            fill_in_products_now(*self._speasy_providers(), under=["speasy"])
+            self._catalog_provider = _speasy_catalog_provider()
+
+    def close(self):
+        """Quitting while speasy still starts its providers."""
+        if self._loading is not None:
+            self._loading.cancel()
+
+    async def _load_products(self):
+        """After the window shows: a server that is slow or down (5 tries of 5 s each) held it back."""
+        try:
+            await fill_in_products(*self._speasy_providers(), under=["speasy"])
+            self._catalog_provider = _speasy_catalog_provider()
+        finally:
+            products_loading.finish(_PLUGIN_NAME)
+            startup_timing.mark("speasy products loaded")
+
+    @staticmethod
+    def _speasy_providers():
+        from speasy.core.requests_scheduling.request_dispatch import init_provider, registered_providers
+        return list(registered_providers()), init_provider, spz.inventories.tree
 
     def _resolve_index(self, product):
         if hasattr(product, "metadata"):
@@ -609,11 +706,9 @@ class SpeasyPlugin(DataProvider):
 
 def load(*args):
     from speasy.core.cache import _cache
-    from .speasy_catalog_provider import SpeasyCatalogProvider
     _cache._data._local = ThreadStorage()
     _register_icons()
     plugin = SpeasyPlugin()
-    plugin._catalog_provider = SpeasyCatalogProvider()
     _register_plot_backend()
     return plugin
 

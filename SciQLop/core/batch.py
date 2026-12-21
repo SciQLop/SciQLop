@@ -12,7 +12,7 @@ import runpy
 import sys
 import traceback
 from dataclasses import asdict, dataclass, field
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 
 BATCH_ENV = "SCIQLOP_BATCH"
 
@@ -39,6 +39,12 @@ class BatchRequest:
 
 def in_batch_session() -> bool:
     return BatchRequest.from_env(os.environ) is not None
+
+
+def run_once_products_are_loaded(request: BatchRequest, done: Callable[[int], None]) -> None:
+    """Products fill in after start-up (see products_loading): a script naming one runs after them."""
+    from SciQLop.core import products_loading
+    products_loading.when_loaded(lambda: done(run_batch_script(request)))
 
 
 def run_batch_script(request: BatchRequest) -> int:
