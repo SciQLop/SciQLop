@@ -12,8 +12,9 @@ class FakeVariable:
 
 
 def threedview_meta(frame):
-    """The metadata speasy gives a cdpp3dview trajectory (recorded 2026-10-14)."""
-    return {"CATDESC": f"position in {frame} frame", "UNITS": "km", "FIELDNAM": "Position"}
+    """The metadata speasy 1.11 gives a cdpp3dview trajectory: tagged with the frame it is in."""
+    return {"CATDESC": f"position in {frame} frame", "UNITS": "km", "FIELDNAM": "Position",
+            "COORDINATE_SYSTEM": frame}
 
 
 def wait_for_data(qtbot, graph):

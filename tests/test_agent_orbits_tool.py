@@ -5,6 +5,7 @@ QApplication (agents package __init__ -> chat_dock -> _builder ->
 ProductsModel), so every test takes pytest-qt's `qtbot` and imports inside
 the function, matching tests/test_agent_fetch_tool.py.
 """
+import numpy as np
 import pytest
 
 
@@ -172,66 +173,70 @@ def test_fetch_ephemeris_respects_overwrite_guard(qtbot):
     assert "already bound" in out["content"][0]["text"]
 
 
-_TRANSFORM_PAYLOAD = {
-    "fromframeId": 1600399, "fromframe": "GSE", "toframeid": 1601010, "toframe": "HEEQ",
-    "start": "2026-01-01T00:00:00.000Z", "stop": "2026-01-01T02:00:00.000Z", "sampling(s)": 3600,
-    "values": [
-        {"time": "2026-01-01T00:00:00.000Z",
-         "matrix": [[-0.998632, 0.006017, 0.051945], [-0.0, -0.993359, 0.115056], [0.052292, 0.114898, 0.992]]},
-        {"time": "2026-01-01T01:00:00.000Z",
-         "matrix": [[-0.998627, 0.006025, 0.052029], [-0.0, -0.993363, 0.115017], [0.052377, 0.11486, 0.992]]},
-    ],
-}
+_GSE_TO_HEEQ = [
+    [[-0.998632, 0.006017, 0.051945], [-0.0, -0.993359, 0.115056], [0.052292, 0.114898, 0.992]],
+    [[-0.998627, 0.006025, 0.052029], [-0.0, -0.993363, 0.115017], [0.052377, 0.11486, 0.992]],
+]
+
+
+def _speasy_matrices(source, target):
+    """What speasy 1.11 gives for cdpp3dview/Transforms/GSE to HEEQ (2026-01-01, hourly)."""
+    from speasy.core.data_containers import DataContainer, VariableTimeAxis
+    from speasy.products.variable import SpeasyVariable
+    times = np.array(["2026-01-01T00:00", "2026-01-01T01:00"], dtype="datetime64[ns]")
+    meta = {"COORDINATE_SYSTEM": source, "TARGET_SYSTEM": target, "TENSOR_ORDER": 2}
+    return SpeasyVariable(axes=[VariableTimeAxis(values=times)],
+                          values=DataContainer(np.array(_GSE_TO_HEEQ), meta=meta, name="matrix"))
 
 
 @pytest.fixture
 def fake_3dview(monkeypatch):
-    from SciQLop.components.scenes import frames
+    import speasy
     calls = []
 
-    def fake(path, **params):
-        calls.append((path, params))
-        return _TRANSFORM_PAYLOAD
+    def get_data(product, start, stop, **kwargs):
+        calls.append((product, start, stop, kwargs))
+        return _speasy_matrices(product.rsplit("/", 1)[1], kwargs["coordinate_frame"])
 
-    monkeypatch.setattr(frames, "_fetch_json", fake)
+    monkeypatch.setattr(speasy, "get_data", get_data)
     return calls
 
 
-def test_fetch_transform_binds_variable_and_summarizes(qtbot, fake_3dview):
+def test_fetch_transform_binds_speasys_variable_and_summarizes(qtbot, fake_3dview):
     from SciQLop.components.agents.tools.orbits import fetch_transform
     ns = {}
     out = fetch_transform("GSE", "HEEQ", 1767225600.0, 1767232800.0, 3600, "R", ns)
     assert ns["R"].shape == (2, 3, 3)
-    assert ns["R"].meta.get("from_frame") == "GSE" and ns["R"].meta.get("to_frame") == "HEEQ"
-    assert ns["R"].values[0].tolist() == _TRANSFORM_PAYLOAD["values"][0]["matrix"]
+    assert ns["R"].meta["COORDINATE_SYSTEM"] == "GSE" and ns["R"].meta["TARGET_SYSTEM"] == "HEEQ"
+    assert ns["R"].values[0].tolist() == _GSE_TO_HEEQ[0]
     text = out["content"][0]["text"]
     assert "GSE" in text and "HEEQ" in text and "R" in text and "2 sample" in text
     assert "(n,3,3)" in text
-    path, params = fake_3dview[0]
-    assert path == "get_transform_matrices"
-    assert params["fromframe"] == "GSE" and params["toframe"] == "HEEQ"
-    assert params["start"] == "2026-01-01T00:00:00.000" and params["sampling"] == 3600
+    product, start, stop, kwargs = fake_3dview[0]
+    assert product == "cdpp3dview/Transforms/GSE" and kwargs["coordinate_frame"] == "HEEQ"
+    assert start == np.datetime64("2026-01-01T00:00", "ns") and kwargs["sampling"] == "3600"
 
 
 def test_fetch_transform_missing_frames_default_to_documented_ones(qtbot, fake_3dview):
     from SciQLop.components.agents.tools.orbits import fetch_transform
     fetch_transform(None, None, 0.0, 1.0, None, "R", {})
-    params = fake_3dview[0][1]
-    assert (params["fromframe"], params["toframe"], params["sampling"]) == ("J2000", "ECLIPJ2000", 3600)
+    product, _, _, kwargs = fake_3dview[0]
+    assert (product, kwargs["coordinate_frame"], kwargs["sampling"]) == (
+        "cdpp3dview/Transforms/J2000", "ECLIPJ2000", "3600")
 
 
 def test_fetch_transform_error_is_returned_as_text(qtbot, monkeypatch):
+    import speasy
     from SciQLop.components.agents.tools.orbits import fetch_transform
-    from SciQLop.components.scenes import frames
 
-    def refuse(path, **params):
-        raise OSError("Frame id not recognized: NOPE")
+    def refuse(product, start, stop, **kwargs):
+        raise OSError("Coordinate frame 'NOPE' is not available")
 
-    monkeypatch.setattr(frames, "_fetch_json", refuse)
+    monkeypatch.setattr(speasy, "get_data", refuse)
     ns = {}
     out = fetch_transform("GSE", "NOPE", 0.0, 1.0, None, "R", ns)
     assert "R" not in ns
-    assert "GSE" in out["content"][0]["text"] and "Frame id not recognized: NOPE" in out["content"][0]["text"]
+    assert "GSE" in out["content"][0]["text"] and "'NOPE' is not available" in out["content"][0]["text"]
 
 
 def test_fetch_transform_respects_overwrite_guard(qtbot, fake_3dview):

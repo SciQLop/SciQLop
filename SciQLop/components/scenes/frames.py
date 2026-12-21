@@ -1,36 +1,22 @@
-"""Frame conversions through 3DView rotation matrices.
+"""Frame conversions through 3DView rotation matrices, read with speasy.
 
+The one place SciQLop gets rotation matrices: scenes and the agent's transform tool both come here.
 https://3dview.irap.omp.eu/pages/restServices.html
 """
 import functools
 import json
-import urllib.parse
-import urllib.request
-from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
-from speasy.core.cache import CacheCall
 
-THREEDVIEW_URL = "https://3dview.irap.omp.eu/webresources"
+TRANSFORMS = "cdpp3dview/Transforms/"
 _SAMPLING_S = 600
-# 3DView answers a week about as fast as a day (0.97 s vs 0.68 s), a month in 4 s, 90 days in 24 s (2026-10-14).
-_FRAGMENT_S = 7 * 86400
-_MATRICES_RETENTION = timedelta(days=7)   # ~70 kB per week of one frame pair
 _FRAMES_FILE = Path(__file__).parent / "resources" / "threedview_frames.json"
 
 
 class FrameError(ValueError):
     pass
-
-
-def _fetch_json(path: str, **params) -> dict:
-    """simplify: talks to 3DView directly; switch to speasy once speasy#406 is released."""
-    url = f"{THREEDVIEW_URL}/{path}?{urllib.parse.urlencode(params)}"
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
 
 
 @functools.cache
@@ -58,51 +44,32 @@ def _check_same_centre(from_frame: str, to_frame: str) -> None:
                          f"{centres[to_frame]}: 3DView matrices are rotations only")
 
 
-def _iso(epoch_s: float) -> str:
-    return str(np.datetime64(round(epoch_s * 1000), "ms"))
+def _datetime64(epoch_s: float) -> np.datetime64:
+    return np.datetime64(round(epoch_s * 1e9), "ns")
 
 
-def _parse_matrices(values: list[dict]) -> tuple[np.ndarray, np.ndarray]:
-    times = np.array([np.datetime64(v["time"].rstrip("Z"), "ns") for v in values], dtype="datetime64[ns]")
-    return times, np.array([v["matrix"] for v in values], dtype=float)
-
-
-def transform_matrices(from_frame: str, to_frame: str, start: float, stop: float,
-                       sampling: float) -> tuple[np.ndarray, np.ndarray]:
-    """Raw 3DView rotation matrices (times datetime64[ns], matrices (n,3,3)) over [start, stop] epoch seconds."""
+def transform_matrices(from_frame: str, to_frame: str, start: float, stop: float, sampling: float):
+    """3DView rotation matrices over [start, stop[ epoch seconds, as speasy gives them: values (n,3,3)
+    with v_to = M @ v_from, and both frames in the meta (COORDINATE_SYSTEM, TARGET_SYSTEM)."""
+    import speasy
     try:
-        data = _fetch_json("get_transform_matrices", format="json", fromframe=from_frame, toframe=to_frame,
-                           start=_iso(start), stop=_iso(stop), sampling=int(sampling))
+        matrices = speasy.get_data(f"{TRANSFORMS}{from_frame}", _datetime64(start), _datetime64(stop),
+                                   coordinate_frame=to_frame, sampling=str(int(sampling)))
     except Exception as e:
         raise FrameError(f"could not get {from_frame} → {to_frame} matrices from 3DView: {e}") from e
-    try:
-        return _parse_matrices(data["values"])
-    except (KeyError, TypeError, ValueError, IndexError) as e:
-        raise FrameError(f"malformed {from_frame} → {to_frame} matrices from 3DView: {e!r}") from e
+    if matrices is None or len(matrices) == 0:
+        raise FrameError(f"3DView gave no {from_frame} → {to_frame} matrices for this time range")
+    return matrices
 
 
-@CacheCall(cache_retention=_MATRICES_RETENTION, is_pure=True)
-def _fragment_matrices(from_frame: str, to_frame: str, fragment: int) -> tuple[np.ndarray, np.ndarray]:
-    start = fragment * _FRAGMENT_S
-    return transform_matrices(from_frame, to_frame, start, start + _FRAGMENT_S, _SAMPLING_S)
-
-
-@functools.lru_cache(maxsize=64)
-def _fragment_rotations(from_frame: str, to_frame: str, fragment: int) -> tuple[np.ndarray, Rotation]:
-    times, matrices = _fragment_matrices(from_frame, to_frame, fragment)
-    return times.astype("int64") / 1e9, Rotation.from_matrix(matrices)
-
-
-def _stitched(from_frame: str, to_frame: str, times: np.ndarray) -> tuple[np.ndarray, Rotation]:
-    """simplify: one 3DView request per week, in sequence; each week is then kept on disk. A first
-    look at a one-year span still makes 53 requests (~50 s). Upgrade path: for long spans, one
-    request at a coarser sampling (multiple of 600 s)."""
-    fragments = np.unique(np.floor(times / _FRAGMENT_S).astype(int))
-    parts = [_fragment_rotations(from_frame, to_frame, int(f)) for f in fragments]
-    stamps = np.concatenate([p[0] for p in parts])
-    rots = Rotation.concatenate([p[1] for p in parts])
-    stamps, first = np.unique(stamps, return_index=True)  # consecutive fragments share their boundary sample
-    return stamps, rots[first]
+def _rotations(from_frame: str, to_frame: str, times: np.ndarray) -> tuple[np.ndarray, Rotation]:
+    """Matrices on the 3DView grid around *times*: one sample before the first and one after the last,
+    so every time can be interpolated (speasy leaves the stop out, hence one more step)."""
+    first = np.floor(times.min() / _SAMPLING_S) * _SAMPLING_S
+    last = (np.floor(times.max() / _SAMPLING_S) + 2) * _SAMPLING_S
+    matrices = transform_matrices(from_frame, to_frame, first, last, _SAMPLING_S)
+    stamps, first = np.unique(matrices.time.astype("datetime64[ns]").astype("int64") / 1e9, return_index=True)
+    return stamps, Rotation.from_matrix(np.asarray(matrices.values, dtype=float).reshape(-1, 3, 3)[first])
 
 
 def rotation(from_frame: str, to_frame: str, times: np.ndarray) -> Rotation:
@@ -111,5 +78,7 @@ def rotation(from_frame: str, to_frame: str, times: np.ndarray) -> Rotation:
     _check_same_centre(from_frame, to_frame)
     if from_frame == to_frame or len(times) == 0:
         return Rotation.identity(len(times))
-    stamps, rots = _stitched(from_frame, to_frame, times)
+    stamps, rots = _rotations(from_frame, to_frame, times)
+    if len(stamps) == 1:
+        return Rotation.concatenate([rots] * len(times))
     return Slerp(stamps, rots)(np.clip(times, stamps[0], stamps[-1]))

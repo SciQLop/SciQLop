@@ -311,6 +311,14 @@ def explore_nodes(inventory_node, product_node: ProductsModelNode, provider, ins
         pass
 
 
+# Read by scenes.frames for frame rotations (as "cdpp3dview/Transforms/<frame>"): 3x3 matrices, nothing to plot.
+_NOT_PRODUCTS = ("cdpp3dview/Transforms/",)
+
+
+def _not_a_product(index) -> bool:
+    return f"{index.spz_provider()}/{index.spz_uid()}".startswith(_NOT_PRODUCTS)
+
+
 def _explore_steps(inventory_node, product_node: ProductsModelNode, provider, instrument_description: str = ""):
     """explore_nodes, pausing after each product and folder: see _in_slices."""
     for name, child in inventory_node.__dict__.items():
@@ -320,6 +328,8 @@ def _explore_steps(inventory_node, product_node: ProductsModelNode, provider, in
             if isinstance(child, (CatalogIndex, TimetableIndex)):
                 continue
             elif isinstance(child, ParameterIndex):
+                if _not_a_product(child):
+                    continue
                 product_node.add_child(make_product(
                     name, child, provider=provider,
                     instrument_description=instrument_description))

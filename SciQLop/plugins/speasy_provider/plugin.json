@@ -11,6 +11,6 @@
   ],
   "license": "MIT",
   "python_dependencies": [
-    "speasy>=1.10.0"
+    "speasy>=1.11.0"
   ]
 }

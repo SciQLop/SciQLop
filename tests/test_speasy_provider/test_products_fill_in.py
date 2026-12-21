@@ -68,3 +68,32 @@ def test_without_an_event_loop_the_products_are_loaded_at_once(qtbot, fake_speas
         assert ProductsModel.node([ROOT, "a", "ds", "p"]) is not None
     finally:
         ProductsModel.instance().remove_node([ROOT])
+
+
+class _Provided(FakeParameterIndex):
+    def __init__(self, uid, provider):
+        super().__init__(uid, catdesc="c", fieldnam="f")
+        self._provider = provider
+
+    def spz_provider(self):
+        return self._provider
+
+
+def test_3dview_rotation_matrices_stay_out_of_the_products_tree(qtbot, fake_speasy_classes):  # noqa: F811
+    """speasy 1.11 lists 3DView's frame transforms as products: SciQLop reads them for frames, they are no plot."""
+    from SciQLop.plugins.speasy_provider.speasy_provider import fill_in_products_now
+    tree = SimpleNamespace()
+    threedview = FakeFolder(
+        "cdpp3dview",
+        Trajectories=FakeFolder("Trajectories", MMS1=_Provided("MMS1", "cdpp3dview")),
+        Transforms=FakeFolder("Transforms", GSE=_Provided("Transforms/GSE", "cdpp3dview")))
+    other = FakeFolder("amda", Transforms=FakeFolder("Transforms", GSE=_Provided("Transforms/GSE", "amda")))
+    ProductsModel.instance().add_node([], ProductsModelNode(ROOT, {}))
+    try:
+        fill_in_products_now(["cdpp3dview", "amda"], lambda name: setattr(tree, name, {
+            "cdpp3dview": threedview, "amda": other}[name]), tree, under=[ROOT])
+        assert ProductsModel.node([ROOT, "cdpp3dview", "Trajectories", "MMS1"]) is not None
+        assert ProductsModel.node([ROOT, "cdpp3dview", "Transforms"]) is None
+        assert ProductsModel.node([ROOT, "amda", "Transforms", "GSE"]) is not None
+    finally:
+        ProductsModel.instance().remove_node([ROOT])

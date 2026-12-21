@@ -1,7 +1,6 @@
 """Draw a resolved scene into a three-pane projection plot."""
 import functools
 import math
-import re
 import threading
 from dataclasses import dataclass
 
@@ -138,20 +137,6 @@ def _speasy_id(source: str) -> str:
     return source
 
 
-def _threedview_frame(source: str, v, requested: str) -> str:
-    """speasy falls back to J2000, with only a log warning, when 3DView cannot list its frames.
-
-    simplify: the frame is read back from CATDESC ("position in GSM frame"); switch to a proper
-    COORDINATE_SYSTEM attribute once speasy's 3DView variables carry one (speasy#406-style metadata)."""
-    found = re.fullmatch(r"position in (\S+) frame", v.meta.get("CATDESC", "").strip())
-    if found is None:
-        raise FrameError(f"{source!r}: cannot confirm the frame of the 3DView trajectory")
-    frame = normalise_frame(found.group(1))
-    if frame != requested:
-        raise FrameError(f"{source!r}: 3DView answered in {frame} instead of {requested}")
-    return frame
-
-
 def _fetch(source: str, frame: str, start: float, stop: float):
     """The variable (None when the range has no data) and the frame its values are in."""
     import speasy
@@ -160,8 +145,8 @@ def _fetch(source: str, frame: str, start: float, stop: float):
     if "/" not in source:
         v = speasy.get_data(f"cdpp3dview/{source}", start, stop, coordinate_frame=frame,
                             sampling=str(_THREEDVIEW_SAMPLING_S))
-        return (None, None) if v is None else (v, _threedview_frame(source, v, frame))
-    v = speasy.get_data(source, start, stop)
+    else:
+        v = speasy.get_data(source, start, stop)
     if v is None:
         return None, None
     if "COORDINATE_SYSTEM" not in v.meta:

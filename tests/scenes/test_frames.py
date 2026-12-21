@@ -12,19 +12,38 @@ DAY = np.datetime64("2015-10-16", "s").astype("int64")
 RECORDED = [v for f in sorted(DATA.glob("gse_gsm_*.json")) for v in json.loads(f.read_text())["values"]]
 
 
+def _matrices(values, source, target):
+    """What speasy 1.11 gives for cdpp3dview/Transforms/<source> to <target>: (n,3,3), v_target = M @ v_source."""
+    from speasy.core.data_containers import DataContainer, VariableTimeAxis
+    from speasy.products.variable import SpeasyVariable
+    times = np.array([np.datetime64(v["time"].rstrip("Z"), "ns") for v in values], dtype="datetime64[ns]")
+    meta = {"COORDINATE_SYSTEM": source, "TARGET_SYSTEM": target, "TENSOR_ORDER": 2}
+    return SpeasyVariable(axes=[VariableTimeAxis(values=times)],
+                          values=DataContainer(np.array([v["matrix"] for v in values], dtype=float).reshape(-1, 3, 3),
+                                               meta=meta, name="matrix"))
+
+
+def _serve(monkeypatch, answer):
+    """speasy.get_data answering with *answer(product, start, stop, kwargs)*; returns the requests."""
+    import speasy
+    requests = []
+
+    def get_data(product, start, stop, **kwargs):
+        requests.append((product, np.datetime64(start, "s"), np.datetime64(stop, "s"), kwargs))
+        return answer(product, start, stop, kwargs)
+
+    monkeypatch.setattr(speasy, "get_data", get_data)
+    return requests
+
+
 @pytest.fixture
 def recorded_3dview(monkeypatch):
-    """3DView GSE→GSM matrices recorded for 2015-10-16 and 17, served for any requested span."""
-    calls = []
-
-    def fake(path, **params):
-        calls.append(params)
-        return {"values": [v for v in RECORDED if params["start"] <= v["time"].rstrip("Z") <= params["stop"]]}
-
-    monkeypatch.setattr(frames, "_fetch_json", fake)
-    frames._fragment_rotations.cache_clear()
-    yield calls
-    frames._fragment_rotations.cache_clear()
+    """3DView GSE→GSM matrices recorded for 2015-10-16 and 17, served through speasy for any span."""
+    def answer(product, start, stop, kwargs):
+        start, stop = (str(np.datetime64(t, "s")) for t in (start, stop))
+        kept = [v for v in RECORDED if start <= v["time"].rstrip("Z") < stop]
+        return _matrices(kept, product.rsplit("/", 1)[1], kwargs["coordinate_frame"])
+    return _serve(monkeypatch, answer)
 
 
 def test_unknown_equal_frames_are_refused(recorded_3dview):
@@ -32,14 +51,10 @@ def test_unknown_equal_frames_are_refused(recorded_3dview):
         rotation("FOO", "FOO", np.array([0.0]))
 
 
-def test_malformed_3dview_reply_raises_frame_error(monkeypatch):
-    monkeypatch.setattr(frames, "_fetch_json", lambda path, **params: {})
-    frames._fragment_rotations.cache_clear()
-    try:
-        with pytest.raises(FrameError, match="GSE.*GSM"):
-            rotation("GSE", "GSM", np.array([float(DAY)]))
-    finally:
-        frames._fragment_rotations.cache_clear()
+def test_no_matrices_raise_a_frame_error_naming_both_frames(monkeypatch):
+    _serve(monkeypatch, lambda *_: None)
+    with pytest.raises(FrameError, match="GSE.*GSM"):
+        rotation("GSE", "GSM", np.array([float(DAY)]))
 
 
 def test_empty_times_give_no_rotations_and_no_fetch(recorded_3dview):
@@ -67,32 +82,21 @@ def test_interpolated_rotations_stay_orthonormal(recorded_3dview):
     assert np.allclose(m @ m.transpose(0, 2, 1), np.eye(3), atol=1e-9)
 
 
-def test_one_request_covers_a_week(recorded_3dview):
-    rotation("GSE", "GSM", DAY + np.array([0.0, 86000.0, 87000.0]))
-    assert len(recorded_3dview) == 1
+def test_speasy_is_asked_for_the_transforms_of_the_source_frame_into_the_target_frame(recorded_3dview):
+    rotation("GSE", "GSM", DAY + np.array([0.0, 3600.0]))
+    [(product, _, _, kwargs)] = recorded_3dview
+    assert product == "cdpp3dview/Transforms/GSE"
+    assert kwargs["coordinate_frame"] == "GSM" and kwargs["sampling"] == "600"
 
 
-def test_rotation_spans_two_weeks(monkeypatch):
-    calls = []
-
-    def identities(path, **params):
-        calls.append(params)
-        return {"values": [{"time": params[k] + "Z", "matrix": np.eye(3).tolist()} for k in ("start", "stop")]}
-
-    monkeypatch.setattr(frames, "_fetch_json", identities)
-    frames._fragment_rotations.cache_clear()
-    try:
-        week = frames._FRAGMENT_S
-        assert len(rotation("GSE", "GSM", np.array([week - 1.0, week + 1.0]))) == 2 and len(calls) == 2
-    finally:
-        frames._fragment_rotations.cache_clear()
-
-
-def test_a_day_of_matrices_is_fetched_once_across_restarts(recorded_3dview):
-    rotation("GSE", "GSM", np.array([float(DAY)]))
-    frames._fragment_rotations.cache_clear()   # what a restart forgets; speasy's disk cache does not
-    rotation("GSE", "GSM", np.array([float(DAY)]))
-    assert len(recorded_3dview) == 1
+@pytest.mark.parametrize("offsets", [[0.0], [100.0], [0.0, 86000.0], [599.0, 601.0]])
+def test_the_request_brackets_every_time_with_a_matrix_on_each_side(recorded_3dview, offsets):
+    """speasy leaves the stop out: one sample more is asked, so the last time has a matrix after it."""
+    times = DAY + np.array(offsets)
+    rotation("GSE", "GSM", times)
+    [(_, start, stop, _)] = recorded_3dview
+    start, stop = start.astype("int64"), stop.astype("int64")
+    assert start <= times.min() and stop - 600 > times.max()
 
 
 def test_frames_centred_on_different_bodies_are_refused():
@@ -100,17 +104,14 @@ def test_frames_centred_on_different_bodies_are_refused():
         rotation("MSO", "MEME", np.array([0.0]))
 
 
-def test_unreachable_3dview_raises_frame_error(monkeypatch):
-    def down(path, **params):
-        raise OSError("connection refused")
+def _down(*_):
+    raise OSError("connection refused")
 
-    monkeypatch.setattr(frames, "_fetch_json", down)
-    frames._fragment_rotations.cache_clear()
-    try:
-        with pytest.raises(FrameError, match="GSE.*GSM.*connection refused"):
-            rotation("GSE", "GSM", np.array([float(DAY)]))
-    finally:
-        frames._fragment_rotations.cache_clear()
+
+def test_unreachable_3dview_raises_frame_error(monkeypatch):
+    _serve(monkeypatch, _down)
+    with pytest.raises(FrameError, match="GSE.*GSM.*connection refused"):
+        rotation("GSE", "GSM", np.array([float(DAY)]))
 
 
 @pytest.mark.parametrize("raw, frame", [("GSE>Geocentric Solar Ecliptic", "GSE"), (" gsm ", "GSM"), ("MESO", "MESO")])
@@ -126,17 +127,15 @@ def test_unknown_frame_is_refused():
 
 
 def test_transform_matrices_serve_cross_centre_pairs_that_rotation_refuses(recorded_3dview):
-    times, matrices = frames.transform_matrices("GSE", "HEEQ", float(DAY), float(DAY + 3600), 600)
-    assert times.dtype == np.dtype("datetime64[ns]") and matrices.shape == (len(times), 3, 3)
-    assert recorded_3dview[0]["sampling"] == 600
+    matrices = frames.transform_matrices("GSE", "HEEQ", float(DAY), float(DAY + 3600), 600)
+    assert matrices.values.shape == (len(matrices), 3, 3) and len(matrices) == 6
+    assert matrices.meta["COORDINATE_SYSTEM"] == "GSE" and matrices.meta["TARGET_SYSTEM"] == "HEEQ"
+    assert recorded_3dview[0][3]["sampling"] == "600"
     with pytest.raises(FrameError, match="GSE.*Earth.*HEEQ.*Sun"):
         rotation("GSE", "HEEQ", np.array([float(DAY)]))
 
 
 def test_transform_matrices_errors_name_both_frames(monkeypatch):
-    def down(path, **params):
-        raise OSError("connection refused")
-
-    monkeypatch.setattr(frames, "_fetch_json", down)
+    _serve(monkeypatch, _down)
     with pytest.raises(FrameError, match="GSE.*HEEQ.*connection refused"):
         frames.transform_matrices("GSE", "HEEQ", 0.0, 1.0, 600)

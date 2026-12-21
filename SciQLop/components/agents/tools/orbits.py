@@ -1,8 +1,8 @@
-"""Ephemeris and coordinate-transform lookups via the CDPP 3DView REST API.
+"""Ephemeris and coordinate-transform lookups from CDPP 3DView.
 
-Pure logic: the HTTP GET is injected so this module is unit-tested offline.
-`_builder.py` wires the real `speasy.core.http.get` client for ephemeris;
-transform matrices come from `scenes.frames`, the single 3DView matrix client.
+Ephemeris goes to the 3DView REST API, its HTTP GET injected so it is unit-tested offline
+(`_builder.py` wires `speasy.core.http.get`). Transform matrices come from `scenes.frames`,
+the one place SciQLop gets them (through speasy).
 """
 from __future__ import annotations
 
@@ -118,14 +118,6 @@ def fetch_ephemeris(body: str, frame: Optional[str], start, stop, sampling, name
     return {"content": [{"type": "text", "text": "\n".join(lines)}]}
 
 
-def _matrix_variable(times: np.ndarray, matrices: np.ndarray, from_frame: str, to_frame: str) -> SpeasyVariable:
-    meta = {"from_frame": from_frame, "to_frame": to_frame}
-    return SpeasyVariable(
-        axes=[VariableTimeAxis(values=times)],
-        values=DataContainer(matrices, meta=meta, name="matrix"),
-    )
-
-
 def fetch_transform(from_frame: Optional[str], to_frame: Optional[str], start, stop, sampling,
                     name: str, shell_ns: Dict[str, Any], *, overwrite: bool = False,
                     http_get: Optional[Callable] = None) -> Dict[str, Any]:
@@ -135,11 +127,10 @@ def fetch_transform(from_frame: Optional[str], to_frame: Optional[str], start, s
         return blocked
     from_frame, to_frame = from_frame or DEFAULT_FROM_FRAME, to_frame or DEFAULT_TO_FRAME
     try:
-        times, matrices = frames.transform_matrices(from_frame, to_frame, _to_epoch(start), _to_epoch(stop),
-                                                    sampling or DEFAULT_SAMPLING_S)
+        var = frames.transform_matrices(from_frame, to_frame, _to_epoch(start), _to_epoch(stop),
+                                        sampling or DEFAULT_SAMPLING_S)
     except frames.FrameError as e:
         return {"content": [{"type": "text", "text": str(e)}]}
-    var = _matrix_variable(times, matrices, from_frame, to_frame)
     shell_ns[name] = var
     text = (f"fetched transform `{from_frame}`→`{to_frame}` into `{name}` "
             f"— {var.shape[0]} sample(s)\n{_var_line('matrix', var)}"

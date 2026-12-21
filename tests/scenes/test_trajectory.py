@@ -48,15 +48,15 @@ def test_a_product_is_rotated_into_the_scene_frame(fake_speasy, monkeypatch):
     assert np.allclose(np.stack([x, y, z], axis=1), [[1, 0, 0], [0, 0, 1]], atol=1e-9)   # only 3 columns used
 
 
-def test_a_3dview_trajectory_in_another_frame_is_refused(monkeypatch, counted_rotations):
-    fake_variable_for_all(monkeypatch, FakeVariable([[RE, 0, 0]] * 2, threedview_meta("J2000")))
-    with pytest.raises(FrameError, match="J2000.*GSM|GSM.*J2000"):
-        scene_plot.trajectory_source("MMS1", EARTH)(0.0, 600.0)
+def test_a_3dview_trajectory_is_rotated_from_the_frame_speasy_tags_it_with(monkeypatch, counted_rotations):
+    fake_variable_for_all(monkeypatch, FakeVariable([[RE, 0, 0]] * 2, threedview_meta("GSE")))
+    scene_plot.trajectory_source("MMS1", EARTH)(0.0, 600.0)
+    assert counted_rotations == [("GSE", "GSM")]
 
 
-def test_a_3dview_trajectory_without_a_frame_description_is_refused(monkeypatch, counted_rotations):
+def test_a_3dview_trajectory_without_its_frame_is_refused(monkeypatch, counted_rotations):
     fake_variable_for_all(monkeypatch, FakeVariable([[RE, 0, 0]] * 2, {"UNITS": "km"}))
-    with pytest.raises(FrameError, match="cannot confirm the frame"):
+    with pytest.raises(FrameError, match="MMS1.*COORDINATE_SYSTEM"):
         scene_plot.trajectory_source("MMS1", EARTH)(0.0, 600.0)
 
 
