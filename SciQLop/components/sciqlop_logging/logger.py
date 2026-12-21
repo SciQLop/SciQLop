@@ -1,6 +1,7 @@
 from PySide6.QtCore import QObject, Signal, Slot, Qt
 import logging
 import os
+import sys
 from typing import AnyStr, Union
 from inspect import getframeinfo, stack
 
@@ -42,6 +43,18 @@ class _Logger(QObject):
 
 
 _stdout = _Logger()
+
+
+def _to_session_log(line: str) -> None:
+    """The launcher copies the app's stderr into the session log, which a crash report reads:
+    written here at once, a line logged just before a crash is not lost in the Logs pane's queue."""
+    stream = sys.__stderr__
+    if stream is not None:
+        try:
+            stream.write(line)
+            stream.flush()
+        except (OSError, ValueError):
+            pass
 
 
 def listen_sciqlop_logger(callback):
@@ -99,17 +112,17 @@ class SciQLopLogger(QObject):
                 break
         lineno = caller.lineno
         filename = caller.filename
-        self.push_log.emit(
-            self._formater.format(
-                logging.makeLogRecord(
-                    {
-                        "msg": msg, "args": args, "kwargs": kwargs, "levelno": level,
-                        "levelname": logging.getLevelName(level),
-                        "module": self._module, "filename": filename, "lineno": lineno
-                    }
-                )
-            ) + "\n"
-        )
+        line = self._formater.format(
+            logging.makeLogRecord(
+                {
+                    "msg": msg, "args": args, "kwargs": kwargs, "levelno": level,
+                    "levelname": logging.getLevelName(level),
+                    "module": self._module, "filename": filename, "lineno": lineno
+                }
+            )
+        ) + "\n"
+        _to_session_log(line)
+        self.push_log.emit(line)
 
 
 __Loggers__ = {}

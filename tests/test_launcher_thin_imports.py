@@ -144,3 +144,27 @@ def test_launcher_thin_install_has_declared_deps(pytestconfig, tmp_path):
         "installed (no [all] extra):\n" + result.stdout + result.stderr
     )
     assert "thin launcher chain OK" in result.stdout
+
+
+_HEAVY_WITH_QT = textwrap.dedent(
+    '''
+    import sys
+    sys.path.insert(0, {repo_root!r})
+    from SciQLop.sciqlop_launcher import _apply_proxy_settings, resolve_workspace_dir
+    _apply_proxy_settings()
+    from SciQLop.components.workspaces.backend.settings import SciQLopWorkspacesSettings
+    SciQLopWorkspacesSettings()
+    import SciQLop.components.plugins.backend.settings
+    import SciQLop.user_api.threading
+    print(sorted(name for name in ("speasy", "matplotlib", "SciQLopPlots") if name in sys.modules))
+    '''
+)
+
+
+def test_the_launcher_stays_light_when_the_gui_stack_is_installed(pytestconfig):
+    """The launcher process waits beside the app for the whole session: speasy and matplotlib
+    imported there cost about 250 MB for nothing. Defining a settings class used to import them."""
+    result = subprocess.run([sys.executable, "-c", _HEAVY_WITH_QT.format(repo_root=str(pytestconfig.rootpath))],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().splitlines()[-1] == "[]"

@@ -17,7 +17,28 @@ def test_a_phase_says_how_long_it_took(monkeypatch, capsys):
     with startup_timing.phase("plugins"):
         time.sleep(0.05)
     [line] = capsys.readouterr().err.splitlines()
-    assert line.startswith("[startup] plugins: 0.0") and line.endswith("s from start)")
+    assert line.startswith("[startup] plugins: 0.0") and "s from start" in line
+
+
+def test_a_phase_says_how_much_memory_it_took(monkeypatch, capsys):
+    """Memory after startup differs between machines too: each phase says what the process holds."""
+    import re
+    monkeypatch.setenv(startup_timing.ENV, "1")
+    with startup_timing.phase("plugins"):
+        kept = bytearray(200 * 1024 ** 2)
+        kept[::4096] = b"x" * len(kept[::4096])  # touched, so resident
+    [line] = capsys.readouterr().err.splitlines()
+    total, grown = map(int, re.search(r", (\d+) MB, \+(\d+) MB\)$", line).groups())
+    assert grown >= 190 and total >= grown
+    del kept
+
+
+def test_a_mark_says_how_much_memory_the_process_holds(monkeypatch, capsys):
+    import re
+    monkeypatch.setenv(startup_timing.ENV, "1")
+    startup_timing.mark("window shown")
+    [line] = capsys.readouterr().err.splitlines()
+    assert re.fullmatch(r"\[startup\] window shown \(\d+\.\d\ds from start, \d+ MB\)", line)
 
 
 def test_a_gui_stall_after_show_is_reported_with_where_it_was(monkeypatch, capsys, qtbot, qapp):

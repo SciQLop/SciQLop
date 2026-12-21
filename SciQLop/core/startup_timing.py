@@ -1,8 +1,8 @@
 """Startup timings, printed to stderr (so into the session log) when SCIQLOP_STARTUP_TIMINGS is set:
-how long each phase took, and each stall of the GUI thread over 100 ms after the window shows, with
+how long each phase took and the memory it took, and each stall of the GUI thread over 100 ms after the window shows, with
 where it was. Machines differ: this is what to ask for when startup feels slow on someone else's.
 
-Without the variable, a phase costs one dictionary lookup and nothing is watched."""
+Without the variable, a phase costs two dictionary lookups and nothing is watched."""
 from __future__ import annotations
 
 import collections
@@ -27,18 +27,26 @@ def say(message: str) -> None:
         print(f"[startup] {message}", file=sys.stderr, flush=True)
 
 
+def _resident_mb() -> int:
+    import psutil
+    return psutil.Process().memory_info().rss // 1024 ** 2
+
+
 def mark(name: str) -> None:
-    say(f"{name} ({time.perf_counter() - _START:.2f}s from start)")
+    if enabled():
+        say(f"{name} ({time.perf_counter() - _START:.2f}s from start, {_resident_mb()} MB)")
 
 
 @contextmanager
 def phase(name: str):
-    start = time.perf_counter()
+    start, held = time.perf_counter(), _resident_mb() if enabled() else 0
     try:
         yield
     finally:
-        now = time.perf_counter()
-        say(f"{name}: {now - start:.2f}s ({now - _START:.2f}s from start)")
+        if enabled():
+            now, resident = time.perf_counter(), _resident_mb()
+            say(f"{name}: {now - start:.2f}s ({now - _START:.2f}s from start, {resident} MB, "
+                f"{resident - held:+d} MB)")
 
 
 IN_QT = "in Qt (no Python running)"

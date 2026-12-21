@@ -9,6 +9,7 @@ from __future__ import annotations
 import getpass
 import json
 import platform
+import re
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -125,12 +126,15 @@ def _frame(frame: dict, images: list) -> str:
     return f"{image}  {frame.get('symbol') or hex(frame.get('imageOffset', 0)).replace('0x', '+0x')}"
 
 
+_ANSI_CODES = re.compile(r"\x1b\[[0-9;]*m")  # SciQLop's log lines are coloured for a terminal
+
+
 def _log_tail(log: Path) -> str:
     try:
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as e:
         return f"(log unreadable: {e})"
-    return "\n".join(lines[-LOG_TAIL_LINES:])
+    return _ANSI_CODES.sub("", "\n".join(lines[-LOG_TAIL_LINES:]))
 
 
 def _crash_time(marker: dict) -> float:

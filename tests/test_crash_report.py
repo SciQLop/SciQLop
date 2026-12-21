@@ -196,3 +196,13 @@ def test_open_bug_report_tool_opens_a_scrubbed_prefilled_issue(qtbot, monkeypatc
     assert len(opened) == 1
     query = parse_qs(urlparse(opened[0]).query)
     assert query["body"] == ["in ~/x"]
+
+
+def test_the_log_tail_drops_the_terminal_colours_of_sciqlops_log_lines(tmp_path):
+    log = tmp_path / "session.log"
+    log.write_text("2026-12-21 [err] \x1b[38;5;220;48;5;236m15:00 memory_watch INFO - Memory: 9.0 GB\x1b[0m\n")
+    marker = {"time": "2026-12-21T15:00:00+01:00", "pid": 42, "platform": "linux",
+              "signal": 11, "ntstatus": None, "log": str(log)}
+    context = backend.crash_context(marker)
+    assert "15:00 memory_watch INFO - Memory: 9.0 GB" in context
+    assert "\x1b" not in context
