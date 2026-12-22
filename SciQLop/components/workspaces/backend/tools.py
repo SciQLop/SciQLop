@@ -89,11 +89,10 @@ def _uv_env(workspace: Path) -> dict:
 
 
 def _uv_install(tool: ToolSpec, workspace: Path) -> tuple[list[str], dict]:
-    """``--native-tls``: corporate proxies (see live_install). No SciQLop overrides or constraints: the tool's
-    pins must stay its own. ``--python``: the tool's own request when it declares one (uv may then download an
-    interpreter), else SciQLop's interpreter, so nothing is downloaded behind the user's back. Installing over
-    an older version with a new range upgrades it (uv)."""
-    argv = uv_command("tool", "install", "--native-tls", "--python", tool.python or sys.executable,
+    """No SciQLop overrides or constraints: the tool's pins must stay its own. ``--python``: the tool's own request
+    when it declares one (uv may then download an interpreter), else SciQLop's interpreter, so nothing is
+    downloaded behind the user's back. Installing over an older version with a new range upgrades it (uv)."""
+    argv = uv_command("tool", "install", "--python", tool.python or sys.executable,
                       f"{tool.package}{tool.version}")
     return argv, _uv_env(workspace)
 

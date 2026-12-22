@@ -83,7 +83,7 @@ def available_updates(packages: list[dict]) -> list[dict]:
 
 
 def _uv_uninstall_cmd(dist_name: str) -> list[str]:
-    return uv_command("pip", "uninstall", "--native-tls", "--python", sys.executable, "--", dist_name)
+    return uv_command("pip", "uninstall", "--python", sys.executable, "--", dist_name)
 
 
 def _save_installed_package(pip_spec: str, dist_name: str) -> None:

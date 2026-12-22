@@ -96,7 +96,6 @@ class TestCreate:
             "venv",
             str(workspace_dir / ".venv"),
             "--clear",
-            "--native-tls",
             "--python",
             sys.executable,
         )
@@ -113,7 +112,7 @@ class TestSync:
         mock_uv_cmd.return_value = ["uv", "sync"]
         venv.sync()
 
-        mock_uv_cmd.assert_called_once_with("sync", "--native-tls")
+        mock_uv_cmd.assert_called_once_with("sync")
         mock_run.assert_called_once_with(
             mock_uv_cmd.return_value, check=True, stderr=subprocess.PIPE, text=True,
             cwd=str(workspace_dir), env=ANY,
@@ -125,7 +124,7 @@ class TestSync:
         mock_uv_cmd.return_value = ["uv", "sync", "--locked"]
         venv.sync(locked=True)
 
-        mock_uv_cmd.assert_called_once_with("sync", "--locked", "--native-tls")
+        mock_uv_cmd.assert_called_once_with("sync", "--locked")
         mock_run.assert_called_once_with(
             mock_uv_cmd.return_value, check=True, stderr=subprocess.PIPE, text=True,
             cwd=str(workspace_dir), env=ANY,
@@ -200,29 +199,6 @@ class TestSyncWithCallback:
             mock_uv_cmd.return_value, stderr=subprocess.PIPE, text=True,
             cwd=str(workspace_dir), env=ANY,
         )
-
-
-class TestNativeTls:
-    """uv needs --native-tls to trust a corporate MITM proxy's root CA,
-    the same reason SciQLop/components/appstore/backend.py passes it."""
-
-    @patch("SciQLop.components.workspaces.backend.workspace_venv._run_uv")
-    @patch("SciQLop.components.workspaces.backend.workspace_venv.uv_command",
-           side_effect=lambda *args: list(args))
-    def test_create_command_contains_native_tls(self, mock_uv_cmd, mock_run_uv, venv):
-        venv.create()
-
-        cmd = mock_run_uv.call_args.args[0]
-        assert "--native-tls" in cmd
-
-    @patch("SciQLop.components.workspaces.backend.workspace_venv._run_uv")
-    @patch("SciQLop.components.workspaces.backend.workspace_venv.uv_command",
-           side_effect=lambda *args: list(args))
-    def test_sync_command_contains_native_tls(self, mock_uv_cmd, mock_run_uv, venv):
-        venv.sync()
-
-        cmd = mock_run_uv.call_args.args[0]
-        assert "--native-tls" in cmd
 
 
 def _write_pyvenv_cfg(venv_dir: Path, home: Path, version: str) -> None:

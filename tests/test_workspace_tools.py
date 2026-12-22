@@ -73,7 +73,7 @@ def test_a_tool_on_path_is_not_used(workspace, vibe_plugin, tmp_path_factory, mo
 
 def test_the_install_command_keeps_the_tool_in_the_workspace(workspace):
     argv, env = tools.install_command(VIBE, workspace)
-    assert argv[1:4] == ["tool", "install", "--native-tls"]
+    assert argv[2:4] == ["tool", "install"]
     assert argv[-1] == "mistral-vibe>=3.1,<4"
     assert "--python" in argv and argv[argv.index("--python") + 1] == sys.executable
     assert env["UV_TOOL_DIR"] == str(workspace / ".tools" / "envs")
@@ -208,7 +208,7 @@ def test_removing_a_uv_tool_asks_uv(workspace, monkeypatch):
     monkeypatch.setattr(tools.subprocess, "run", lambda argv, **kw: calls.append((argv, kw["env"])))
     tools.remove_tool(tools.Installed("uv", "old-cli"))
     argv, env = calls[0]
-    assert argv[1:] == ["tool", "uninstall", "old-cli"] and env["UV_TOOL_DIR"] == str(workspace / ".tools" / "envs")
+    assert argv[2:] == ["tool", "uninstall", "old-cli"] and env["UV_TOOL_DIR"] == str(workspace / ".tools" / "envs")
 
 
 def test_removing_an_npm_tool_deletes_its_folder(workspace):

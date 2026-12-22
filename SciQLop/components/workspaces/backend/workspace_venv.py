@@ -103,7 +103,6 @@ class WorkspaceVenv:
             "venv",
             str(self._venv_dir),
             "--clear",
-            "--native-tls",
             "--python",
             get_python(),
         )
@@ -111,7 +110,7 @@ class WorkspaceVenv:
 
     def sync(self, locked: bool = False, on_output: Callable[[str], None] | None = None) -> None:
         """Run uv sync in the workspace directory."""
-        args = ("sync", "--locked", "--native-tls") if locked else ("sync", "--native-tls")
+        args = ("sync", "--locked") if locked else ("sync",)
         cmd = uv_command(*args)
         env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(self._venv_dir)}
         _run_uv(cmd, on_output, cwd=str(self._workspace_dir), env=env)

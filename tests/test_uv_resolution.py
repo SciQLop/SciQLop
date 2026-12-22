@@ -1,10 +1,12 @@
 import os
 import shutil
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
-from SciQLop.components.workspaces.backend.uv import find_uv, uv_command
+from SciQLop.components.workspaces.backend.uv import _system_certs_option, find_uv, uv_command
+
+MODULE = "SciQLop.components.workspaces.backend.uv"
 
 
 class TestFindUv:
@@ -50,17 +52,29 @@ class TestFindUv:
 
 
 class TestUvCommand:
-    def test_uv_command_builds_list(self):
-        """uv_command should build a command list with args."""
-        with patch("SciQLop.components.workspaces.backend.uv.find_uv", return_value="/usr/bin/uv"):
+    @pytest.mark.parametrize("version, option", [
+        ("uv 0.4.30", "--native-tls"),
+        ("uv 0.10.9 (abc 2026-01-01)", "--native-tls"),
+        ("uv 0.11.0 (x86_64-unknown-linux-gnu)", "--system-certs"),
+        ("uv 0.14.0 (x86_64-unknown-linux-gnu)", "--system-certs"),
+        ("uv 1.0.0", "--system-certs"),
+        ("something else", "--system-certs"),
+    ])
+    def test_uv_command_trusts_the_system_certificates_whatever_the_uv(self, version, option):
+        """A company proxy's certificate is in the system store. uv 0.11 renamed the option, uv 0.14 refuses the
+        old name, and the uv on PATH can be any version."""
+        _system_certs_option.cache_clear()
+        with patch(f"{MODULE}.find_uv", return_value="/usr/bin/uv"), \
+                patch(f"{MODULE}.subprocess.run", return_value=Mock(stdout=version)):
             result = uv_command("venv", "--python", "3.12")
-        assert result == ["/usr/bin/uv", "venv", "--python", "3.12"]
+        _system_certs_option.cache_clear()
+        assert result == ["/usr/bin/uv", option, "venv", "--python", "3.12"]
 
-    def test_uv_command_no_args(self):
-        """uv_command with no args should return just the uv path."""
-        with patch("SciQLop.components.workspaces.backend.uv.find_uv", return_value="/usr/bin/uv"):
-            result = uv_command()
-        assert result == ["/usr/bin/uv"]
+    def test_uv_command_when_uv_cannot_say_its_version(self):
+        _system_certs_option.cache_clear()
+        with patch(f"{MODULE}.find_uv", return_value="/no/such/uv"):
+            assert uv_command("sync") == ["/no/such/uv", "--system-certs", "sync"]
+        _system_certs_option.cache_clear()
 
     def test_uv_command_raises_when_not_found(self):
         """uv_command should raise RuntimeError when uv is not found."""
