@@ -18,14 +18,24 @@ from SciQLop.components.agents.chat import (
 )
 
 
+def _text(text):
+    from acp.schema import TextContentBlock
+    return TextContentBlock(type="text", text=text)
+
+
 def _text_chunk(text):
-    from acp.helpers import update_agent_message_text
-    return update_agent_message_text(text)
+    from acp.schema import AgentMessageChunk
+    return AgentMessageChunk(session_update="agent_message_chunk", content=_text(text))
 
 
 def _thought_chunk(text):
-    from acp.helpers import update_agent_thought_text
-    return update_agent_thought_text(text)
+    from acp.schema import AgentThoughtChunk
+    return AgentThoughtChunk(session_update="agent_thought_chunk", content=_text(text))
+
+
+def _tool_content(block):
+    from acp.schema import ContentToolCallContent
+    return ContentToolCallContent(type="content", content=block)
 
 
 def _feed(stream, update):
@@ -64,11 +74,12 @@ def _activity(block):
 
 
 def test_tool_call_start_closes_text_and_emits_activity(tmp_path):
-    from acp import helpers
+    from acp.schema import ToolCallStart
     stream = AcpStreamTranslator(tmp_path)
     out = _feed(stream, _text_chunk("Working"))
-    out += _feed(stream, helpers.start_tool_call(
-        "tc1", "sciqlop_screenshot_panel", raw_input={"name": "P1"},
+    out += _feed(stream, ToolCallStart(
+        session_update="tool_call", tool_call_id="tc1",
+        title="sciqlop_screenshot_panel", raw_input={"name": "P1"},
     ))
     assert out[:2] == [
         TextBlock(text="Working", complete=False),
@@ -79,22 +90,23 @@ def test_tool_call_start_closes_text_and_emits_activity(tmp_path):
 
 
 def test_tool_progress_emits_result_only_block(tmp_path):
-    from acp import helpers
+    from acp.schema import ToolCallProgress
     stream = AcpStreamTranslator(tmp_path)
-    out = _feed(stream, helpers.update_tool_call(
-        "tc1", status="completed", raw_output="panel PNG captured",
+    out = _feed(stream, ToolCallProgress(
+        session_update="tool_call_update", tool_call_id="tc1",
+        status="completed", raw_output="panel PNG captured",
     ))
     assert len(out) == 1
     assert _activity(out[0]) == ("", {}, "panel PNG captured", "tc1")
 
 
 def test_tool_progress_with_image_writes_image_block(tmp_path):
-    from acp import helpers
+    from acp.schema import ImageContentBlock, ToolCallProgress
     stream = AcpStreamTranslator(tmp_path)
-    out = _feed(stream, helpers.update_tool_call(
-        "tc1",
-        content=[helpers.tool_content(helpers.text_block("screenshot")),
-                 helpers.tool_content(helpers.image_block("QUJD", "image/png"))],
+    out = _feed(stream, ToolCallProgress(
+        session_update="tool_call_update", tool_call_id="tc1",
+        content=[_tool_content(_text("screenshot")),
+                 _tool_content(ImageContentBlock(type="image", data="QUJD", mime_type="image/png"))],
     ))
     images = [b for b in out if isinstance(b, ImageBlock)]
     assert images
@@ -105,10 +117,11 @@ def test_tool_progress_with_image_writes_image_block(tmp_path):
 
 
 def test_untracked_updates_emit_nothing(tmp_path):
-    from acp import helpers
+    from acp.schema import AgentPlanUpdate, CurrentModeUpdate
     stream = AcpStreamTranslator(tmp_path)
-    assert _feed(stream, helpers.update_current_mode("yolo")) == []
-    assert _feed(stream, helpers.update_plan([])) == []
+    assert _feed(stream, CurrentModeUpdate(session_update="current_mode_update",
+                                           current_mode_id="yolo")) == []
+    assert _feed(stream, AgentPlanUpdate(session_update="plan", entries=[])) == []
 
 
 def test_end_to_end_against_consumer_contract(tmp_path):

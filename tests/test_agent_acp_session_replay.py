@@ -15,11 +15,14 @@ from SciQLop.components.agents.chat import ImageBlock
 
 
 def test_user_attached_image_survives_replay(tmp_path):
-    from acp import helpers
+    from acp.schema import AgentMessageChunk, ImageContentBlock, TextContentBlock, UserMessageChunk
     updates = [
-        helpers.update_user_message_text("here is a screenshot"),
-        helpers.update_user_message(helpers.image_block("QUJD", "image/png")),
-        helpers.update_agent_message_text("I see it."),
+        UserMessageChunk(session_update="user_message_chunk",
+                         content=TextContentBlock(type="text", text="here is a screenshot")),
+        UserMessageChunk(session_update="user_message_chunk",
+                         content=ImageContentBlock(type="image", data="QUJD", mime_type="image/png")),
+        AgentMessageChunk(session_update="agent_message_chunk",
+                          content=TextContentBlock(type="text", text="I see it.")),
     ]
     messages = replay_to_messages(updates, tmp_path)
     assert len(messages) == 2
