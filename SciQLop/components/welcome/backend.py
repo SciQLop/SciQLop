@@ -60,7 +60,7 @@ def release_offer(latest: str, running: str, workspace_dir: str) -> dict:
 
     "workspace": move the running workspace to ``version`` in place. "installer":
     download a new installer -- also when that cannot be told (offline, an
-    installer from before 0.14.2), or for a workspace following main.
+    installer from before 0.15.0), or for a workspace following main.
     """
     from SciQLop.components.workspaces.backend.workspace_project import is_dev_build_version
 

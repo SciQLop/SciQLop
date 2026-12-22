@@ -3367,7 +3367,7 @@ wheels = [
 
 [[package]]
 name = "sciqlop"
-version = "0.14.2.dev0"
+version = "0.15.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
@@ -3506,7 +3506,7 @@ requires-dist = [
     { name = "speasy", extras = ["blosc"], marker = "extra == 'all'", specifier = ">=1.11.0" },
     { name = "tomli-w" },
     { name = "tscat", marker = "extra == 'all'", specifier = ">=0.5.1" },
-    { name = "uv" },
+    { name = "uv", specifier = ">=0.11,<0.15" },
     { name = "uvicorn", marker = "extra == 'dev'", specifier = ">=0.30.0" },
 ]
 provides-extras = ["all", "dev"]

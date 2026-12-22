@@ -24,7 +24,7 @@ from .workspace_project import fetch_available_versions, is_dev_build_version
 
 log = logging.getLogger(__name__)
 
-# Set by sciqlop_launcher for the app it starts; installers before 0.14.2 don't.
+# Set by sciqlop_launcher for the app it starts; installers before 0.15.0 don't.
 LAUNCHER_VERSION_ENV = "SCIQLOP_LAUNCHER_VERSION"
 INSTALLER_DOWNLOAD_URL = "https://github.com/SciQLop/SciQLop/releases/latest"
 # PyPI's JSON has no field to carry the launcher minimum, so read the release's
