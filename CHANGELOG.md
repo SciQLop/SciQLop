@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+Fixes only, taken from the next version (0.15).
+
+### Installing and workspaces
+
+- SciQLop works with uv 0.14, which removed an option SciQLop passed to it: creating a workspace, and installing or removing a plugin, failed at once. Older uv versions still work.
+- `sciqlop` installed with pip starts without activating its venv first: it finds the uv installed beside it.
+- A workspace that lists a package as a path to a wheel file starts again.
+- "Restart now", opening another workspace and the store's restart now ask about unsaved catalog changes, like closing the window does. They used to quit directly and the edits were lost.
+
+### Agent chat
+
+- The opencode, Kimi and Antigravity chats start again. They install agent-client-protocol, whose version 1.0 removed a module SciQLop used. Versions 0.12 to 1.x now work.
+- An agent that fails to start no longer stops the other agent plugins from loading.
+
+### Plotting
+
+- Projection plots draw again for `panel.plot_data(t, xyz, plot_type=PlotType.Projection)` and for products with more than three components, such as an MMS position with its magnitude. They gave three empty panes with no error.
+- A panel template saved as YAML can be loaded again. Export it again: the YAML files written before still cannot be read.
+- Renaming a panel in Properties renames its tab, and `plot_panel()` finds it by its new name.
+- A `%%vp` cell no longer fails with "Internal C++ object (ProductsModel) already deleted".
+
+### macOS
+
+- A crash in a web page (welcome page, Plugin Store, agent chat) no longer closes SciQLop: web pages now run in their own process, as on Linux and Windows.
+
 ## v0.14.1 — 2026-10-06
 
 ### Virtual products
