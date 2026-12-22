@@ -1,6 +1,9 @@
 import os
+import re
 import shutil
+import subprocess
 import sys
+from functools import lru_cache
 from typing import List, Optional
 
 
@@ -31,15 +34,36 @@ def find_uv() -> Optional[str]:
     return _find_bundled_uv() or shutil.which("uv")
 
 
+def _uv_version(uv_path: str) -> Optional[tuple[int, int]]:
+    try:
+        said = subprocess.run([uv_path, "--version"], capture_output=True, text=True, timeout=30,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.match(r"uv (\d+)\.(\d+)", said)
+    return (int(found[1]), int(found[2])) if found else None
+
+
+@lru_cache
+def _system_certs_option(uv_path: str) -> str:
+    """The option that makes uv trust the system's certificates. uv 0.11 renamed it and uv 0.14 refuses the old
+    name; the uv on PATH is the user's, of any version."""
+    version = _uv_version(uv_path)
+    return "--native-tls" if version is not None and version < (0, 11) else "--system-certs"
+
+
 def uv_command(*args: str) -> List[str]:
     """Build a command list for invoking uv with the given arguments.
+
+    uv always trusts the system's certificates: a company proxy signs its traffic with its own root certificate,
+    which is only there. Without it uv refuses the connection.
 
     Raises RuntimeError if uv cannot be found.
     """
     uv_path = find_uv()
     if uv_path is None:
         raise RuntimeError("Could not find uv executable")
-    return [uv_path, *args]
+    return [uv_path, _system_certs_option(uv_path), *args]
 
 
 def error_detail(exc: Exception) -> str:

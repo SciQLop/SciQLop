@@ -103,7 +103,6 @@ class WorkspaceVenv:
             "venv",
             str(self._venv_dir),
             "--clear",
-            "--native-tls",
             "--python",
             get_python(),
         )
@@ -126,7 +125,7 @@ class WorkspaceVenv:
         ``--locked`` with ``--upgrade-package``, and an archive import's
         locked sync means to reproduce the shipped lock exactly anyway.
         """
-        args = ("sync", "--locked", "--native-tls") if locked else ("sync", "--native-tls")
+        args = ("sync", "--locked") if locked else ("sync",)
         if upgrade_package:
             args += ("--upgrade-package", upgrade_package)
         cmd = uv_command(*args)

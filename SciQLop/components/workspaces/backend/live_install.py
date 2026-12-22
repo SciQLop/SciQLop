@@ -16,11 +16,7 @@ from .workspace_project import _base_constraints, host_provided_overrides
 
 def install_cmd(specs: List[str], override_file: Optional[str] = None,
                 constraint_file: Optional[str] = None) -> List[str]:
-    """uv command to install *specs*, trusting the platform certificate store.
-
-    ``--native-tls`` lets uv use the OS certificate store, which is where a
-    corporate proxy's MITM root CA lives — without it uv rejects the proxy's
-    intercepted certificate and the install fails.
+    """uv command to install *specs*.
 
     ``--override``/``--constraint`` keep the install from pulling host-provided
     packages (SciQLop and the pinned base stack) from PyPI — without them uv
@@ -28,7 +24,7 @@ def install_cmd(specs: List[str], override_file: Optional[str] = None,
     dragging a mismatched SciQLop + pyside6/speasy/shiboken6 into the workspace
     venv, and can upgrade the Qt stack under the running process.
     """
-    args = ["pip", "install", "--native-tls", "--python", sys.executable]
+    args = ["pip", "install", "--python", sys.executable]
     if override_file:
         args += ["--override", override_file]
     if constraint_file:

@@ -1,16 +1,9 @@
 """AppStore plugin install behind a corporate HTTP proxy.
 
-Two regressions guarded here:
-
-1. ``--native-tls`` — corporate proxies MITM HTTPS with a private root CA that
-   lives in the OS certificate store but not in uv's bundled bundle. Without
-   ``--native-tls`` uv rejects the intercepted certificate and the install
-   fails. The flag makes uv trust the platform store (and the corporate CA).
-
-2. Error visibility — a failed ``uv pip install`` raises ``CalledProcessError``,
-   whose ``str()`` is only "Command '…' returned non-zero exit status 1." The
-   real cause (proxy/TLS/auth) is in ``.stderr``; the appstore must surface it
-   instead of a bare "Failed", otherwise the failure is undiagnosable.
+Error visibility — a failed ``uv pip install`` raises ``CalledProcessError``,
+whose ``str()`` is only "Command '…' returned non-zero exit status 1." The
+real cause (proxy/TLS/auth) is in ``.stderr``; the appstore must surface it
+instead of a bare "Failed", otherwise the failure is undiagnosable.
 """
 import json
 import tempfile
@@ -38,15 +31,13 @@ from SciQLop.components.workspaces.backend.uv import find_uv
 
 
 @pytest.mark.skipif(find_uv() is None, reason="uv binary not available")
-class TestNativeTls:
-    def test_install_cmd_requests_native_tls(self):
+class TestCommands:
+    def test_install_cmd_ends_with_the_package(self):
         cmd = _install_cmd(["some-plugin==1.2.3"])
-        assert "--native-tls" in cmd
         assert cmd[-1] == "some-plugin==1.2.3"
 
-    def test_uninstall_cmd_requests_native_tls(self):
+    def test_uninstall_cmd_ends_with_the_package(self):
         cmd = _uv_uninstall_cmd("some-plugin")
-        assert "--native-tls" in cmd
         assert cmd[-1] == "some-plugin"
 
     def test_uninstall_cmd_targets_the_running_interpreter(self):

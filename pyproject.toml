@@ -44,7 +44,7 @@ dependencies = [
     "pydantic",
     "pyyaml",
     "tomli_w",
-    "uv",
+    "uv>=0.11,<0.15",
 ]
 
 [project.optional-dependencies]

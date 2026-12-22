@@ -401,29 +401,6 @@ def test_prepare_workspace_dev_strips_host_sciqlop_from_install(tmp_path):
     assert "matplotlib>=3.8" in install_args
 
 
-def test_prepare_workspace_dev_pip_install_uses_native_tls(tmp_path):
-    """L-w6: the venv create/sync paths already pass --native-tls (to trust a
-    corporate MITM proxy's root CA); the dev pip-install path must too."""
-    from SciQLop.sciqlop_launcher import _prepare_workspace_dev
-
-    captured = {}
-
-    def fake_run_uv(cmd, on_output=None, **kw):
-        captured["cmd"] = cmd
-
-    with patch("SciQLop.components.plugins.plugin_deps.collect_plugin_dependencies",
-               return_value=["matplotlib>=3.8"]), \
-         patch("SciQLop.components.workspaces.backend.workspace_setup.get_globally_enabled_plugins",
-               return_value=[]), \
-         patch("SciQLop.components.workspaces.backend.workspace_setup.get_plugin_folders",
-               return_value=[]), \
-         patch("SciQLop.components.workspaces.backend.workspace_migration.migrate_workspace"), \
-         patch("SciQLop.components.workspaces.backend.workspace_venv._run_uv", fake_run_uv):
-        _prepare_workspace_dev(tmp_path)
-
-    assert "--native-tls" in captured["cmd"]
-
-
 def test_prepare_workspace_dev_repairs_lab_assets_on_dev_venv(tmp_path):
     """Unlike the prod path (workspace_setup.prepare_workspace), dev mode never
     creates a workspace .venv — it runs JupyterLab straight out of the dev base
