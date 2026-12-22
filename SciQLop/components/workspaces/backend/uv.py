@@ -25,13 +25,22 @@ def _find_bundled_uv() -> Optional[str]:
     return None
 
 
+def _find_installed_uv() -> Optional[str]:
+    """The uv pip installed with SciQLop. It is not on PATH when its venv isn't activated."""
+    try:
+        from uv import find_uv_bin
+        return find_uv_bin()
+    except (ImportError, FileNotFoundError):
+        return None
+
+
 def find_uv() -> Optional[str]:
     """Resolve the uv binary path.
 
-    Checks bundled locations first (AppImage, MSIX), then falls back to
-    shutil.which("uv").  Returns None if uv cannot be found.
+    Checks bundled locations first (AppImage, MSIX), then PATH, then the uv
+    installed beside SciQLop.  Returns None if uv cannot be found.
     """
-    return _find_bundled_uv() or shutil.which("uv")
+    return _find_bundled_uv() or shutil.which("uv") or _find_installed_uv()
 
 
 def _uv_version(uv_path: str) -> Optional[tuple[int, int]]:

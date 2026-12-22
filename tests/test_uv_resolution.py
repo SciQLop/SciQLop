@@ -46,9 +46,16 @@ class TestFindUv:
         env = os.environ.copy()
         env.pop("APPDIR", None)
         with patch.dict(os.environ, env, clear=True):
-            with patch("shutil.which", return_value=None):
+            with patch("shutil.which", return_value=None), patch("uv.find_uv_bin", side_effect=FileNotFoundError):
                 result = find_uv()
         assert result is None
+
+    def test_find_uv_beside_the_running_python(self, monkeypatch):
+        """`venv/bin/sciqlop` started without activating the venv: its bin folder is not on PATH, uv is in it."""
+        monkeypatch.delenv("APPDIR", raising=False)
+        monkeypatch.setattr("shutil.which", lambda name: None)
+        monkeypatch.setattr("uv.find_uv_bin", lambda: "/venv/bin/uv")
+        assert find_uv() == "/venv/bin/uv"
 
 
 class TestUvCommand:
