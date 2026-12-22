@@ -275,6 +275,48 @@
 
 - SciQLopPlots 0.49.0 (from 0.47.1), with Qt and PySide6 6.11.2 and PySide6-QtAds 5.1.1. A line plotted from one column can now be coloured by a third variable and shows a colour scale, like multi-column lines (SciQLopPlots#113). Plots of plain arrays, colour maps and waterfalls now fit their data when first shown. N-D projection plots can be saved as PNG, JPG, BMP or PDF.
 
+## v0.14.2 — 2026-12-22
+
+Fixes only, taken from the next version (0.15).
+
+### Installing and workspaces
+
+- SciQLop works with uv 0.14, which removed an option SciQLop passed to it: creating a workspace, and installing or removing a plugin, failed at once. Older uv versions still work.
+- `sciqlop` installed with pip starts without activating its venv first: it finds the uv installed beside it.
+- A workspace that lists a package as a path to a wheel file starts again.
+- Adding a newer wheel of a package to a workspace replaces the older one, and two packages given by URL are both kept.
+- "Restart now", opening another workspace and the store's restart now ask about unsaved catalog changes, like closing the window does. They used to quit directly and the edits were lost.
+
+### Catalogs
+
+- Quitting SciQLop while a catalog operation was still running (opening the catalog database at startup, a save) made it crash on exit. It now waits for that operation to finish.
+- SciQLop could crash a moment after the "Events without a catalog" dialog was closed while a deletion was still running.
+- A local catalog operation that failed in the background was never reported, and it blocked catalog refreshes until restart. The failure now shows right away, and the catalogs keep refreshing.
+
+### Agent chat
+
+- The opencode, Kimi and Antigravity chats start again. They install agent-client-protocol, whose version 1.0 removed a module SciQLop used. Versions 0.12 to 1.x now work.
+- An agent that fails to start no longer stops the other agent plugins from loading.
+
+### Plotting
+
+- Projection plots draw again for `panel.plot_data(t, xyz, plot_type=PlotType.Projection)` and for products with more than three components, such as an MMS position with its magnitude. They gave three empty panes with no error.
+- A panel template saved as YAML can be loaded again, including the files written by earlier versions.
+- Moving the mouse over a plot no longer closes SciQLop when a text item sits far outside the view, for example at a time with no data (#151).
+- `TimeRange(start, stop)` accepts `np.datetime64` of any unit. Before, units coarser than nanoseconds raised `TypeError`, and nanoseconds were read as seconds, which put the range billions of years away (#150).
+- Renaming a panel in Properties renames its tab, and `plot_panel()` finds it by its new name.
+- Closing a panel no longer crashes SciQLop while it shows a spectrogram computed in another process (an out-of-process virtual product) that is still being drawn.
+- A `%%vp` cell no longer fails with "Internal C++ object (ProductsModel) already deleted".
+
+### macOS
+
+- A crash in a web page (welcome page, Plugin Store, agent chat) no longer closes SciQLop: web pages now run in their own process, as on Linux and Windows.
+- On recent macOS versions, SciQLop could crash when the mouse cursor changed to the wait or move cursor. That was a bug in Qt 6.11.1.
+
+### Dependencies
+
+- SciQLopPlots 0.50.1 (from 0.47.1), with Qt and PySide6 6.11.2 and PySide6-QtAds 5.1.1. A line plotted from one column can now be coloured by a third variable and shows a colour scale, like multi-column lines (SciQLopPlots#113). Plots of plain arrays, colour maps and waterfalls now fit their data when first shown. N-D projection plots can be saved as PNG, JPG, BMP or PDF.
+
 ## v0.14.1 — 2026-10-06
 
 ### Virtual products
