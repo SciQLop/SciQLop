@@ -92,11 +92,12 @@ def test_three_debug_panels_share_vertical_space(qtbot, qapp, main_window):
     if splitter is None or splitter.count() < 2:
         pytest.skip("No vertical splitter found (single debug panel area)")
 
-    sizes = splitter.sizes()
-    total = sum(sizes)
-    if total == 0:
+    if sum(splitter.sizes()) == 0:
         pytest.skip("Splitter has zero height (headless without geometry)")
 
-    ratios = [s / total for s in sizes]
-    for r in ratios:
-        assert 0.15 <= r <= 0.55, f"Panel height ratio {r:.2f} not roughly equal"
+    def heights_are_roughly_equal():
+        sizes = splitter.sizes()
+        assert all(0.15 <= size / sum(sizes) <= 0.55 for size in sizes), f"Panel heights not roughly equal: {sizes}"
+
+    # QtAds lays a new dock out on the next pass of the event loop.
+    qtbot.waitUntil(heights_are_roughly_equal, timeout=2000)
