@@ -9,6 +9,7 @@ Fixes only, taken from the next version (0.15).
 - SciQLop works with uv 0.14, which removed an option SciQLop passed to it: creating a workspace, and installing or removing a plugin, failed at once. Older uv versions still work.
 - `sciqlop` installed with pip starts without activating its venv first: it finds the uv installed beside it.
 - A workspace that lists a package as a path to a wheel file starts again.
+- Adding a newer wheel of a package to a workspace replaces the older one, and two packages given by URL are both kept.
 - "Restart now", opening another workspace and the store's restart now ask about unsaved catalog changes, like closing the window does. They used to quit directly and the edits were lost.
 
 ### Agent chat
