@@ -101,6 +101,18 @@ def _read_max_zoom(panel) -> float | None:
     return None
 
 
+def _load_yaml(text: str):
+    """Templates saved before 0.14.2 wrote ranges as !!python/tuple, which
+    safe_load rejects; read those as plain lists."""
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_constructor("tag:yaml.org,2002:python/tuple", Loader.construct_sequence)
+    return yaml.load(text, Loader=Loader)
+
+
 class PanelTemplate(BaseModel):
     name: str
     description: str = ""
@@ -118,8 +130,7 @@ class PanelTemplate(BaseModel):
         if p.suffix == '.json':
             t = PanelTemplate.model_validate_json(text)
         elif p.suffix in ('.yaml', '.yml'):
-            import yaml
-            t = PanelTemplate.model_validate(yaml.safe_load(text))
+            t = PanelTemplate.model_validate(_load_yaml(text))
         else:
             raise ValueError(f"Unsupported file extension: {p.suffix}")
         t._source_path = str(p.resolve())

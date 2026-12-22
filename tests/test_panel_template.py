@@ -95,6 +95,16 @@ class TestFileIO:
         loaded = PanelTemplate.from_file(path)
         assert loaded.plots[0].y_axis.range == (0.1, 100.0)
 
+    def test_yaml_exported_by_0_14_1_loads(self, tmp_path):
+        """0.14.1 dumped the python objects, so ranges are !!python/tuple in its files."""
+        import yaml
+        t = _minimal_template(plots=[PlotModel(products=[ProductModel(path="amda/imf")],
+                                               y_axis=AxisModel(log=True, range=(0.1, 100.0)))])
+        path = tmp_path / "old.yaml"
+        path.write_text(yaml.dump(t.model_dump(), default_flow_style=False, sort_keys=False))
+        assert "!!python/tuple" in path.read_text()
+        assert PanelTemplate.from_file(str(path)).plots[0].y_axis.range == (0.1, 100.0)
+
     def test_save_and_load_yml(self, tmp_path):
         t = _minimal_template(name="yml_test")
         path = str(tmp_path / "test.yml")

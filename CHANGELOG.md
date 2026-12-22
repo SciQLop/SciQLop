@@ -20,7 +20,7 @@ Fixes only, taken from the next version (0.15).
 ### Plotting
 
 - Projection plots draw again for `panel.plot_data(t, xyz, plot_type=PlotType.Projection)` and for products with more than three components, such as an MMS position with its magnitude. They gave three empty panes with no error.
-- A panel template saved as YAML can be loaded again. Export it again: the YAML files written before still cannot be read.
+- A panel template saved as YAML can be loaded again, including the files written by earlier versions.
 - Renaming a panel in Properties renames its tab, and `plot_panel()` finds it by its new name.
 - A `%%vp` cell no longer fails with "Internal C++ object (ProductsModel) already deleted".
 
