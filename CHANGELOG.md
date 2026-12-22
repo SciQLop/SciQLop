@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.14.2 — 2026-12-22
 
 Fixes only, taken from the next version (0.15).
 
