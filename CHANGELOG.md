@@ -53,6 +53,7 @@
 - The session log now holds SciQLop's own log lines: warnings, errors and the memory lines. They only reached the Logs pane before, so a crash report never saw them.
 - The launcher, which waits beside SciQLop all session, uses about 170 MB less memory: it no longer loads speasy and matplotlib.
 - SciQLop works with uv 0.14, which removed an option SciQLop passed to it: creating a workspace, and installing or removing a package or a plugin, failed at once. Any older uv works too.
+- `sciqlop` installed with pip starts without activating its venv first: it finds the uv installed beside it.
 - `SCIQLOP_STARTUP_TIMINGS=1` also says how much memory each startup step took.
 - Plots: "Edit attributes…" in a catalog event's menu opens a proper editor: label, start and stop at the top, then one row per attribute, each with its own editor (as in the catalog browser's table) and a button to remove it. "Add attribute" takes a name and a type, with the same rules as the browser. Nothing is saved until "Save event"; Cancel or Escape leaves the event as it was, and asks first if something was changed. Where the event can't be changed, the editor says why and only shows it.
 - Plots: the Menu key, or Shift+F10, opens the menu of the catalog event selected on a plot (click its span to select it): the same menu as a right-click on the span. It opens at the mouse when the mouse is over the event, else at the span. With no event selected, these keys do what they did before. The Menu key can be changed in the keyboard shortcuts settings.
