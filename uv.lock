@@ -3246,7 +3246,7 @@ wheels = [
 
 [[package]]
 name = "sciqlop"
-version = "0.14.2.dev0"
+version = "0.14.2"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
