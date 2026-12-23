@@ -1,16 +1,14 @@
 import asyncio
 import os
-import time
 import traceback
 from typing import List, Optional
 from PySide6.QtGui import QIcon
-import threading
 import speasy as spz
-from speasy.core.inventory.indexes import ParameterIndex, ComponentIndex, CatalogIndex, TimetableIndex, ArgumentListIndex
+from speasy.core.inventory.indexes import ArgumentListIndex
 from speasy.products import SpeasyVariable
 
 from SciQLop.user_api.knobs import KnobSpec, ChoiceKnob, IntKnob, FloatKnob, BoolKnob, StringKnob
-from SciQLop.components.theming import register_icon, get_icon
+from SciQLop.components.theming import register_icon
 from SciQLop.components import sciqlop_logging
 from SciQLop.core.enums import ParameterType, GraphType
 from SciQLop.components.plotting.backend.data_provider import DataProvider, DataOrder
@@ -20,7 +18,7 @@ from SciQLop.core.source_kinds import SPEASY
 from SciQLop.core.istp_hints import istp_metadata_to_hints
 from SciQLop.core.speasy_hints import variable_as_istp_meta, jsonable_meta
 from SciQLop import __version__ as sciqlop_version
-from SciQLopPlots import ProductsModel, ProductsModelNode, ProductsModelNodeType
+from SciQLopPlots import ProductsModel, ProductsModelNode
 
 log = sciqlop_logging.getLogger(__name__)
 
@@ -38,45 +36,12 @@ def _register_icons():
     register_icon("uiowaephtool", QIcon(f"{__here__}/../../resources/icons/Iowa_Hawkeyes_logo.svg"))
 
 
-# speasy's ProviderInventory._register_nodes walks the provider inventory tree
-# recursively. Deep trees can exhaust the C stack (SIGSEGV), and cyclic
-# back-references in the inventory make it recurse forever. Replace it with an
-# iterative, cycle-safe traversal before we trigger provider initialisation.
-_speasy_register_nodes_patched = False
-
-
-def _patch_speasy_inventory_registration():
-    global _speasy_register_nodes_patched
-    if _speasy_register_nodes_patched:
-        return
-    from speasy.core.inventory import ProviderInventory, SpeasyIndex
-
-    def _register_nodes_iterative(self, node):
-        stack = [node]
-        visited = set()
-        while stack:
-            current = stack.pop()
-            if not isinstance(current, SpeasyIndex):
-                continue
-            node_id = id(current)
-            if node_id in visited:
-                continue
-            visited.add(node_id)
-            for child in current.__dict__.values():
-                self._type_lookup.get(type(child), lambda _: None)(child)
-                stack.append(child)
-
-    ProviderInventory._register_nodes = _register_nodes_iterative
-    _speasy_register_nodes_patched = True
-
-
 # Trajectory providers: x/y/z position time series whose per-request options
 # (coordinate frame) are top-level `spz.get_data` kwargs rather than AMDA-style
 # `product_inputs`. speasy doesn't model those options as ArgumentListIndex,
 # so the knobs are synthesized here; the table maps knob name → converter to
 # the value speasy expects. 3DView's `sampling` is deliberately not exposed:
 # the speasy proxy drops it, so it would silently do nothing.
-_TRAJECTORY_PROVIDERS = ("ssc", "UiowaEphTool", "cdpp3dview")
 _PROVIDER_KWARGS = {
     "ssc": {"coordinate_system": str},
     "cdpp3dview": {"coordinate_frame": str},
@@ -177,173 +142,6 @@ def _argument_to_knob(arg) -> Optional[KnobSpec]:
         return StringKnob(name=key, label=label,
                           default=str(default) if default is not None else "")
     return None
-
-
-def _current_thread_id():
-    return threading.get_native_id()
-
-
-class ThreadStorage:
-    """Drop-in replacement for threading.local() that survives thread death.
-
-    Works around https://github.com/grantjenks/python-diskcache/issues/295:
-    diskcache stores per-thread SQLite connections on `_cache._data._local`,
-    and recycled pool threads (same native id, fresh threading.local state)
-    cause connection thrash and SQLite lock races. Keying off
-    threading.get_native_id() in a process-global dict lets the connection
-    persist across thread death and be reused.
-
-    diskcache only sets `pid` and `con` here — that's all the surface needed.
-    """
-
-    def __init__(self):
-        object.__setattr__(self, "_storage", {})
-
-    def __getattr__(self, item):
-        return self._storage.get(_current_thread_id(), {}).get(item)
-
-    def __setattr__(self, key, value):
-        self._storage.setdefault(_current_thread_id(), {})[key] = value
-
-    def __delattr__(self, key):
-        self._storage.get(_current_thread_id(), {}).pop(key, None)
-
-
-def get_components(param: ParameterIndex) -> Optional[List[str]]:
-    import ast
-    if param.spz_provider() == 'amda':
-        components = list(
-            map(lambda p: p.spz_name(), filter(lambda n: type(n) is ComponentIndex, param.__dict__.values())))
-        if len(components) > 0:
-            return components
-        elif hasattr(param, 'display_type') and param.display_type.lower() == 'timeseries':
-            return [param.spz_name()]
-    if hasattr(param, 'LABL_PTR_1'):
-        if type(param.LABL_PTR_1) is str:
-            try:
-                return ast.literal_eval(param.LABL_PTR_1)
-            except (ValueError, SyntaxError):
-                return param.LABL_PTR_1.split(',')
-        elif type(param.LABL_PTR_1) is list:
-            return param.LABL_PTR_1
-    if hasattr(param, 'LABLAXIS') and type(param.LABLAXIS) is str:
-        if param.LABLAXIS.startswith('['):
-            return param.LABLAXIS.split(',')
-        return [param.LABLAXIS]
-    if param.spz_provider() in _TRAJECTORY_PROVIDERS:
-        return ['x', 'y', 'z']
-    return [param.spz_name()]
-
-
-def count_components(param: ParameterIndex, labels: Optional[List[str]]):
-    if labels is not None:
-        return len(labels)
-    if hasattr(param, "size"):
-        return int(param.size)
-    if hasattr(param, 'array_dimension') and param.array_dimension != "":
-        return int(param.array_dimension.split(':')[-1])
-    return 0
-
-
-def data_serie_type(param: ParameterIndex, components: Optional[List[str]] = None):
-    """``components``: get_components(param), when the caller already has them."""
-    if hasattr(param, "display_type"):
-        display_type = param.display_type
-    elif hasattr(param, "DISPLAY_TYPE"):
-        display_type = param.DISPLAY_TYPE
-    elif param.spz_provider() in _TRAJECTORY_PROVIDERS:
-        display_type = 'timeseries'
-    else:
-        display_type = None
-    components_cnt = count_components(param, components if components is not None else get_components(param))
-    if display_type is not None or components_cnt != 0:
-        if (display_type or '').lower().strip().startswith('spectrogram'):
-            return ParameterType.Spectrogram
-        else:
-            if components_cnt == 0 or components_cnt == 1:
-                return ParameterType.Scalar
-            if components_cnt == 3:
-                return ParameterType.Vector
-            return ParameterType.Multicomponents
-    if 'amda' in param.spz_provider().lower():
-        return ParameterType.Multicomponents  # should be a safe backup
-    return ParameterType.NotAParameter
-
-
-def get_node_meta(node):
-    meta = {}
-    for name, child in node.__dict__.items():
-        if name.startswith("_"):
-            continue
-        if isinstance(child, (str, int, float)):
-            meta[name] = child
-        elif isinstance(child, (list, tuple)) and all(
-            isinstance(v, (str, int, float)) for v in child
-        ):
-            meta[name] = list(child)
-    return meta
-
-
-def make_product(name, node: ParameterIndex, provider, instrument_description: str = ""):
-    components = get_components(node)
-    p_type = data_serie_type(node, components)
-    meta = get_node_meta(node)
-    meta["uid"] = node.spz_uid()
-    meta["components"] = components
-    meta["provider"] = node.spz_provider()
-    meta["speasy_id"] = f"{node.spz_provider()}/{node.spz_uid()}"
-    meta["stable_id"] = meta["speasy_id"]
-    if instrument_description:
-        meta["instrument_description"] = instrument_description
-    return ProductsModelNode(name, provider, meta, ProductsModelNodeType.PARAMETER, p_type)
-
-
-def explore_nodes(inventory_node, product_node: ProductsModelNode, provider, instrument_description: str = ""):
-    """instrument_description accumulates every ancestor folder's own
-    "description" (mission/spacecraft/instrument/dataset) down to each leaf.
-    CDAWeb leaf metadata (CATDESC/FIELDNAM) only ever spells out an
-    instrument's full name inconsistently -- e.g. MMS's Search Coil
-    Magnetometer leaves say only "SCM" -- while speasy's own inventory
-    already carries the spelled-out name on the ancestor SCM folder node,
-    previously used only for that folder's own tooltip and otherwise
-    discarded. Folding it into the leaf's metadata makes it searchable."""
-    for _ in _explore_steps(inventory_node, product_node, provider, instrument_description):
-        pass
-
-
-# Read by scenes.frames for frame rotations (as "cdpp3dview/Transforms/<frame>"): 3x3 matrices, nothing to plot.
-_NOT_PRODUCTS = ("cdpp3dview/Transforms/",)
-
-
-def _not_a_product(index) -> bool:
-    return f"{index.spz_provider()}/{index.spz_uid()}".startswith(_NOT_PRODUCTS)
-
-
-def _explore_steps(inventory_node, product_node: ProductsModelNode, provider, instrument_description: str = ""):
-    """explore_nodes, pausing after each product and folder: see _in_slices."""
-    for name, child in inventory_node.__dict__.items():
-        if name and child:
-            if hasattr(child, "name") and child.name != "AMDA":
-                name = child.name
-            if isinstance(child, (CatalogIndex, TimetableIndex)):
-                continue
-            elif isinstance(child, ParameterIndex):
-                if _not_a_product(child):
-                    continue
-                product_node.add_child(make_product(
-                    name, child, provider=provider,
-                    instrument_description=instrument_description))
-                yield
-            elif hasattr(child, "__dict__"):
-                desc = getattr(child, "desc", None) or getattr(child, "description", None)
-                meta = {"description": desc} if desc else {}
-                cur_prod = ProductsModelNode(name, meta)
-                child_instrument_description = (
-                    f"{instrument_description} {desc}".strip() if desc else instrument_description)
-                yield from _explore_steps(child, cur_prod, provider, child_instrument_description)
-                if cur_prod.children_count() > 0:
-                    product_node.add_child(cur_prod)
-                yield
 
 
 def _resolve_iso_range(graph) -> tuple:
@@ -457,6 +255,8 @@ DATA_ARCHIVE_DESCRIPTIONS = {
     "archive": "Local archive files",
     "cdpp3dview": "3DView (CDPP) orbits and ephemeris",
     "uiowaephtool": "University of Iowa ephemeris tool",
+    "hapi": "HAPI servers",
+    "virtual": "Speasy's virtual products",
 }
 
 
@@ -469,32 +269,28 @@ _ARCHIVE_ICONS = {
     "archive": "archive",
     "uiowaephtool": "uiowaephtool",
 }
-_SLICE_S = 0.02
 
 
-async def fill_in_products(providers, start_provider, tree, under: list[str]) -> None:
-    """Start each speasy provider in a worker, one after another (speasy starts them under one lock),
-    and add each archive to the products tree as soon as its inventory is in *tree*."""
-    loop, shown = asyncio.get_running_loop(), set()
+def mount_products() -> None:
+    """Show Speasy's own inventory in the products tree. It is read in place: what Speasy adds later, a provider that
+    just started or a virtual product, shows by itself."""
+    from speasy.core.inventory.backend import is_native
+    if not is_native():
+        raise RuntimeError("Speasy's inventory is not in its native store, SciQLop can't show it: "
+                           "speasy-inventory-store is missing, or speasy was used before SciQLop started")
+    from speasy.core.inventory.native import INVENTORY
+    archives = {name: {"description": description, "icon": _ARCHIVE_ICONS.get(name, "")}
+                for name, description in DATA_ARCHIVE_DESCRIPTIONS.items()}
+    ProductsModel.instance().mount_inventory(["speasy"], INVENTORY, "Speasy", archives)
+    ProductsModel.node(["speasy"]).set_icon("speasy")
+
+
+async def start_providers(providers, start_provider) -> None:
+    """In a worker, one after another: speasy starts them under one lock."""
+    loop = asyncio.get_running_loop()
     for provider in providers:
         with startup_timing.phase(f"speasy provider {provider} started (in a worker)"):
             await loop.run_in_executor(None, _start, start_provider, provider)
-        for name, inventory in _new_archives(tree, shown):
-            with startup_timing.phase(f"speasy archive {name} in the products tree (in slices)"):
-                node = _archive_root(name)
-                await _in_slices(_explore_steps(inventory, node, provider="Speasy"))
-                ProductsModel.instance().add_node(under, node)
-
-
-def fill_in_products_now(providers, start_provider, tree, under: list[str]) -> None:
-    """fill_in_products when no event loop runs (the test suite builds its window outside one)."""
-    shown = set()
-    for provider in providers:
-        _start(start_provider, provider)
-        for name, inventory in _new_archives(tree, shown):
-            node = _archive_root(name)
-            explore_nodes(inventory, node, provider="Speasy")
-            ProductsModel.instance().add_node(under, node)
 
 
 def _start(start_provider, provider) -> None:
@@ -502,29 +298,6 @@ def _start(start_provider, provider) -> None:
         start_provider(provider)
     except Exception:
         log.error(f"speasy provider {provider} did not start: {traceback.format_exc()}")
-
-
-def _new_archives(tree, shown: set):
-    """The archives of *tree* not yet in *shown*, which they join."""
-    for name, inventory in list(vars(tree).items()):
-        if name not in shown:
-            shown.add(name)
-            yield name, inventory
-
-
-def _archive_root(name) -> ProductsModelNode:
-    description = DATA_ARCHIVE_DESCRIPTIONS.get(name)
-    return ProductsModelNode(name, metadata={"description": description} if description else {},
-                             icon=_ARCHIVE_ICONS.get(name))
-
-
-async def _in_slices(steps) -> None:
-    """Give the GUI its turn every _SLICE_S: cdaweb alone is 50 000 products, about 2 s of work."""
-    deadline = time.perf_counter() + _SLICE_S
-    for _ in steps:
-        if time.perf_counter() > deadline:
-            await asyncio.sleep(0)
-            deadline = time.perf_counter() + _SLICE_S
 
 
 def _speasy_index(speasy_id):
@@ -573,15 +346,16 @@ class SpeasyPlugin(DataProvider):
                                           owns_fetched_variables=True)
         import speasy.core.http as http
         http.USER_AGENT = f"SciQLop/{sciqlop_version}/{http.USER_AGENT}"
-        _patch_speasy_inventory_registration()
         self._catalog_provider = None
         self._loading = None
-        ProductsModel.instance().add_node([], ProductsModelNode("speasy", icon="speasy"))
+        mount_products()
         if _event_loop_runs():
             self._loading = asyncio.ensure_future(self._load_products())  # asyncio keeps tasks weakly
             products_loading.start(_PLUGIN_NAME)
         else:
-            fill_in_products_now(*self._speasy_providers(), under=["speasy"])
+            providers, start_provider = self._speasy_providers()
+            for provider in providers:
+                _start(start_provider, provider)
             self._catalog_provider = _speasy_catalog_provider()
 
     def close(self):
@@ -592,7 +366,7 @@ class SpeasyPlugin(DataProvider):
     async def _load_products(self):
         """After the window shows: a server that is slow or down (5 tries of 5 s each) held it back."""
         try:
-            await fill_in_products(*self._speasy_providers(), under=["speasy"])
+            await start_providers(*self._speasy_providers())
             self._catalog_provider = _speasy_catalog_provider()
         finally:
             products_loading.finish(_PLUGIN_NAME)
@@ -601,7 +375,7 @@ class SpeasyPlugin(DataProvider):
     @staticmethod
     def _speasy_providers():
         from speasy.core.requests_scheduling.request_dispatch import init_provider, registered_providers
-        return list(registered_providers()), init_provider, spz.inventories.tree
+        return list(registered_providers()), init_provider
 
     def _resolve_index(self, product):
         if hasattr(product, "metadata"):
@@ -715,8 +489,6 @@ class SpeasyPlugin(DataProvider):
 
 
 def load(*args):
-    from speasy.core.cache import _cache
-    _cache._data._local = ThreadStorage()
     _register_icons()
     plugin = SpeasyPlugin()
     _register_plot_backend()

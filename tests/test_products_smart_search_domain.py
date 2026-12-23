@@ -40,6 +40,7 @@ def test_domain_notifies_registry_on_products_model_changes():
         fake_products_model.rowsInserted.connect.assert_called_once()
         fake_products_model.rowsRemoved.connect.assert_called_once()
         fake_products_model.modelReset.connect.assert_called_once()
+        fake_products_model.inventory_changed.connect.assert_called_once()
 
         on_changed = fake_products_model.rowsInserted.connect.call_args[0][0]
         on_changed()

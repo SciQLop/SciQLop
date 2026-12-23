@@ -47,6 +47,13 @@
 - Smart catalogues and links are read again in the background after an edit: in a big project an edit no longer freezes SciQLop for a moment (about a third of a second with 100 000 events and five smart catalogues). Needs cocat-rs 0.10.2.
 - Several SciQLop windows can run at once. A project kept on this computer is open in one window at a time: the others show it as "open in another SciQLop window". Right-click it > Release in the window that has it, then > Open here in the other one. A window that crashes frees its projects. Projects on the CoCat server stay live in every window that is signed in; a second window downloads them again at each start, and shows them only while it is connected to the server. The tscat import runs once, even when two windows start together.
 
+### Products
+
+- SciQLop starts with far less memory, and its products are ready sooner: the products tree now reads Speasy's inventory in place instead of copying it. On a Linux machine with every archive on, the memory after the start goes from 3.5 GB to 0.9 GB, and the products are complete 3.5 s after the start instead of 11.4 s (inventories already in Speasy's cache). Paths, names and tooltips are the same.
+- The products tree follows Speasy: an inventory refreshed or a Speasy virtual product registered in a notebook shows at once. Plots keep working and open folders stay open.
+- Searching the products no longer freezes the window: the search runs in the background, and creates no node. Products with the same score can come in another order than before.
+- Plugins: `speasy_provider.explore_nodes`, `make_product` and `get_components` are gone. A plugin that rebuilt an archive's nodes after changing Speasy's inventory has nothing to do any more.
+
 ### Fixes before the release
 
 - Properties: the adjustable inputs of a virtual product show their names again. In a pane of the usual width only the values were left.

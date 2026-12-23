@@ -65,7 +65,8 @@ capsule `__inventory_db_c_api__`; the header `inventory_db.h` is vendored. No li
 
 ### SciQLop
 
-- The launcher sets `SPEASY_INVENTORIES_BACKEND=native`.
+- `sciqlop_app.py` sets `SPEASY_INVENTORIES_BACKEND=native` before Speasy is imported. Not the launcher: an older
+  installed launcher can start a newer SciQLop.
 - The Speasy plugin mounts the inventory at `speasy` instead of running `explore_nodes`; it answers `load_requested`
   in a worker.
 - Virtual products, scenes and models go through `add_product_node`, in one place. They move to an inventory of
@@ -90,7 +91,8 @@ Releases in order: Speasy (after #466), SciQLopPlots, then SciQLop raises both m
 
 - `ProductsModel.node(path)` creates nodes now, so a call from another thread is no longer a plain read. List the
   callers before step 3 (done in C++: another thread gets the nodes that exist, and creates none); such a call must hop to the model's thread or be refused, never create.
-- A refresh replaces an archive's rows: what was open below closes. Re-open by path afterwards.
-- A Python wrapper kept on a store-backed node dies with a refresh, as with `remove_node` today.
+- A refresh gives an archive new ids. Its nodes follow by name, so plots keep their product and folders stay open; a
+  Python wrapper only dies with a product that is gone, as with `remove_node`.
+- `node(path)` applies the pending changes first: what was just published is found, as after `add_node`.
 - `Qt` asks for all children of a folder with 10,000 datasets when it opens: nodes are created for one level only.
 - Old Speasy without the native backend: not supported by the new SciQLop, no second code path.

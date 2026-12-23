@@ -17,13 +17,14 @@ from datetime import datetime
 from typing import Iterable, Optional
 from urllib.parse import parse_qs, urlsplit
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QEventLoop, QUrl
 from PySide6.QtGui import QDesktopServices
-from SciQLopPlots import ProductsModel
+from SciQLopPlots import ProductsFlatFilterModel, ProductsModel
 
 from SciQLop.components import sciqlop_logging
 from SciQLop.core.menus import PANEL_EXPORT, MENUS, MenuEntry
 from SciQLop.core.source_kinds import SPEASY, source_kind
+from SciQLop.components.products.search import matching_paths
 from SciQLop.components.plotting.panel_template import (
     AxisModel, PanelTemplate, PlotModel, ProductModel, TimeRangeModel,
 )
@@ -134,24 +135,15 @@ def _is_plot_config(config) -> bool:
     return any(isinstance(p, dict) and p.get("products") for p in config["plots"])
 
 
-def speasy_product_paths(speasy_ids: Iterable[str], root=None) -> dict[str, list[str]]:
-    """Map each speasy id (``provider/uid``) to its product-tree path, in one
-    walk of the Speasy subtree. Ids not in the tree are absent from the result.
+def speasy_product_paths(speasy_ids: Iterable[str]) -> dict[str, list[str]]:
+    """Map each speasy id (``provider/uid``) to its product-tree path. Ids not in the tree are absent from the result.
 
-    simplify: linear walk of the whole Speasy tree (~85k nodes, ~0.15 s);
-    index speasy_id → node in the provider if this ever runs on a hot path.
-    """
-    wanted = set(speasy_ids)
-    root = root if root is not None else ProductsModel.node(["speasy"])
-    found: dict[str, list[str]] = {}
-    stack = [root] if root is not None else []
-    while stack and len(found) < len(wanted):
-        node = stack.pop()
-        speasy_id = node.metadata("speasy_id")
-        if speasy_id in wanted:
-            found[speasy_id] = list(node.path())
-        stack.extend(node.children_nodes())
-    return found
+    The search answers from the inventory: walking the tree would create its 85,000 nodes. The user's clicks wait, so
+    the panel being rebuilt can't be closed meanwhile."""
+    flat = ProductsFlatFilterModel(ProductsModel.instance())
+    found = {i: matching_paths(flat, f'speasy_id:"{i}"', 1, flags=QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+             for i in set(speasy_ids)}
+    return {i: paths[0] for i, paths in found.items() if paths}
 
 
 def apply_proxy_config(panel, config: dict) -> list[str]:

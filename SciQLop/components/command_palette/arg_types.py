@@ -47,38 +47,13 @@ class ProductArg(CommandArg):
         return self.filtered_completions("", context, 50) or []
 
     def filtered_completions(self, query: str, context: dict, max_results: int) -> list[Completion]:
-        from SciQLopPlots import QueryParser, ProductsModel
-        from PySide6.QtWidgets import QApplication
+        from SciQLopPlots import ProductsModel
+        from SciQLop.components.products.search import matching_paths
 
-        flat = self._ensure_flat_model()
-        flat.set_query(QueryParser.parse(query))
-
-        app = QApplication.instance()
-        if app:
-            prev_count = -1
-            stable_rounds = 0
-            for _ in range(500):
-                app.processEvents()
-                cur = flat.rowCount()
-                if cur == prev_count:
-                    stable_rounds += 1
-                    if stable_rounds >= 3:
-                        break
-                else:
-                    stable_rounds = 0
-                    prev_count = cur
-
-        items = []
-        count = min(flat.rowCount(), max_results)
-        if count > 0:
-            indexes = [flat.index(i, 0) for i in range(count)]
-            mime = flat.mimeData(indexes)
-            if mime and mime.text():
-                for path_text in mime.text().strip().split("\n"):
-                    product_path = tree_product_path(path_text)
-                    description = _node_stable_id(ProductsModel, product_path)
-                    items.append(Completion(value=product_path, display=product_path, description=description))
-        return items
+        paths = [tree_product_path("//".join(path))
+                 for path in matching_paths(self._ensure_flat_model(), query, max_results)]
+        return [Completion(value=path, display=path, description=_node_stable_id(ProductsModel, path))
+                for path in paths]
 
 
 def catalog_arg_value(provider_name: str, catalog_uuid: str) -> str:

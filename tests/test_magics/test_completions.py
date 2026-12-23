@@ -66,39 +66,25 @@ class TestParseTime:
 
 
 class TestCompleteProducts:
-    @patch("SciQLopPlots.ProductsFlatFilterModel")
-    @patch("SciQLopPlots.ProductsModel")
-    @patch("PySide6.QtWidgets.QApplication")
-    def test_returns_product_paths(self, mock_qapp, mock_pm, mock_flat_cls):
+    def test_returns_product_paths(self, qapp):
+        from SciQLopPlots import ParameterType, ProductsModel, ProductsModelNode, ProductsModelNodeType
         from SciQLop.user_api.magics.completions import _complete_products
 
-        mock_flat = MagicMock()
-        mock_flat_cls.return_value = mock_flat
-        mock_flat.rowCount.return_value = 2
+        folder = ProductsModelNode("completion_test")
+        for name in ("zorglub_a", "zorglub_b"):
+            folder.add_child(ProductsModelNode(name, "p", {}, ProductsModelNodeType.PARAMETER, ParameterType.Scalar))
+        ProductsModel.instance().add_node([], folder)
+        try:
+            # the search is fuzzy: real products may follow
+            assert sorted(_complete_products("zorglub")[:2]) == ["completion_test/zorglub_a",
+                                                                 "completion_test/zorglub_b"]
+            assert len(_complete_products("zorglub", max_results=1)) == 1
+        finally:
+            ProductsModel.instance().remove_node(["completion_test"])
 
-        mime = MagicMock()
-        mime.text.return_value = "provider/product_a\nprovider/product_b\n"
-        mock_flat.mimeData.return_value = mime
-
-        mock_qapp.instance.return_value = MagicMock()
-
-        result = _complete_products("prod")
-        assert result == ["provider/product_a", "provider/product_b"]
-
-    @patch("SciQLopPlots.ProductsFlatFilterModel")
-    @patch("SciQLopPlots.ProductsModel")
-    @patch("PySide6.QtWidgets.QApplication")
-    def test_returns_empty_on_no_match(self, mock_qapp, mock_pm, mock_flat_cls):
+    def test_returns_empty_on_no_match(self, qapp):
         from SciQLop.user_api.magics.completions import _complete_products
-
-        mock_flat = MagicMock()
-        mock_flat_cls.return_value = mock_flat
-        mock_flat.rowCount.return_value = 0
-
-        mock_qapp.instance.return_value = MagicMock()
-
-        result = _complete_products("zzz_no_match")
-        assert result == []
+        assert _complete_products("☃☃") == []
 
 
 class TestCompletePanels:

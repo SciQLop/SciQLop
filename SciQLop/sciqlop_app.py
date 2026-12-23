@@ -16,6 +16,9 @@ else:
 print("Forcing TZ to UTC")
 os.environ['TZ'] = 'UTC'
 
+# The products tree reads Speasy's inventory in its native store. Speasy chooses once, when it is first imported.
+os.environ['SPEASY_INVENTORIES_BACKEND'] = 'native'
+
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from SciQLop.sciqlop_launcher import EXIT_RESTART, EXIT_SWITCH_WORKSPACE, SWITCH_WORKSPACE_FILE

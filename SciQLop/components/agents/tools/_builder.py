@@ -600,7 +600,9 @@ def _make_resolve_index():
     def resolve(product: str):
         if "//" in product:
             from SciQLopPlots import ProductsModel
-            node = ProductsModel.instance().node([p for p in product.split("//") if p])
+            from SciQLop.user_api.threading import invoke_on_main_thread
+            # this tool runs in a worker, where only the nodes a view already created are found
+            node = invoke_on_main_thread(ProductsModel.node, [p for p in product.split("//") if p])
             if node is None:
                 return None, f"product not found: {product}"
             spz_id = node.metadata("speasy_id") if hasattr(node, "metadata") else None

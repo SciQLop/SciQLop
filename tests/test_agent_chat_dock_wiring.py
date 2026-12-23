@@ -971,7 +971,10 @@ def test_the_next_prompt_says_memory_runs_low_once_per_time(dock, qtbot, monkeyp
     session = _AgentSession(backend=_Capturing())
     dock._sessions[dock._current] = session
     gb = 1024 ** 3
-    watch.check(MemoryState(process=6 * gb, available=gb, total=16 * gb))
+    low = MemoryState(process=6 * gb, available=gb, total=16 * gb)
+    # a main window left by another test checks the real memory every few seconds
+    monkeypatch.setattr(memory_watch, "memory_state", lambda: low)
+    watch.check(low)
     for prompt in ("plot something", "and again"):
         dock._spawn(dock._run_turn(session, prompt, []))
         _settle(qtbot)

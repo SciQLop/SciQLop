@@ -18,6 +18,7 @@ class ProductsDomain:
         model.rowsInserted.connect(self._on_changed)
         model.rowsRemoved.connect(self._on_changed)
         model.modelReset.connect(self._on_changed)
+        model.inventory_changed.connect(self._on_changed)
 
     def snapshot(self):
         """corpus_snapshot()'s key is the clean mission/instrument/variable

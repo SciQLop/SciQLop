@@ -199,17 +199,18 @@ def test_config_from_text_rejects_non_configs(text):
     assert proxy_plot_config_from_text(text) is None
 
 
-def test_speasy_product_paths_resolves_ids_in_one_tree_walk():
-    from SciQLopPlots import ProductsModelNode, ProductsModelNodeType, ParameterType
+def test_speasy_product_paths_resolves_ids(qapp):
+    from SciQLopPlots import ProductsModel, ProductsModelNode, ProductsModelNodeType, ParameterType
     from SciQLop.components.plotting.ui.proxy_share import speasy_product_paths
-    root = ProductsModelNode("speasy")
-    amda = ProductsModelNode("amda")
-    root.add_child(amda)
-    leaf = ProductsModelNode("b_gse", "Speasy", {"speasy_id": "amda/imf"},
-                             ProductsModelNodeType.PARAMETER, ParameterType.Vector)
-    amda.add_child(leaf)
-    paths = speasy_product_paths(["amda/imf", "amda/missing"], root=root)
-    assert paths == {"amda/imf": leaf.path()}
+    folder = ProductsModelNode("proxy_share_test")
+    folder.add_child(ProductsModelNode("b_gse", "Speasy", {"speasy_id": "amda/proxy share test"},
+                                       ProductsModelNodeType.PARAMETER, ParameterType.Vector))
+    ProductsModel.instance().add_node([], folder)
+    try:
+        paths = speasy_product_paths(["amda/proxy share test", "amda/proxy share"])
+        assert paths == {"amda/proxy share test": ["root", "proxy_share_test", "b_gse"]}
+    finally:
+        ProductsModel.instance().remove_node(["proxy_share_test"])
 
 
 def test_apply_proxy_config_sets_range_and_plots_products(qtbot, monkeypatch):

@@ -1,8 +1,10 @@
-"""Find products by words, as they are typed: the product tree's own scorer, then smart search when it is on."""
+"""Find products by words: as they are typed, with smart search when it is on, or asked from code (a completion, a lookup)."""
 from __future__ import annotations
 
+import time
+
 import shiboken6
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QRunnable, QThreadPool, QTimer, Signal
 from SciQLopPlots import ProductsFlatFilterModel, ProductsModel, QueryParser, ScoreMergeStrategy
 
 from SciQLop.components import smart_search
@@ -11,6 +13,7 @@ from SciQLop.core.mime import decode_mime
 _MAX_RESULTS = 50
 _MIN_QUERY_LENGTH = 2
 _DEBOUNCE_MS = 150
+_TIMEOUT_S = 10.
 
 
 def is_searchable(text: str) -> bool:
@@ -118,3 +121,21 @@ class ProductSearch(QObject):
         indices = [self._filter_model.index(i, 0) for i in range(min(self._filter_model.rowCount(), _MAX_RESULTS))]
         mime = self._filter_model.mimeData(indices) if indices else None
         self.found.emit(list(decode_mime(mime) or []) if mime is not None else [])
+
+
+def wait_for_results(flat, flags=QEventLoop.ProcessEventsFlag.AllEvents) -> None:
+    """Run the event loop until *flat* has all its results: they come from a background search."""
+    deadline = time.monotonic() + _TIMEOUT_S
+    while flat.searching() and time.monotonic() < deadline:
+        QCoreApplication.processEvents(flags)
+        time.sleep(0.001)
+
+
+def matching_paths(flat, query: str, max_results: int, **kwargs) -> list[list[str]]:
+    """Paths of the products matching *query* (search bar syntax), best first. Main thread only."""
+    flat.set_query(QueryParser.parse(query))
+    wait_for_results(flat, **kwargs)
+    count = min(flat.rowCount(), max_results)
+    if count == 0:
+        return []
+    return ProductsModel.decode_mime_data(flat.mimeData([flat.index(i, 0) for i in range(count)]))

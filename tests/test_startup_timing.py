@@ -50,7 +50,7 @@ def test_a_gui_stall_after_show_is_reported_with_where_it_was(monkeypatch, capsy
         time.sleep(0.3)
 
     QTimer.singleShot(100, stall_the_gui_thread)
-    qtbot.waitUntil(lambda: bool(watch.stalls), timeout=3000)
+    qtbot.waitUntil(lambda: any(stall >= 0.3 for stall in watch.stalls), timeout=3000)
     watch.stop()
     err = capsys.readouterr().err
     assert "[startup] GUI blocked" in err and "stall_the_gui_thread" in err

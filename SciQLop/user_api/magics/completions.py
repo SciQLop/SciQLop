@@ -32,35 +32,11 @@ def _complete_products(prefix: str, max_results: int = 20) -> list[str]:
     from SciQLop.user_api.threading import invoke_on_main_thread
 
     def _do_complete():
-        from SciQLopPlots import ProductsModel, ProductsFlatFilterModel, QueryParser
-        from PySide6.QtWidgets import QApplication
+        from SciQLopPlots import ProductsModel, ProductsFlatFilterModel
+        from SciQLop.components.products.search import matching_paths
 
         flat = ProductsFlatFilterModel(ProductsModel.instance())
-        flat.set_query(QueryParser.parse(prefix))
-
-        app = QApplication.instance()
-        if app:
-            prev_count = -1
-            stable_rounds = 0
-            for _ in range(500):
-                app.processEvents()
-                cur = flat.rowCount()
-                if cur == prev_count:
-                    stable_rounds += 1
-                    if stable_rounds >= 3:
-                        break
-                else:
-                    stable_rounds = 0
-                    prev_count = cur
-
-        count = min(flat.rowCount(), max_results)
-        if count == 0:
-            return []
-        indexes = [flat.index(i, 0) for i in range(count)]
-        mime = flat.mimeData(indexes)
-        if mime and mime.text():
-            return [_normalize_product_path(path.strip()) for path in mime.text().strip().split("\n") if path.strip()]
-        return []
+        return [_normalize_product_path("//".join(path)) for path in matching_paths(flat, prefix, max_results)]
 
     return invoke_on_main_thread(_do_complete)
 

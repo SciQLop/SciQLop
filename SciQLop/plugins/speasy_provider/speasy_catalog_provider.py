@@ -1,7 +1,7 @@
 import asyncio
 
 import speasy as spz
-from speasy.core.inventory.indexes import CatalogIndex, TimetableIndex, SpeasyIndex
+from speasy.core.inventory.indexes import CatalogIndex, ParameterIndex, TimetableIndex, SpeasyIndex
 
 from SciQLop.components.catalogs.backend.provider import CatalogProvider, Catalog, CatalogEvent
 from SciQLop.core.common import background_run
@@ -18,8 +18,14 @@ def _walk_inventory(node, path: list[str]):
         display = child.name if hasattr(child, "name") else name
         if isinstance(child, (CatalogIndex, TimetableIndex)):
             yield path + [display], child
-        elif isinstance(child, SpeasyIndex):
+        elif isinstance(child, SpeasyIndex) and not isinstance(child, ParameterIndex):
             yield from _walk_inventory(child, path + [display])
+
+
+def _has_catalogs(source_name: str) -> bool:
+    """Known without walking the archive: most have tens of thousands of products and no catalog."""
+    listing = getattr(spz.inventories.flat_inventories, source_name, None)
+    return listing is None or bool(listing.catalogs or listing.timetables)
 
 
 def _speasy_id(index_node) -> str:
@@ -54,7 +60,8 @@ class SpeasyCatalogProvider(CatalogProvider):
 
     def _build_catalog_list(self):
         for source_name, source_node in spz.inventories.tree.__dict__.items():
-            if not source_name or not source_node or not isinstance(source_node, SpeasyIndex):
+            if not source_name or not source_node or not isinstance(source_node, SpeasyIndex) \
+                    or not _has_catalogs(source_name):
                 continue
             for path, index_node in _walk_inventory(source_node, [source_name]):
                 sid = _speasy_id(index_node)
