@@ -116,11 +116,9 @@ def test_explicit_labels_win_over_the_annotation(_no_product_tree):
 
 @pytest.mark.parametrize("product_type, labels", [
     ("Scalar", ["a"]), ("Vector", ["x", "y", "z"]), ("MultiComponent", ["a", "b"]), ("Spectrogram", None)])
-def test_display_name_reaches_every_product_type(qapp, monkeypatch, product_type, labels):
-    from SciQLop.core.models import products
+def test_display_name_reaches_every_product_type(qapp, product_type, labels):
+    from SciQLopPlots import ProductsModel
     from SciQLop.user_api.virtual_products import create_virtual_product, VirtualProductType
-    nodes = []
-    monkeypatch.setattr(products, "add_node", lambda path, node: nodes.append(node))
     create_virtual_product(f"t/dn_{product_type}", lambda start, stop: None,
                            VirtualProductType[product_type], labels=labels, display_name="Pretty")
-    assert nodes[-1].display_name() == "Pretty"
+    assert ProductsModel.node(["t", f"dn_{product_type}"]).display_name() == "Pretty"

@@ -73,7 +73,7 @@ def wiring(monkeypatch):
              IntKnob(name="level", label="l", default=1)]
     provider = _Provider(specs)
     monkeypatch.setattr(tsp.ProductsModel, "node", staticmethod(lambda path: _Node()))
-    monkeypatch.setattr(tsp, "providers", {"Fake": provider})
+    monkeypatch.setattr(tsp, "provider_of", lambda node: provider)
     monkeypatch.setattr(tsp, "_set_product_path", lambda *a, **k: None)
     monkeypatch.setattr(tsp, "_register_graph_hints", lambda *a, **k: None)
     monkeypatch.setattr(tsp, "_attach_graph_context", lambda *a, **k: None)

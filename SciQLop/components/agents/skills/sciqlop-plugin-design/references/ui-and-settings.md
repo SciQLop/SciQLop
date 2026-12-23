@@ -505,7 +505,9 @@ withdrawn:
   refused (`DuplicateContribution`).
 - `register_domain(domain)` (`SciQLop.components.smart_search`) adds a smart-search domain: an object with a `name`
   and a `snapshot()` returning `NodeSnapshot(path_key, raw_text)` items. Call `notify_changed(name)` when its content
-  changes. A domain name already used by another plugin is refused (`DuplicateContribution`).
+  changes. A domain name already used by another plugin is refused (`DuplicateContribution`). When reading everything
+  takes long, `snapshot()` can return a function that returns the items: it runs in a worker, so it must not touch Qt
+  objects.
 - Subclass `CatalogProvider` and build it: it registers itself. `register` works from any thread, but build the
   provider on the main thread: a QObject keeps the thread it was built on. Do not `ctx.contribute` a provider:
   building it registers it.

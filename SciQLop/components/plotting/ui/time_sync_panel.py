@@ -21,7 +21,7 @@ from SciQLop.core.product_kinds import product_kind_of
 from SciQLop.core import TimeRange
 from SciQLop.core import listify
 from SciQLop.components import sciqlop_logging
-from SciQLop.components.plotting.backend.data_provider import providers, DataProvider
+from SciQLop.components.plotting.backend.data_provider import provider_of, DataProvider
 from SciQLop.components.plotting.backend.axes_reduction import NeedsReduction
 from SciQLop.components.plotting.ui.reduce_editor import ReductionPrompt, ReductionRequest
 from SciQLop.components.plotting.backend.color_axis import apply_color_axis
@@ -1013,7 +1013,7 @@ def _plot_product(p: Union[SciQLopPlot, SciQLopMultiPlotPanel, SciQLopNDProjecti
     if node is None:
         log.debug(f"Product not found: {product}")
         return None
-    provider = providers.get(node.provider())
+    provider = provider_of(node)
     log.debug(f"Provider: {provider}")
     if provider is None:
         return None

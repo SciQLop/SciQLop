@@ -18,7 +18,7 @@ from SciQLop.core.source_kinds import SPEASY
 from SciQLop.core.istp_hints import istp_metadata_to_hints
 from SciQLop.core.speasy_hints import variable_as_istp_meta, jsonable_meta
 from SciQLop import __version__ as sciqlop_version
-from SciQLopPlots import ProductsModel, ProductsModelNode
+from SciQLopPlots import ProductsModelNode
 
 log = sciqlop_logging.getLogger(__name__)
 
@@ -247,30 +247,6 @@ def _index_to_dict(index) -> dict:
     return out
 
 
-DATA_ARCHIVE_DESCRIPTIONS = {
-    "amda": "AMDA — Automated Multi-Dataset Analysis (CDPP, France)",
-    "cda": "CDAWeb — NASA Coordinated Data Analysis Web",
-    "csa": "CSA — ESA Cluster Science Archive",
-    "ssc": "SSCWeb — NASA Satellite Situation Center (orbits)",
-    "archive": "Local archive files",
-    "cdpp3dview": "3DView (CDPP) orbits and ephemeris",
-    "uiowaephtool": "University of Iowa ephemeris tool",
-    "hapi": "HAPI servers",
-    "virtual": "Speasy's virtual products",
-}
-
-
-_ARCHIVE_ICONS = {
-    "amda": "amda",
-    "ssc": "nasa",
-    "cdaweb": "nasa",
-    "cda": "nasa",
-    "csa": "cluster",
-    "archive": "archive",
-    "uiowaephtool": "uiowaephtool",
-}
-
-
 def mount_products() -> None:
     """Show Speasy's own inventory in the products tree. It is read in place: what Speasy adds later, a provider that
     just started or a virtual product, shows by itself."""
@@ -279,10 +255,9 @@ def mount_products() -> None:
         raise RuntimeError("Speasy's inventory is not in its native store, SciQLop can't show it: "
                            "speasy-inventory-store is missing, or speasy was used before SciQLop started")
     from speasy.core.inventory.native import INVENTORY
-    archives = {name: {"description": description, "icon": _ARCHIVE_ICONS.get(name, "")}
-                for name, description in DATA_ARCHIVE_DESCRIPTIONS.items()}
-    ProductsModel.instance().mount_inventory(["speasy"], INVENTORY, "Speasy", archives)
-    ProductsModel.node(["speasy"]).set_icon("speasy")
+    from SciQLop.core import products_inventory
+    products_inventory.show()
+    products_inventory.INVENTORY.attach("speasy", INVENTORY)
 
 
 async def start_providers(providers, start_provider) -> None:

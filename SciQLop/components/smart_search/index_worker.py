@@ -12,15 +12,15 @@ SciQLop's own platformdirs cache directory -- never sourced from anywhere
 untrusted, so pickle's arbitrary-code-execution risk on load doesn't apply
 here.
 
-run() also builds a BM25F index from the same snapshot on every call (no
-incremental caching needed -- a full rebuild is a couple of seconds even
-at 77k entries) and returns both alongside each other as an IndexResult --
-see docs/superpowers/specs/2026-07-20-smart-search-bm25-ranking-design.md."""
+Unless the domain ranks by words itself, run() also builds a BM25F index
+from the same snapshot on every call and returns both alongside each other
+as an IndexResult -- see docs/superpowers/specs/
+2026-07-20-smart-search-bm25-ranking-design.md."""
 import logging
 import pickle
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Sequence
+from typing import TYPE_CHECKING, Optional, Sequence
 
 from SciQLop.components.smart_search import bm25_index, model_fetch
 from SciQLop.components.smart_search.domain import NodeSnapshot
@@ -33,8 +33,9 @@ _logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class IndexResult:
-    embeddings: dict[str, "np.ndarray"]
-    bm25: bm25_index.BM25Index
+    path_keys: list[str]
+    matrix: Optional["np.ndarray"]  # a row per path key: one array crosses processes faster than one per entry
+    bm25: Optional[bm25_index.BM25Index]
 
 
 def _load_cache(index_cache_path: str, model_name: str) -> dict:
@@ -89,6 +90,13 @@ def _run_embeddings(snapshot: Sequence[NodeSnapshot], model_name: str, cache_dir
     return {path_key: vector for path_key, (raw_text, vector) in merged.items()}
 
 
-def run(snapshot: Sequence[NodeSnapshot], model_name: str, cache_dir: str, index_cache_path: str) -> IndexResult:
+def _stacked(vectors) -> Optional["np.ndarray"]:
+    import numpy as np
+    return np.stack(list(vectors)) if vectors else None
+
+
+def run(snapshot: Sequence[NodeSnapshot], model_name: str, cache_dir: str, index_cache_path: str,
+        with_bm25: bool = True) -> IndexResult:
     embeddings = _run_embeddings(snapshot, model_name, cache_dir, index_cache_path)
-    return IndexResult(embeddings=embeddings, bm25=bm25_index.build(snapshot))
+    return IndexResult(path_keys=list(embeddings), matrix=_stacked(embeddings.values()),
+                       bm25=bm25_index.build(snapshot) if with_bm25 else None)

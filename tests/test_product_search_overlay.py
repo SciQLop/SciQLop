@@ -15,8 +15,8 @@ def _visible_names(overlay):
 def _wait_until_visible(qtbot, overlay, name):
     """The flat filter model rebuilds incrementally; with the shared main
     window's real product inventory loaded, a fixed number of event-loop
-    pumps is not enough for a synthetic leaf to show up."""
-    qtbot.waitUntil(lambda: name in _visible_names(overlay), timeout=10000)
+    pumps is not enough for a synthetic leaf to show up. Until the search ends, the list shows the previous results."""
+    qtbot.waitUntil(lambda: not overlay._search._filter_model.searching() and name in _visible_names(overlay), timeout=10000)
 
 
 class TestProductSearchOverlayCreation:

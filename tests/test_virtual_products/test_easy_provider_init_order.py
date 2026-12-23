@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from SciQLop.core.models import products
+from SciQLop.core import products_inventory
 from SciQLop.components.plotting.backend.easy_provider import (
     EasyProvider, EasyScalar, EasyVector, EasyMultiComponent, EasySpectrogram,
 )
@@ -22,19 +22,19 @@ def _provider_under_construction():
         if isinstance(candidate, EasyProvider):
             return candidate
         frame = frame.f_back
-    raise AssertionError("add_node not called from an EasyProvider")
+    raise AssertionError("publish not called from an EasyProvider")
 
 
 @pytest.fixture
 def state_at_registration(monkeypatch):
     seen = {}
 
-    def _add_node(path, node):
+    def _publish(*args):
         provider = _provider_under_construction()
         seen.update({name: hasattr(provider, name) for name in
                      ("_callback", "_range_stack", "_knob_specs", "_dependency_specs", "_columns")})
 
-    monkeypatch.setattr(products, "add_node", _add_node)
+    monkeypatch.setattr(products_inventory, "publish", _publish)
     return seen
 
 

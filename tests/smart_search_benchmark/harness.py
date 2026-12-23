@@ -3,6 +3,7 @@ instances against it via the exact score_query() the app uses at runtime.
 See docs/superpowers/specs/2026-07-22-smart-search-benchmark-corpus-design.md."""
 import pickle
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -48,7 +49,8 @@ class EvaluationResult:
 
 
 def evaluate(case: BenchmarkCase, corpus: RealCorpus) -> EvaluationResult:
-    scores = score_query(case.query, corpus.path_keys, corpus.matrix, corpus.bm25, corpus.query_model)
+    scores = score_query(case.query, corpus.path_keys, corpus.matrix, partial(bm25_index.score, corpus.bm25),
+                         corpus.query_model)
     ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
     top_n = case.top_n if case.top_n is not None else DEFAULT_TOP_N
 

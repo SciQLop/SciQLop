@@ -52,6 +52,9 @@
 - SciQLop starts with far less memory, and its products are ready sooner: the products tree now reads Speasy's inventory in place instead of copying it. On a Linux machine with every archive on, the memory after the start goes from 3.5 GB to 0.9 GB, and the products are complete 3.5 s after the start instead of 11.4 s (inventories already in Speasy's cache). Paths, names and tooltips are the same.
 - The products tree follows Speasy: an inventory refreshed or a Speasy virtual product registered in a notebook shows at once. Plots keep working and open folders stay open.
 - Searching the products no longer freezes the window: the search runs in the background, and creates no node. Products with the same score can come in another order than before.
+- Smart search (off by default) is lighter: with it on, SciQLop takes 1.5 GB instead of 4.7 GB, and adding a product no longer freezes the window for up to 0.7 s, several times in a row. Ranking by words is now Speasy's inventory's own. Your virtual products rank with the rest, as before.
+- In the products search, `provider:` now takes the archive: `provider:cda`, `provider:amda`... It used to know only `Speasy` for all of them.
+- Plugins: a smart-search domain whose entries take long to read can return a function from `snapshot()`: it runs in a worker. One that ranks by words itself can say so with `word_scores(text)`.
 - Plugins: `speasy_provider.explore_nodes`, `make_product` and `get_components` are gone. A plugin that rebuilt an archive's nodes after changing Speasy's inventory has nothing to do any more.
 
 ### Fixes before the release

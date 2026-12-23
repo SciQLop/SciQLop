@@ -92,12 +92,12 @@ def _without_colour(data):
 
 def _resolve_path(target, start: float, stop: float):
     from SciQLop.core.models import products
-    from SciQLop.components.plotting.backend.data_provider import providers
+    from SciQLop.components.plotting.backend.data_provider import provider_of
     path = target.split("//") if isinstance(target, str) else list(target)
     node = products.node(path)
     if node is None:
         raise ValueError(f"product not found: {'//'.join(path)}")
-    provider = providers.get(node.provider())
+    provider = provider_of(node)
     if provider is None:
         raise ValueError(f"no provider for product: {'//'.join(path)}")
     return _without_colour(provider.get_data(node, start, stop))

@@ -57,6 +57,17 @@ class _ProvidersView(MutableMapping):
 providers = _ProvidersView()
 
 
+def provider_of(node):
+    """The data provider serving a products-tree node, None when there is none. A product of Speasy's inventory names
+    its archive (cda, amda...): Speasy serves them all."""
+    if node is None:
+        return None
+    provider = providers.get(node.provider())
+    if provider is None and node.metadata("speasy_id"):
+        return providers.get("Speasy")
+    return provider
+
+
 @on_main_thread
 def register_provider(provider) -> None:
     """A provider re-created under its name replaces the old one, as the `providers` dict always did (spec §7);

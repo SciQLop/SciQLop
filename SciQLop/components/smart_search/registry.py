@@ -2,10 +2,12 @@
 the shared embedding model, and reindex debouncing. See docs/superpowers/
 specs/2026-07-17-smart-search-component-design.md."""
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from functools import partial
+from typing import Callable, Dict, Optional
 
 import numpy as np
-from PySide6.QtCore import QObject, QTimer
+import shiboken6
+from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
 
 from SciQLop.components.sciqlop_logging import getLogger
 from SciQLop.components.smart_search import bm25_index, index_worker, model_fetch
@@ -20,11 +22,12 @@ _DEFAULT_DEBOUNCE_MS = 200
 class _DomainState:
     domain: SearchDomain
     reindex_timer: QTimer
+    collecting: bool = False  # reading the snapshot in a worker, before the job
     job_id: Optional[str] = None
     dirty: bool = False
     path_keys: list = field(default_factory=list)
     matrix: Optional[np.ndarray] = None
-    bm25: Optional[bm25_index.BM25Index] = None
+    word_scores: Optional[Callable[[str], dict]] = None
 
 
 _BM25_CONFIDENT_FRAC = 0.5
@@ -41,31 +44,33 @@ def _semantic_scores(path_keys: list, matrix: np.ndarray, query_model, text: str
             for path_key, sim in zip(path_keys, cosine)}
 
 
+def _bm25_scores(index: bm25_index.BM25Index, text: str) -> dict:
+    return bm25_index.score(index, text)
+
+
 def score_query(
     text: str,
     path_keys: list,
     matrix: np.ndarray,
-    bm25: Optional[bm25_index.BM25Index],
+    word_scores: Optional[Callable[[str], dict]],
     query_model,
     bm25_confident_frac: float = _BM25_CONFIDENT_FRAC,
     confident_band_max: float = _CONFIDENT_BAND_MAX,
     fallback_band_max: float = _FALLBACK_BAND_MAX,
 ) -> dict:
-    bm25_scores = bm25_index.score(bm25, text) if bm25 is not None else {}
-    max_bm25 = max(bm25_scores.values(), default=0.0)
-    confident = {
-        path_key: s for path_key, s in bm25_scores.items()
-        if max_bm25 > 0 and s >= bm25_confident_frac * max_bm25
-    }
-
-    result = {k: confident_band_max * (v / max_bm25) for k, v in confident.items()}
-    for path_key, sim in _semantic_scores(path_keys, matrix, query_model, text).items():
-        if path_key not in result:
-            result[path_key] = fallback_band_max * (sim / 100.0)
+    result = {path_key: fallback_band_max * (sim / 100.0)
+              for path_key, sim in _semantic_scores(path_keys, matrix, query_model, text).items()}
+    # A domain ranking by itself may already know entries which came after the snapshot.
+    by_words = {k: s for k, s in word_scores(text).items() if k in result} if word_scores is not None else {}
+    best = max(by_words.values(), default=0.0)
+    result.update({k: confident_band_max * (s / best) for k, s in by_words.items()
+                   if best > 0 and s >= bm25_confident_frac * best})
     return result
 
 
 class SmartSearchRegistry(QObject):
+    _collected = Signal(object, object)
+
     def __init__(self, jobs_backend, model_name: str, cache_dir: str, index_cache_dir: str,
                  debounce_ms: int = _DEFAULT_DEBOUNCE_MS, parent=None):
         super().__init__(parent)
@@ -80,6 +85,7 @@ class SmartSearchRegistry(QObject):
         self._query_model = None
         self._pending_enable = None
         self._jobs_backend.job_status_changed.connect(self._on_job_status_changed)
+        self._collected.connect(self._on_collected)
 
     # --- domain registration -------------------------------------------------
     def register_domain(self, domain: SearchDomain) -> None:
@@ -112,13 +118,41 @@ class SmartSearchRegistry(QObject):
 
     def _trigger_reindex(self, domain_name: str) -> None:
         state = self._domains.get(domain_name)
-        if state is None or state.job_id is not None or not self._enabled:
+        if state is None or state.collecting or state.job_id is not None or not self._enabled:
             return
         state.dirty = False
-        snapshot = list(state.domain.snapshot())
+        snapshot = state.domain.snapshot()
+        if callable(snapshot):
+            state.collecting = True
+            QThreadPool.globalInstance().start(partial(self._collect, state, snapshot))
+        else:
+            self._submit_reindex(domain_name, list(snapshot))
+
+    def _collect(self, state: _DomainState, read_all: Callable) -> None:
+        try:
+            snapshot = list(read_all())
+        except Exception:
+            log.error("Smart search could not read domain %r", state.domain.name, exc_info=True)
+            snapshot = None
+        if shiboken6.isValid(self):
+            self._collected.emit(state, snapshot)
+
+    def _on_collected(self, state: _DomainState, snapshot: Optional[list]) -> None:
+        state.collecting = False
+        name = state.domain.name
+        if self._domains.get(name) is not state:
+            return  # unregistered or replaced meanwhile
+        if snapshot is not None and self._enabled:
+            self._submit_reindex(name, snapshot)
+        elif state.dirty:
+            self._trigger_reindex(name)
+
+    def _submit_reindex(self, domain_name: str, snapshot: list) -> None:
+        state = self._domains[domain_name]
         index_cache_path = f"{self._index_cache_dir}/{domain_name}.pkl"
         job_id = self._jobs_backend.submit_function(
-            index_worker.run, (snapshot, self._model_name, self._cache_dir, index_cache_path),
+            index_worker.run, (snapshot, self._model_name, self._cache_dir, index_cache_path,
+                               not hasattr(state.domain, "word_scores")),
             f"Smart search: reindex {domain_name}")
         state.job_id = job_id
         self._job_to_domain[job_id] = domain_name
@@ -138,9 +172,10 @@ class SmartSearchRegistry(QObject):
             return
         if status == "done":
             result = self._jobs_backend.job_result(job_id)
-            state.path_keys = list(result.embeddings.keys())
-            state.matrix = np.stack(list(result.embeddings.values())) if result.embeddings else None
-            state.bm25 = result.bm25
+            state.path_keys = result.path_keys
+            state.matrix = result.matrix
+            state.word_scores = (state.domain.word_scores if result.bm25 is None
+                                 else partial(_bm25_scores, result.bm25))
             self._jobs_backend.forget_job(job_id)
         elif status == "crashed":
             log.error("Smart search reindex failed for domain %r", domain_name)
@@ -197,4 +232,4 @@ class SmartSearchRegistry(QObject):
         state = self._domains.get(domain_name)
         if state is None or state.matrix is None:
             return {}
-        return score_query(text, state.path_keys, state.matrix, state.bm25, self._query_model)
+        return score_query(text, state.path_keys, state.matrix, state.word_scores, self._query_model)

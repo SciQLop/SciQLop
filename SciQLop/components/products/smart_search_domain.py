@@ -5,14 +5,15 @@ one provider plugin. See docs/superpowers/specs/
 2026-07-17-smart-search-component-design.md."""
 from SciQLopPlots import ProductsFlatFilterModel, ProductsModel
 
+from SciQLop.components.products.inventory import WordRanking, inventory_nodes, product_nodes
 from SciQLop.components.smart_search import notify_changed, register_domain
-from SciQLop.components.smart_search.domain import NodeSnapshot
 
 
 class ProductsDomain:
     name = "products"
 
     def __init__(self):
+        self._ranking = WordRanking()
         self._corpus_source = ProductsFlatFilterModel(ProductsModel.instance())
         model = ProductsModel.instance()
         model.rowsInserted.connect(self._on_changed)
@@ -21,15 +22,13 @@ class ProductsDomain:
         model.inventory_changed.connect(self._on_changed)
 
     def snapshot(self):
-        """corpus_snapshot()'s key is the clean mission/instrument/variable
-        path (e.g. "root speasy cda MMS MMS1 FGM ..."); its value is verbose
-        CDF metadata (CATDESC/FIELDNAM/UNITS/...) with no mission/instrument
-        names in it. Prepending the path gives the embedding model the
-        clean hierarchy alongside the descriptive metadata -- embedding
-        metadata alone buried mission-specific queries under generically-
-        named fields from unrelated missions (measured against a real
-        product catalog)."""
-        return [NodeSnapshot(k, f"{k} {v}") for k, v in self._corpus_source.corpus_snapshot().items()]
+        """What plugins put in the tree themselves is read here, the inventory in a worker."""
+        texts = self._corpus_source.corpus_snapshot(False)
+        self._ranking.set_plugin_products(texts)
+        return lambda: product_nodes(texts) + inventory_nodes()
+
+    def word_scores(self, text: str) -> dict:
+        return self._ranking.scores(text)
 
     def _on_changed(self, *args) -> None:
         notify_changed(self.name)

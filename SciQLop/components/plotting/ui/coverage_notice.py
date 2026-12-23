@@ -75,10 +75,10 @@ def _replace_notices(panel) -> None:
 
 def offer_jump_to_data(panel, product: List[str]) -> Optional[CoverageNotice]:
     from SciQLopPlots import ProductsModel
-    from SciQLop.components.plotting.backend.data_provider import providers
+    from SciQLop.components.plotting.backend.data_provider import provider_of
 
     node = ProductsModel.node(product)
-    provider = providers.get(node.provider()) if node is not None else None
+    provider = provider_of(node)
     if provider is None:
         return None
     coverage = provider.coverage(node)

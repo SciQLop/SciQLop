@@ -1,6 +1,6 @@
 # Products tree and search on Speasy's inventory store
 
-Issue: #154. Speasy side: speasy#433, PR speasy#466. Store: speasy-inventory-store 0.3.0 (PyPI).
+Issue: #154. Speasy side: speasy#433, PR speasy#466. Store: speasy-inventory-store 0.4.0 (to be released).
 Background, prototype and measurements: `QT_INTEGRATION.md` in the store's repository.
 
 ## Goal
@@ -40,10 +40,18 @@ Computed metadata, absent from the store:
 
 ### SciQLopPlots
 
-`ProductsModel.mount_inventory(path, inventory, provider, archives)`: `inventory` is the Python object giving the
-capsule `__inventory_db_c_api__`; the header `inventory_db.h` is vendored. No link to the store, no import.
-`archives` gives the icon and description of each archive. The rules of the tables above are C++ code, in one file
-(`InventoryRules.cpp`): as options they would have been a small language of their own.
+`ProductsModel.mount_inventory(path, inventory, folders)`: `inventory` is the Python object giving the capsule
+`__inventory_db_c_api__`; the header `inventory_db.h` is vendored. No link to the store, no import. `folders` gives the
+icon and description of some folders, by path. The rules of the tables above are C++ code, in one file
+(`InventoryRules.cpp`): as options they would have been a small language of their own. They read the nodes themselves,
+never their depth nor what the inventory is made of:
+
+- An archive is a folder whose uid is its provider's name. It goes by its key; its products' `instrument_description`
+  stops there.
+- A product's `provider()` is the inventory's: `cda`, `amda`... `provider:cda` works in the search.
+- A product without uid belongs to no archive. Nothing is computed for it: its metadata tells everything, with
+  `_parameter_type` and `_display_name` for what metadata has no word for.
+- A path names one node: a folder known to both the inventory and `add_node` holds the products of both.
 
 - **`InventoryConnection`**: connection, pinned version, change log. The only code calling the C interface.
 - **Store-backed nodes**: `ProductsModelNode` whose children are created when Qt or `node(path)` asks for them, and
@@ -55,6 +63,8 @@ capsule `__inventory_db_c_api__`; the header `inventory_db.h` is vendored. No li
   scored as today and merged. The tree filter no longer uses Qt's recursive filtering, which walks every row.
 - `inventory_changed()` tells about changes where no node exists: `rowsInserted` can't. `searching()` tells that
   results are still to come: code pumping events until the row count settles must wait on it instead.
+- `remove_node` on an inventory's node emits `removal_requested(path)`: the inventory's owner takes it out. Dropped by
+  the model alone, the row would come back with the next change.
 - **Lazy nodes** say they have children. Opening one emits `load_requested(path, product_id)`; SciQLop loads it in a
   thread and answers `load_finished(path, error)`. The row says "(loading…)"; on an error it closes, its tooltip says
   why, and opening it again retries. A lazy node is a HAPI server or dataset (its **kind**) whose `hapi_loaded` is false:
@@ -67,11 +77,15 @@ capsule `__inventory_db_c_api__`; the header `inventory_db.h` is vendored. No li
 
 - `sciqlop_app.py` sets `SPEASY_INVENTORIES_BACKEND=native` before Speasy is imported. Not the launcher: an older
   installed launcher can start a newer SciQLop.
-- The Speasy plugin mounts the inventory at `speasy` instead of running `explore_nodes`; it answers `load_requested`
-  in a worker.
-- Virtual products, scenes and models go through `add_product_node`, in one place. They move to an inventory of
-  SciQLop's own, mounted at the root, so one search ranks them with the rest. Plugins calling `add_node` keep working.
-- Smart search takes BM25 from the store. Its corpus snapshot and index subprocess go away; embeddings stay.
+- One inventory holds everything (`core/products_inventory.py`), mounted once, at the root of the tree. Speasy's is
+  attached inside it, as `speasy` (store 0.4: `attach` takes an inventory). Virtual products, scenes and models are
+  added to it by `add_product_node`. So one search ranks them all, and SciQLopPlots sees an ordinary inventory.
+- The Speasy plugin attaches Speasy's inventory instead of running `explore_nodes`; it answers `load_requested` in a
+  worker. `provider_of(node)` maps an archive's product to the Speasy data provider.
+- Products that a plugin adds with `ProductsModel.add_node` stay ordinary nodes. To rank them with the rest, smart
+  search puts their texts in an inventory next to the first one, used for scores only.
+- Smart search takes BM25 from the store. Embeddings stay, and need every product's text: a worker reads it
+  (`ProductsModel.inventory_texts`), and the subprocess only embeds what changed.
 - `_patch_speasy_inventory_registration`, `ThreadStorage` and `explore_nodes` are deleted.
 
 ## Steps
@@ -85,7 +99,7 @@ Steps 1 and 2 are released together: the old search walks every product at each 
 4. SciQLop: own products in an inventory, smart search on the store.
 5. HAPI in the tree, loading on demand. Done before the first release.
 
-Releases in order: Speasy (after #466), SciQLopPlots, then SciQLop raises both minimum versions.
+Releases in order: store 0.4.0, Speasy (after #466), SciQLopPlots, then SciQLop raises the minimum versions.
 
 ## Risks
 

@@ -332,7 +332,8 @@ def test_trigger_reindex_passes_index_cache_path_to_submit_function(qtbot, tmp_p
     args, kwargs = mock_backend.submit_function.call_args
     fn, call_args, name = args
     assert fn is index_worker.run
-    snapshot, model_name, cache_dir, index_cache_path = call_args
+    snapshot, model_name, cache_dir, index_cache_path, with_bm25 = call_args
+    assert with_bm25
     assert index_cache_path == str(tmp_path / "index_cache" / "products.pkl")
     assert model_name == "fake-model"
     assert cache_dir == "/tmp/cache"
@@ -351,7 +352,84 @@ def test_score_query_is_callable_without_a_live_registry():
     fake_model = MagicMock()
     fake_model.encode.side_effect = lambda texts, **kwargs: np.array([[1.0, 0.0] for _ in texts])
 
-    scores = score_query("hi", path_keys, matrix, bm25, fake_model)
+    scores = score_query("hi", path_keys, matrix, lambda text: bm25_index.score(bm25, text), fake_model)
 
     assert scores["a"] == pytest.approx(100.0)
     assert scores["b"] == pytest.approx(0.0)
+
+
+def _fake_model():
+    model = MagicMock()
+    model.encode.side_effect = lambda texts, **kwargs: np.array([[1.0, 0.0] for _ in texts])
+    return model
+
+
+def _patched_models(model):
+    return patch.multiple(model_fetch, download_model=MagicMock(return_value=None),
+                          load_model=MagicMock(return_value=model))
+
+
+class _SelfRankingDomain:
+    """Reads its entries in a worker and ranks them by words itself."""
+    name = "products"
+
+    def __init__(self, read_all):
+        self._read_all = read_all
+
+    def snapshot(self):
+        return self._read_all
+
+    def word_scores(self, text):
+        return {"a": 4.0, "b": 1.0, "came after the snapshot": 100.0}
+
+
+def test_a_snapshot_function_runs_in_a_worker(registry, jobs_backend, qtbot):
+    threads = []
+
+    def read_all():
+        threads.append(threading.current_thread())
+        return [NodeSnapshot("a", "a hi"), NodeSnapshot("b", "b bye")]
+
+    registry.register_domain(_SelfRankingDomain(read_all))
+    with _patched_models(_fake_model()):
+        registry.set_enabled(True)
+        qtbot.waitUntil(lambda: registry._domains["products"].matrix is not None, timeout=5000)
+        scores = registry.query("products", "hi")
+    assert threads and threads[0] is not threading.main_thread()
+    assert scores == {"a": pytest.approx(100.0), "b": pytest.approx(50.0)}
+
+
+def test_a_change_while_the_snapshot_is_read_is_indexed_after(registry, jobs_backend, qtbot):
+    reading, release, entries = threading.Event(), threading.Event(), [NodeSnapshot("a", "a hi")]
+
+    def read_all():
+        read = list(entries)
+        reading.set()
+        release.wait(15)
+        return read
+
+    registry.register_domain(_SelfRankingDomain(read_all))
+    with _patched_models(_fake_model()):
+        registry.set_enabled(True)
+        qtbot.waitUntil(reading.is_set, timeout=5000)
+        entries.append(NodeSnapshot("b", "b bye"))
+        registry.notify_changed("products")
+        release.set()
+        qtbot.waitUntil(lambda: registry._domains["products"].path_keys == ["a", "b"], timeout=5000)
+
+
+def test_a_snapshot_which_fails_is_tried_again_at_the_next_change(registry, jobs_backend, qtbot):
+    calls = []
+
+    def read_all():
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("no inventory")
+        return [NodeSnapshot("a", "a hi")]
+
+    registry.register_domain(_SelfRankingDomain(read_all))
+    with _patched_models(_fake_model()):
+        registry.set_enabled(True)
+        qtbot.waitUntil(lambda: bool(calls) and not registry._domains["products"].collecting, timeout=5000)
+        registry.notify_changed("products")
+        qtbot.waitUntil(lambda: registry._domains["products"].path_keys == ["a"], timeout=5000)

@@ -22,8 +22,7 @@ def _archive(provider, product="p", description="Search Coil Magnetometer"):
 @pytest.fixture
 def archive(qapp):
     """A name for an archive of Speasy's real inventory, taken out at the end."""
-    if ProductsModel.node(["speasy"]) is None:
-        sp.mount_products()
+    sp.mount_products()
     names = []
 
     def new_name():
@@ -38,7 +37,7 @@ def test_an_archive_shows_as_soon_as_speasy_has_it(archive):
     name = archive()
     native.mount(_archive(name), name)
     node = ProductsModel.node(["speasy", name, "SCM", "p"])
-    assert node.provider() == "Speasy"
+    assert node.provider() == name
     assert node.metadata("speasy_id") == f"{name}/SCM/p"
 
 

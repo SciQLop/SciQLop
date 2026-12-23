@@ -9,7 +9,7 @@ called "X".
 """
 import pytest
 
-from SciQLop.core.models import products
+from SciQLopPlots import ProductsModel
 from SciQLop.components.plotting.backend.easy_provider import EasyProvider
 from SciQLop.core.enums import ParameterType
 
@@ -19,26 +19,13 @@ def _spectrogram_callback(start: float, stop: float):
 
 
 @pytest.fixture
-def registered(monkeypatch):
-    """Capture the ProductsModelNode a provider registers.
-
-    `easy_provider` registers through `add_product_node`, which calls
-    `products.add_node(path, node)` on the shared model. Spying on that is more
-    direct than reading the node back out of the global model, and keeps each
-    test from depending on registration order.
-    """
-    captured = {}
-
-    def _add_node(path, node):
-        captured["path"] = path
-        captured["node"] = node
-
-    monkeypatch.setattr(products, "add_node", _add_node)
+def registered(qapp):
+    """Register a provider, return its node in the products tree."""
 
     def _make(path, **kwargs):
         EasyProvider(path, _spectrogram_callback, ParameterType.Spectrogram,
                      metadata=kwargs.pop("metadata", {}), **kwargs)
-        return captured["node"]
+        return ProductsModel.node(path.split("/"))
 
     return _make
 
@@ -79,18 +66,13 @@ def test_description_is_generated_when_absent(registered):
     assert "Virtual Spectrogram product" in node.metadata()["description"]
 
 
-def test_virtual_spectrogram_forwards_display_name(monkeypatch):
+def test_virtual_spectrogram_forwards_display_name(qapp):
     """dock.py registers its live streams through VirtualSpectrogram, not
     through make_rich_vp, so the name has to survive that path too."""
     import SciQLop.user_api.virtual_products as vp
-    captured = {}
-
-    def _add_node(path, node):
-        captured["node"] = node
-
-    monkeypatch.setattr(products, "add_node", _add_node)
     vp.VirtualSpectrogram("test_display/via_virtual_spectrogram",
                           _spectrogram_callback,
                           display_name="e-CALLISTO BIR 01")
-    assert captured["node"].display_name() == "e-CALLISTO BIR 01"
-    assert captured["node"].name() == "via_virtual_spectrogram"
+    node = ProductsModel.node(["test_display", "via_virtual_spectrogram"])
+    assert node.display_name() == "e-CALLISTO BIR 01"
+    assert node.name() == "via_virtual_spectrogram"

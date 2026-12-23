@@ -58,9 +58,9 @@ def resolve_hints(spec: GraphSpec) -> Optional[PlotHints]:
 def provider_and_node(path: str) -> tuple:
     """Main thread only: (provider, node) of a products-tree path; each None when unknown."""
     from SciQLopPlots import ProductsModel
-    from SciQLop.components.plotting.backend.data_provider import providers
+    from SciQLop.components.plotting.backend.data_provider import provider_of
     node = ProductsModel.node(resolve_product_path(path)) if path else None
-    return (providers.get(node.provider()) if node is not None else None), node
+    return provider_of(node), node
 
 
 def hints_for_path(path: str) -> Optional[PlotHints]:
