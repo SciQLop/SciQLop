@@ -32,7 +32,7 @@ Computed metadata, absent from the store:
 | value | used by | comes from |
 |---|---|---|
 | `speasy_id`, `stable_id`, `uid`, `provider` | plotting, search, templates | provider and uid of the node: C++ |
-| `components` | labels, when a product is plotted | the Speasy plugin, from the index, when asked |
+| `components` | labels, when a product is plotted | the node and its component children, the rules of `get_components`: C++ |
 | parameter type | graph type, comparison picker, `type:` in the search | the rules of `data_serie_type`, moved to C++ |
 | `instrument_description` | search text | the store's index already covers the descriptions of the folders above |
 
@@ -40,18 +40,21 @@ Computed metadata, absent from the store:
 
 ### SciQLopPlots
 
-`ProductsModel.mount_inventory(path, inventory, options)`: `inventory` is the Python object giving the capsule
-`__inventory_db_c_api__`; the header `inventory_db.h` is vendored. No link to the store, no import.
-`options` is data: product kinds, hidden kinds, hidden uid prefixes, icon and description per archive, provider name.
-SciQLopPlots knows nothing about Speasy itself.
+`ProductsModel.mount_inventory(path, inventory, provider, archives)`: `inventory` is the Python object giving the
+capsule `__inventory_db_c_api__`; the header `inventory_db.h` is vendored. No link to the store, no import.
+`archives` gives the icon and description of each archive. The rules of the tables above are C++ code, in one file
+(`InventoryRules.cpp`): as options they would have been a small language of their own.
 
 - **`InventoryConnection`**: connection, pinned version, change log. The only code calling the C interface.
 - **Store-backed nodes**: `ProductsModelNode` whose children are created when Qt or `node(path)` asks for them, and
   whose metadata, tooltip and text are read when needed. Created on the model's thread only.
 - **Changes** (provider started, lazy node loaded, refresh) become insert and remove rows for the nodes that exist.
-  Positions are translated, since hidden nodes shift them.
-- **Search**: both filter models and the completion ask the connection for hits, and create nodes for the results
-  they show. Nodes added the old way are scored as today and merged.
+  The children of each changed folder are compared by id with the latest version: no replay of the change log.
+- **Search**: the store searches in the background, one task at a time, up to a second on 4 cores. Results are
+  inventory ids: the list creates no node, the tree only those of the folders it opens. Nodes added the old way are
+  scored as today and merged. The tree filter no longer uses Qt's recursive filtering, which walks every row.
+- `inventory_changed()` tells about changes where no node exists: `rowsInserted` can't. `searching()` tells that
+  results are still to come: code pumping events until the row count settles must wait on it instead.
 - **Lazy nodes** (HAPI, `hapi_loaded` false) say they have children; expanding one emits `load_requested(path)`.
 
 ### SciQLop
@@ -64,7 +67,9 @@ SciQLopPlots knows nothing about Speasy itself.
 - Smart search takes BM25 from the store. Its corpus snapshot and index subprocess go away; embeddings stay.
 - `_patch_speasy_inventory_registration`, `ThreadStorage` and `explore_nodes` are deleted.
 
-## Steps, each one usable alone
+## Steps
+
+Steps 1 and 2 are released together: the old search walks every product at each change, which creates every node.
 
 1. SciQLopPlots: connection, store-backed nodes, filters of the table above, changes. Same tree as today, tested node
    by node against `explore_nodes`, under `QAbstractItemModelTester`.
@@ -78,7 +83,7 @@ Releases in order: Speasy (after #466), SciQLopPlots, then SciQLop raises both m
 ## Risks
 
 - `ProductsModel.node(path)` creates nodes now, so a call from another thread is no longer a plain read. List the
-  callers before step 1; such a call must hop to the model's thread or be refused, never create.
+  callers before step 3 (done in C++: another thread gets the nodes that exist, and creates none); such a call must hop to the model's thread or be refused, never create.
 - A refresh replaces an archive's rows: what was open below closes. Re-open by path afterwards.
 - A Python wrapper kept on a store-backed node dies with a refresh, as with `remove_node` today.
 - `Qt` asks for all children of a folder with 10,000 datasets when it opens: nodes are created for one level only.
