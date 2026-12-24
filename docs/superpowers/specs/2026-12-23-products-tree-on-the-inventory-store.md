@@ -55,7 +55,13 @@ capsule `__inventory_db_c_api__`; the header `inventory_db.h` is vendored. No li
   scored as today and merged. The tree filter no longer uses Qt's recursive filtering, which walks every row.
 - `inventory_changed()` tells about changes where no node exists: `rowsInserted` can't. `searching()` tells that
   results are still to come: code pumping events until the row count settles must wait on it instead.
-- **Lazy nodes** (HAPI, `hapi_loaded` false) say they have children; expanding one emits `load_requested(path)`.
+- **Lazy nodes** say they have children. Opening one emits `load_requested(path, product_id)`; SciQLop loads it in a
+  thread and answers `load_finished(path, error)`. The row says "(loading…)"; on an error it closes, its tooltip says
+  why, and opening it again retries. A lazy node is a HAPI server or dataset (its **kind**) whose `hapi_loaded` is false:
+  the proxy's servers are plain folders which keep that flag though they are full.
+- Code naming a product (template, notebook, `%plot`, agent tool) asks `unloaded_id(path)` what is left to load on the
+  way, level by level (`SciQLop/core/products_on_demand.py`). A server that failed less than a minute ago isn't asked
+  again there, so that the GUI thread never waits for it. The search only finds what is loaded.
 
 ### SciQLop
 
@@ -76,7 +82,7 @@ Steps 1 and 2 are released together: the old search walks every product at each 
 2. SciQLopPlots: search and completion through the store.
 3. SciQLop: mount, native backend, computed values. Memory and startup measured before and after.
 4. SciQLop: own products in an inventory, smart search on the store.
-5. HAPI in the tree, loading on demand.
+5. HAPI in the tree, loading on demand. Done before the first release.
 
 Releases in order: Speasy (after #466), SciQLopPlots, then SciQLop raises both minimum versions.
 
