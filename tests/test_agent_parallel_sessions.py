@@ -11,6 +11,7 @@ _AGENT = "ParallelAgent"
 _OTHER = "OtherParallelAgent"
 _SESSIONLESS = "SessionlessParallelAgent"
 _BARE = "BareParallelAgent"
+_DEAF = "DeafParallelAgent"
 
 
 class _GatedBackend(_FakeBackend):
@@ -61,6 +62,14 @@ class _BareBackend(_GatedBackend):
     current_session_id = property()  # hasattr() is False, as if it were not there
 
 
+class _DeafBackend(_GatedBackend):
+    """An agent that ignores Stop."""
+    display_name = _DEAF
+
+    async def cancel(self):
+        self.cancelled = True
+
+
 class _OtherBackend(_GatedBackend):
     display_name = _OTHER
 
@@ -88,6 +97,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
     register_agent_backend(_OtherBackend)
     register_agent_backend(_SessionlessBackend)
     register_agent_backend(_BareBackend)
+    register_agent_backend(_DeafBackend)
     try:
         widget = AgentChatDock(main_window=None)
         qtbot.addWidget(widget)
@@ -99,6 +109,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
         unregister_agent_backend(_OTHER)
         unregister_agent_backend(_SESSIONLESS)
         unregister_agent_backend(_BARE)
+        unregister_agent_backend(_DEAF)
         with AgentChatSettings() as cfg:
             cfg.effort, cfg.tool_verbosity, cfg.last_backend = restore
 
@@ -302,3 +313,63 @@ def test_an_agent_without_session_ids_answers_without_an_error(dock, loop):
     session.backend.gate.set()
     _run(loop)
     assert [m.role for m in session.messages] == ["user", "assistant"]
+
+
+def test_stop_ends_an_answer_whose_agent_ignores_it(dock, loop, monkeypatch):
+    from SciQLop.components.agents import chat_dock
+
+    monkeypatch.setattr(chat_dock, "_STOP_GRACE_S", 0.02)
+    dock._backend_combo.setCurrentText(_DEAF)
+    _run(loop)
+    dock._on_session_selected("a")
+    _run(loop)
+    _send(dock, loop, "question")
+    deaf = _shown(dock).backend
+
+    dock._on_stop()
+    _run(loop)
+    _run(loop)
+    session = _shown(dock)
+    assert deaf.cancelled and not session.running
+    assert dock._send_btn.isVisibleTo(dock)
+    assert _texts(session)[-1] == "(cancelled)"
+
+    # What the deaf agent still says must not land in the next answer: another one takes over the conversation.
+    assert session.backend is not deaf and deaf.closed
+    assert session.backend.resumed == ["a"]
+    _send(dock, loop, "again")
+    session.backend.gate.set()
+    _run(loop)
+    assert _texts(session)[-1] == "answer to again"
+
+
+def test_a_stopped_answer_says_so(dock, loop):
+    _start_turn_in_a(dock, loop)
+    dock._on_stop()
+    _run(loop)
+    assert dock._status_label.text() == "Stopped."
+
+
+def test_stop_closes_the_permission_question(dock, loop):
+    from PySide6.QtWidgets import QMessageBox
+
+    session = _start_turn_in_a(dock, loop)
+    asking = asyncio.ensure_future(session.backend.ctx.confirm_cb("plot", {}))
+    _run(loop)
+    dock._on_stop()
+    _run(loop)
+    assert asking.done() and asking.result() is False
+    assert [b for b in dock.findChildren(QMessageBox) if b.isVisible()] == []
+
+
+def test_stop_closes_the_agents_question(dock, loop):
+    from SciQLop.components.agents.chat.question_card import QuestionCard
+
+    session = _start_turn_in_a(dock, loop)
+    questions = [{"question": "Which?", "header": "", "options": [{"label": "A"}, {"label": "B"}]}]
+    asking = asyncio.ensure_future(session.backend.ctx.ask_question_cb(questions))
+    _run(loop)
+    assert dock.findChildren(QuestionCard)
+    dock._on_stop()
+    _run(loop)
+    assert asking.done() and asking.result() == {}

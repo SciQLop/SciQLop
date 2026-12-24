@@ -7,8 +7,9 @@ import json
 import shutil
 import tempfile
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import shiboken6
 from PySide6.QtCore import Qt, QTimer
@@ -43,6 +44,7 @@ from .chat import (
     TranscriptView,
 )
 from .chat import web_view as _web_view
+from .chat.conversation import TurnEnd
 from .chat.info_bar import ContextBreakdownPopup, SessionInfoBar
 from .chat.popup_placement import place_popup
 from .chat.session_panel import SessionListPanel
@@ -88,6 +90,8 @@ class _AgentSession:
     stale: bool = False
     agent: str = ""
     turn: Optional[asyncio.Task] = None
+    stopping: bool = False
+    questions: List[Callable[[], None]] = field(default_factory=list)  # each dismisses one waiting question
 
     @property
     def running(self) -> bool:
@@ -107,6 +111,7 @@ def _memory_reminder(session: _AgentSession) -> str:
 
 NO_ASSISTANT_NOTICE = "No AI assistant is installed yet. The Plugin Store has several."
 _PREVIEW_LIMIT = 2000
+_STOP_GRACE_S = 3.0  # what an agent gets to end its answer before the dock ends it
 
 
 def tool_call_question(assistant: str, tool_name: str, tool_input: dict) -> tuple[str, str]:
@@ -1095,6 +1100,8 @@ class AgentChatDock(QWidget):
     async def _run_turn(
         self, session: _AgentSession, prompt: str, image_paths: list
     ) -> None:
+        end = TurnEnd.FAILED
+        session.stopping = False
         self._set_turn_state(session, True, "Thinking…")
         if session.version_reminder:
             prompt = f"{session.version_reminder}{prompt}"
@@ -1115,11 +1122,13 @@ class AgentChatDock(QWidget):
             if session_id is not None:
                 AgentSessionMeta().set_sciqlop_version(
                     session.backend.display_name, session_id, _SCIQLop_VERSION)
+            end = TurnEnd.STOPPED if session.stopping else TurnEnd.DONE
             if self._is_current(session):
-                self._set_status("Ready.")
+                self._set_status("Stopped." if session.stopping else "Ready.")
                 # An ACP agent announces its slash commands once the turn has opened its session.
                 self._spawn(self._refresh_completions_then_usage())
         except asyncio.CancelledError:
+            end = TurnEnd.STOPPED
             session.messages.append(
                 ChatMessage(
                     role="error",
@@ -1144,11 +1153,15 @@ class AgentChatDock(QWidget):
                 self._set_status("Error. See history.")
         finally:
             session.turn = None
-            self._set_turn_state(session, False)
-            self._sessions_after_turn(session)
-            if session in self._background:
-                self._background.remove(session)
-                self._close_backend(session.backend)
+            self._dismiss_questions(session)
+            self._turn_ended(session, end)
+
+    def _turn_ended(self, session: _AgentSession, end: TurnEnd) -> None:
+        self._set_turn_state(session, False)
+        self._sessions_after_turn(session)
+        if session in self._background:
+            self._background.remove(session)
+            self._close_backend(session.backend)
 
     def _set_turn_state(self, session: _AgentSession, running: bool, status: Optional[str] = None) -> None:
         if self._is_current(session):
@@ -1174,7 +1187,36 @@ class AgentChatDock(QWidget):
     def _on_stop(self) -> None:
         session = self._sessions.get(self._current)
         if session is not None and session.running:
-            self._spawn(session.backend.cancel())
+            self._spawn(self._stop(session))
+
+    async def _stop(self, session: _AgentSession) -> None:
+        turn = session.turn
+        session.stopping = True
+        self._dismiss_questions(session)
+        self._spawn(session.backend.cancel())
+        await asyncio.wait({turn}, timeout=_STOP_GRACE_S)
+        if turn.done():
+            return
+        turn.cancel()
+        await asyncio.wait({turn})
+        if self._is_current(session) and self._live_session_id(session) is not None:
+            self._replace_backend(session)
+
+    def _replace_backend(self, session: _AgentSession) -> None:
+        """What a deaf agent still says would land in the next answer: another one takes the conversation over."""
+        session_id = self._live_session_id(session)
+        fresh = self._create_session(session.agent)
+        fresh.messages = session.messages
+        fresh.resume_id = session_id
+        self._close_backend(session.backend)
+        self._sessions[session.agent] = fresh
+        self._bind_to_session(fresh)
+        self._spawn(fresh.backend.resume(session_id))
+
+    @staticmethod
+    def _dismiss_questions(session: _AgentSession) -> None:
+        for dismiss in list(session.questions):
+            dismiss()
 
     def _set_running(self, running: bool) -> None:
         self._send_btn.setVisible(not running)
@@ -1230,7 +1272,11 @@ class AgentChatDock(QWidget):
 
         box.finished.connect(_on_finished)
         box.open()
-        return await future
+        session.questions.append(box.reject)
+        try:
+            return await future
+        finally:
+            session.questions.remove(box.reject)
 
     async def _ask_question(self, session: _AgentSession, questions: list) -> dict:
         """Render the model's AskUserQuestion inline and await the user's answers."""
@@ -1245,9 +1291,12 @@ class AgentChatDock(QWidget):
 
         card.answered.connect(_on_answered)
         self.layout().addWidget(card)
+        dismiss = partial(_on_answered, {})
+        session.questions.append(dismiss)
         try:
             return await future
         finally:
+            session.questions.remove(dismiss)
             card.setParent(None)
             card.deleteLater()
 

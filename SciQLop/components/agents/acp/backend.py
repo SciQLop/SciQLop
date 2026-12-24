@@ -56,6 +56,13 @@ except Exception as e:  # pragma: no cover
     _ACP_IMPORT_ERROR = str(e)
 
 
+_CUT_SHORT = {
+    "refusal": "the agent declined to answer this message",
+    "max_tokens": "the answer was cut, the model reached its output limit",
+    "max_turn_requests": "the agent used all the steps it may take for one message",
+}
+
+
 def acp_available() -> tuple[bool, Optional[str]]:
     return _ACP_AVAILABLE, _ACP_IMPORT_ERROR
 
@@ -263,7 +270,9 @@ class AcpAgentBackend:
                         yield block
                 # propagate a protocol-level failure as an exception the dock
                 # renders as an error message
-                await prompt_task
+                stop_reason = getattr(await prompt_task, "stop_reason", None)
+                if stop_reason in _CUT_SHORT:
+                    raise RuntimeError(_CUT_SHORT[stop_reason])
             finally:
                 self._updates = None
 
