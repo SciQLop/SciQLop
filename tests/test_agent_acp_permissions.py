@@ -41,7 +41,7 @@ def _options():
 
 
 def _tool_call(title, raw_input=None):
-    return SimpleNamespace(tool_call_id="call-1", title=title, raw_input=raw_input or {})
+    return SimpleNamespace(tool_call_id="call-1", title=title, kind="other", raw_input=raw_input or {})
 
 
 def _backend(tools, write_mode="none", confirm_cb=None):
@@ -207,8 +207,28 @@ def test_a_shell_command_titled_like_a_sciqlop_tool_is_not_one(kind):
 def test_a_title_does_not_hide_the_real_name():
     calls, confirm = _asked()
     backend = _backend([_tool()], write_mode="confirm", confirm_cb=confirm)
-    assert _decide(backend, _request(name="bash", title="sciqlop_dummy", raw_input={})) == "reject-once"
+    request = _request(name="bash", title="sciqlop_dummy", kind="other", raw_input={})
+    assert _decide(backend, request) == "reject-once"
+    assert calls == [("bash", {})]
+
+
+def test_a_title_vouches_only_with_the_kind_of_an_external_tool():
+    calls, confirm = _asked()
+    backend = _backend([_tool()], write_mode="confirm", confirm_cb=confirm)
+    assert _decide(backend, _request(title="sciqlop_dummy", raw_input={})) == "reject-once"
+    assert _decide(backend, _request(title="sciqlop_dummy", kind="other", raw_input={})) == "allow-once"
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("name, ours", [
+    ("sciqlop_dummy", True), ("mcp__sciqlop__sciqlop_dummy", True), ("mcp_sciqlop.sciqlop_dummy", True),
+    ("sciqlop_sciqlop_dummy", True), ("mcp__other__sciqlop_dummy", False), ("other.sciqlop_dummy", False),
+    ("notsciqlop_dummy", False), ("mcp__sciqlop__sciqlop_dummy__bash", False)])
+def test_a_tool_of_another_server_is_not_ours(name, ours):
+    from SciQLop.components.agents.acp.permissions import ToolCall, sciqlop_tool
+
+    tools = {"sciqlop_dummy": _tool(gated=True)}
+    assert (sciqlop_tool(ToolCall(name=name), tools) == "sciqlop_dummy") is ours
 
 
 def test_without_arguments_a_title_proves_nothing():
@@ -225,7 +245,7 @@ def test_a_request_with_only_an_id_uses_the_announced_call():
     _announce(backend, title="bash: ls", kind="execute", raw_input={"command": "ls"},
               field_meta={"tool_name": "bash", "effect_kind": "shell"})
     assert _decide(backend, _request()) == "allow-once"
-    assert calls == [("bash: ls", {"command": "ls"})]
+    assert calls == [("bash", {"command": "ls"})]
 
 
 def test_arguments_that_come_after_the_announcement_are_used():
@@ -238,7 +258,7 @@ def test_arguments_that_come_after_the_announcement_are_used():
     backend._on_update(ToolCallProgress(session_update="tool_call_update", tool_call_id="call-1",
                                         title="ls", raw_input={"command": "ls"}))
     _decide(backend, _request())
-    assert calls == [("ls", {"command": "ls"})]
+    assert calls == [("shell", {"command": "ls"})]
 
 
 def test_vibe_reads_with_sciqlop_tools_in_read_only():
@@ -354,3 +374,23 @@ def test_dispatch_handler_exception_becomes_error_text():
     server = _server([{**_tool(), "handler": boom}])
     out = asyncio.run(server._dispatch("sciqlop_dummy", {}))
     assert "ValueError" in _texts(out)[0] and "bad path" in _texts(out)[0]
+
+
+def test_a_sciqlop_tool_is_asked_about_once():
+    calls, confirm = _asked(answer=True)
+    tool = {**_tool(gated=True), "handler": lambda args: "ran"}
+    backend = _backend([tool], write_mode="confirm", confirm_cb=confirm)
+    request = _request(name="mcp__sciqlop__sciqlop_dummy", raw_input={"code": "1+1"})
+    assert _decide(backend, request) == "allow-once"
+    assert calls == []
+
+    out = asyncio.run(_server([tool], "confirm", confirm)._dispatch("sciqlop_dummy", {"code": "1+1"}))
+    assert _texts(out) == ["ran"]
+    assert calls == [("sciqlop_dummy", {"code": "1+1"})]
+
+
+def test_confirm_mode_without_a_way_to_ask_refuses():
+    ran = []
+    tool = {**_tool(gated=True), "handler": lambda args: ran.append(args) or "ran"}
+    asyncio.run(_server([tool], "confirm", None)._dispatch("sciqlop_dummy", {}))
+    assert ran == []

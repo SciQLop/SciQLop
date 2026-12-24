@@ -1026,3 +1026,16 @@ def test_the_next_prompt_says_memory_runs_low_once_per_time(dock, qtbot, monkeyp
     assert captured[0].startswith("Note from SciQLop: memory is running low")
     assert "spectra" in captured[0] and captured[0].endswith("plot something")
     assert captured[1] == "and again"
+
+
+def test_a_permission_question_shows_the_agents_text_as_text():
+    from SciQLop.components.agents.chat_dock import tool_call_question
+
+    text, _ = tool_call_question("Vibe", "</b>harmless<br><b>", {"command": "rm x"})
+    assert "&lt;/b&gt;harmless&lt;br&gt;" in text
+
+
+def test_a_permission_question_says_when_the_agent_gave_no_detail():
+    from SciQLop.components.agents.chat_dock import tool_call_question
+
+    assert tool_call_question("Kimi", "shell", {})[1] == "The agent gave no detail about this call."

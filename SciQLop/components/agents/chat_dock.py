@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import shutil
 import tempfile
@@ -111,13 +112,15 @@ _PREVIEW_LIMIT = 2000
 def tool_call_question(assistant: str, tool_name: str, tool_input: dict) -> tuple[str, str]:
     """What the approval dialog asks, and what it shows under Details: the code as code when the tool
     runs code, the arguments as JSON otherwise."""
+    tool_name = html.escape(tool_name)
     code = tool_input.get("code") if isinstance(tool_input, dict) else None
     if isinstance(code, str):
         text = f"{assistant} wants to run code in your session with <b>{tool_name}</b>. Allow?"
         preview = code
     else:
         text = f"{assistant} wants to use <b>{tool_name}</b>. Allow?"
-        preview = json.dumps(tool_input, indent=2, default=str)
+        preview = (json.dumps(tool_input, indent=2, default=str) if tool_input
+                   else "The agent gave no detail about this call.")
     return text, preview if len(preview) <= _PREVIEW_LIMIT else preview[:_PREVIEW_LIMIT] + "…"
 
 

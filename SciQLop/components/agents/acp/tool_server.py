@@ -66,7 +66,9 @@ class SciqlopToolServer:
                     "write actions are disabled — select a write mode in the "
                     "SciQLop chat dock settings"
                 )]
-            if mode == "confirm" and self._confirm_cb is not None:
+            if mode == "confirm":
+                if self._confirm_cb is None:
+                    return [_text("no way to ask the user for approval")]
                 try:
                     allowed = await self._confirm_cb(name, args)
                 except Exception as e:

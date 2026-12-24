@@ -9,7 +9,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-_SEPARATORS = re.compile(r"__|[./]")
+_SERVER = {"mcp", "sciqlop"}  # what agents put before a tool's name: mcp__sciqlop__x, mcp_sciqlop.x, sciqlop_x
+_PREFIX_WORDS = re.compile(r"[_./]+")
 
 
 @dataclass(frozen=True)
@@ -47,17 +48,20 @@ class ToolCalls:
         return ToolCall(**{**announced, **_known_fields(request)})
 
 
-def _last_part(name: str) -> str:
-    return _SEPARATORS.split(name)[-1]
+def _named_tool(name: str, tools: Dict[str, dict]) -> Optional[str]:
+    for tool in tools:
+        prefix = name.removesuffix(tool)
+        if name == tool or (prefix != name and prefix[-1] in "_./"
+                            and set(_PREFIX_WORDS.split(prefix)) - {""} <= _SERVER):
+            return tool
+    return None
 
 
 def sciqlop_tool(call: ToolCall, tools: Dict[str, dict]) -> Optional[str]:
     """The SciQLop tool this call is for, or None unless that is certain."""
     if call.name:
-        name = _last_part(call.name)
-        return name if name in tools else None
-    name = _last_part(call.title)
-    tool = tools.get(name)
-    if tool is None or tool.get("gated") or call.kind not in (None, "other") or call.raw_input is None:
+        return _named_tool(call.name, tools)
+    name = _named_tool(call.title, tools)
+    if name is None or tools[name].get("gated") or call.kind != "other" or call.raw_input is None:
         return None
-    return name if call.raw_input.keys() <= tool["input_schema"].get("properties", {}).keys() else None
+    return name if call.raw_input.keys() <= tools[name]["input_schema"].get("properties", {}).keys() else None

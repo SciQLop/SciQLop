@@ -220,11 +220,13 @@ class AcpAgentBackend:
         if mode == AgentWriteMode.YOLO:
             return permission_answer(options, allow=True)
         # confirm mode
+        if sciqlop_name is not None:
+            return permission_answer(options, allow=True)  # the tool server asks: one call, one question
         if self._confirm_cb is None:
             return permission_answer(options, allow=False)
         try:
             allowed = await self._confirm_cb(
-                sciqlop_name or call.title or call.name or "agent tool", call.raw_input or {}
+                call.name or call.title or "agent tool", call.raw_input or {}
             )
         except Exception:
             allowed = False
