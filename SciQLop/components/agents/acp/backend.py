@@ -30,7 +30,8 @@ from ..chat import ChatMessage
 from ..settings import AgentWriteMode
 from . import sessions as _acp_sessions
 from .client import AcpClientHandler, permission_answer
-from .stream import AcpStreamTranslator, raw_input_dict
+from .permissions import ToolCalls, sciqlop_tool
+from .stream import AcpStreamTranslator
 from .tool_server import SciqlopToolServer
 
 try:
@@ -43,6 +44,8 @@ try:
         ImageContentBlock,
         Implementation,
         TextContentBlock,
+        ToolCallProgress,
+        ToolCallStart,
         UsageUpdate,
     )
 
@@ -72,7 +75,6 @@ class AcpAgentBackend:
         self.check_prerequisites()
         self._main_window = ctx.main_window
         self._tools = list(ctx.tools)
-        self._tool_names = {t["name"] for t in ctx.tools}
         self._gated_names = {t["name"] for t in ctx.tools if t.get("gated")}
         self._tempdir = Path(ctx.tempdir)
         self._tempdir.mkdir(parents=True, exist_ok=True)
@@ -91,6 +93,7 @@ class AcpAgentBackend:
         self._conn = None
         self._session_id: Optional[str] = None
         self._updates: Optional[asyncio.Queue] = None
+        self._calls = ToolCalls()
         self._slash_commands: List[str] = []
         self._usage = None
 
@@ -178,6 +181,8 @@ class AcpAgentBackend:
         if isinstance(update, UsageUpdate):
             self._usage = update
             return
+        if isinstance(update, (ToolCallStart, ToolCallProgress)):
+            self._calls.remember(update)
         queue = self._updates
         if queue is not None:
             queue.put_nowait(update)
@@ -205,19 +210,9 @@ class AcpAgentBackend:
 
     async def _decide_permission(self, options, tool_call):
         """Answer the agent's permission prompts (see client.py for the policy)."""
-        title = str(getattr(tool_call, "title", "") or "")
-        short = title.split("__")[-1]
-        if short in self._tool_names:
-            name = short
-            gated = short in self._gated_names
-        else:
-            # Agent built-in tools (shell, file edits, ...): opencode sends a
-            # human description as title, never a tool name, so they always
-            # land here. Denying them unconditionally stalls the agent with no
-            # prompt and no error, so the dock's write mode governs them too.
-            name = title or "agent tool"
-            gated = True
-        if not gated:
+        call = self._calls.complete(tool_call)
+        sciqlop_name = sciqlop_tool(call, {t["name"]: t for t in self._tools})
+        if sciqlop_name is not None and sciqlop_name not in self._gated_names:
             return permission_answer(options, allow=True)
         mode = self._write_mode
         if mode == AgentWriteMode.NONE:
@@ -229,7 +224,7 @@ class AcpAgentBackend:
             return permission_answer(options, allow=False)
         try:
             allowed = await self._confirm_cb(
-                name, raw_input_dict(getattr(tool_call, "raw_input", None))
+                sciqlop_name or call.title or call.name or "agent tool", call.raw_input or {}
             )
         except Exception:
             allowed = False
@@ -244,6 +239,7 @@ class AcpAgentBackend:
             await self._ensure_session()
             queue: asyncio.Queue = asyncio.Queue()
             self._updates = queue
+            self._calls = ToolCalls()
             prompt_task = asyncio.create_task(
                 self._conn.prompt(
                     session_id=self._session_id,

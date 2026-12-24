@@ -1,13 +1,11 @@
 """The client face an ACP agent talks to, and the permission policy.
 
 The policy is fixed by the SciQLop embedding, not per agent: SciQLop's own
-MCP tools auto-approve unless gated; gated ones go through the dock's
-confirm dialog when writes are enabled; the agent's built-in tools (shell,
-file edits, …) follow the dock's write mode — denied in "none",
-auto-approved in "yolo", confirmed per call otherwise — because agents like
-opencode send a human description as title (never a tool name) and a blanket
-deny stalls them with no prompt and no error. The same gate also runs inside
-the MCP tool dispatch (see tool_server.py), which is authoritative.
+MCP tools auto-approve unless gated; everything else, the agent's built-in
+tools (shell, file edits, …) included, follows the dock's write mode: denied
+in "none", auto-approved in "yolo", confirmed per call otherwise. Which call
+is for a SciQLop tool is decided in permissions.py. The same gate also runs
+inside the MCP tool dispatch (see tool_server.py), which is authoritative.
 """
 
 from __future__ import annotations
