@@ -63,6 +63,8 @@ Defects found while preparing this:
   which they don't have (`_run_turn`). Stop does nothing for them: their `cancel()` is empty.
 - An ACP agent's request counts as a SciQLop tool when its title ends with a tool's name. The model can write that
   title, so a shell command could pass for a harmless tool.
+- Vibe's requests hold only the identifier of a call announced before. SciQLop ignores the announcement, so the user is
+  asked about "agent tool" without any detail, and SciQLop's reading tools are refused in Read-only.
 
 ## Design
 
@@ -135,8 +137,8 @@ A card in Qt above the input box replaces the pop-up, for every agent (all of th
 - "For this conversation" covers that tool only, for that conversation, until it is closed or SciQLop quits. For
   `sciqlop_exec_python` the button says "Allow any code for this conversation". It is offered only when SciQLop's
   own tool server or handler asks, so when the tool is known for sure. The other tools of an agent get "Allow once".
-- One call, one card: an "Allow once" given to an ACP agent's request also covers the same call (name and arguments)
-  when it reaches SciQLop's tool server.
+- One call, one card: when an ACP agent asks about a SciQLop tool, the request goes through and SciQLop's tool server,
+  which checks every call, asks.
 - A request never counts as a SciQLop tool on its title alone.
 - **Claude's own tools follow the mode**: refused in Read-only, asked in Asks first. The Claude CLI already decides
   which calls need a permission, so reading a file stays silent.
