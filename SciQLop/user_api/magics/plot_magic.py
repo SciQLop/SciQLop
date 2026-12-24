@@ -9,9 +9,11 @@ from SciQLop.user_api.magics.completions import _complete_products
 def _resolve_product(query: str) -> str:
     """Resolve a product by exact path or fuzzy match."""
     from SciQLop.user_api.threading import invoke_on_main_thread
+    from SciQLop.core import products_on_demand
     from SciQLopPlots import ProductsModel
 
     path = query.split('//' if '//' in query else '/')
+    products_on_demand.wait([path])
     if invoke_on_main_thread(ProductsModel.node, path) is not None:
         return query
 

@@ -15,7 +15,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from SciQLop.core import memory_watch, products_loading
+from SciQLop.core import memory_watch, products_loading, products_on_demand
 from SciQLop.user_api.threading import on_main_thread
 from SciQLop.user_api import jobs as user_api_jobs
 from SciQLop.user_api import screenshot as screenshot_api
@@ -85,9 +85,20 @@ def _run_all_tools_once_products_are_loaded(tools: List[Dict[str, Any]]) -> List
     return tools
 
 
+def _named_products(payload: Dict[str, Any]) -> List[List[str]]:
+    from .products_tree import _split_path
+    plots = payload.get("plots")
+    names = [payload.get("product"), payload.get("path"),
+             *(p for plot in (plots if isinstance(plots, list) else []) if isinstance(plot, dict)
+               for p in plot.get("products") or [])]
+    return [_split_path(name) for name in names if isinstance(name, str)]
+
+
 def _once_products_are_loaded(handler: Callable[[Dict[str, Any]], Any]) -> Callable[[Dict[str, Any]], Any]:
     async def _run(payload: Dict[str, Any]) -> Any:
         await products_loading.loaded()
+        if paths := _named_products(payload):
+            await products_on_demand.loaded(paths)
         result = handler(payload)
         return await result if asyncio.iscoroutine(result) else result
     return _run

@@ -191,6 +191,12 @@ def _confirm_workspace_deletion(name: str) -> bool:
     return box.buttonRole(box.clickedButton()) == QMessageBox.ButtonRole.DestructiveRole
 
 
+def _open_once_loaded(template, main_window) -> None:
+    from SciQLop.core.products_on_demand import when_loaded
+    if not when_loaded(template.product_paths(), lambda: template.create_panel(main_window)):
+        main_window.statusBar().showMessage(f'Template "{template.name}" opens once its products are loaded…', 10_000)
+
+
 class WelcomeBackend(QObject):
     """Python backend exposed to the welcome page via QWebChannel."""
 
@@ -355,7 +361,7 @@ class WelcomeBackend(QObject):
         from SciQLop.user_api.gui import get_main_window
         t = find_template(name)
         if t:
-            t.create_panel(get_main_window())
+            _open_once_loaded(t, get_main_window())
 
     @Slot(str)
     def delete_template(self, name: str) -> None:

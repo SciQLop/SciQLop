@@ -1,3 +1,4 @@
+from functools import wraps
 import numpy as np
 from .enums import PlotType, ScaleType, BinStrategy, GraphLineStyle, AxisType
 from .protocol import Plot, Plottable
@@ -9,7 +10,7 @@ from ._graphs import (Graph, ColorMap, Histogram2D, Waterfall, to_plottable,
 from ._graphic_primitives import HorizontalLine
 from typing import Optional, Union, List, Any
 from ..virtual_products import VirtualProduct
-from SciQLop.core import TimeRange, as_time_range
+from SciQLop.core import TimeRange, as_time_range, products_on_demand
 from SciQLop.components.sciqlop_logging import getLogger as _getLogger
 from SciQLopPlots import SciQLopPlot as _SciQLopPlot
 from SciQLopPlots import SciQLopTimeSeriesPlot as _SciQLopTimeSeriesPlot
@@ -224,6 +225,17 @@ def to_product_path(product: AnyProductType) -> List[str]:
     elif isinstance(product, list) and all(isinstance(p, str) for p in product):
         return product
     return []
+
+
+def _once_its_product_is_loaded(method):
+    """For methods taking a product first: off the GUI thread, what leads to it loads before the GUI has to wait."""
+    @wraps(method)
+    def wrapper(self, *args, **kwargs):
+        product = args[0] if args else kwargs.get("product")
+        if is_product(product):
+            products_on_demand.wait([to_product_path(product)])
+        return method(self, *args, **kwargs)
+    return wrapper
 
 
 def plot_product_or_raise(impl, product: AnyProductType, **kwargs):
@@ -835,6 +847,7 @@ class TimeSeriesPlot(_BasePlot):
         self._get_impl_or_raise()
         return PlotType.TimeSeries
 
+    @_once_its_product_is_loaded
     @on_main_thread
     def plot(self, *args, labels=_UNSET, name=_UNSET, colors=_UNSET,
              graph_type=_UNSET, y_log_scale=_UNSET, z_log_scale=_UNSET,
@@ -1200,6 +1213,7 @@ class ProjectionPlot(GuardedImpl):
                     f"{list(AxisType)}"
                 )
 
+    @_once_its_product_is_loaded
     @on_main_thread
     def plot(self, product: Union[str, VirtualProduct], **kwargs) -> Optional[Graph]:
         """Plot a product on the plot.

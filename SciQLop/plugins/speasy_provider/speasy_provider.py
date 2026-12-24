@@ -463,9 +463,12 @@ class SpeasyPlugin(DataProvider):
         return payload
 
 
-def load(*args):
+def load(main_window=None, *_):
     _register_icons()
     plugin = SpeasyPlugin()
+    if main_window is not None:
+        from SciQLop.core import products_on_demand
+        products_on_demand.follow_the_tree(main_window.statusBar().showMessage)
     _register_plot_backend()
     return plugin
 

@@ -18,6 +18,7 @@ from pydantic import BaseModel, PrivateAttr, field_validator, model_serializer
 from SciQLop.components.sciqlop_logging import getLogger
 from SciQLop.core.graph_context import GraphContext, context_of, graph_name
 from SciQLop.core.plot_kinds import PLOT_KINDS, TIME_PANEL, TIMESERIES, plot_kind_of
+from SciQLop.core import products_on_demand
 from SciQLop.core.source_kinds import canonical_id, source_kind
 from SciQLop.components.plotting.template_formats import format_for, template_suffixes
 
@@ -281,11 +282,14 @@ class PanelTemplate(BaseModel):
         )
 
     def create_panel(self, main_window, source_path: str | None = None):
+        """The panel, with its products. Loads those Speasy hasn't loaded yet, which takes a while: a GUI action waits for
+        them first, with products_on_demand.when_loaded(template.product_paths(), ...)."""
         from SciQLop.core.panel_kinds import DESCRIPTION_PROPERTY
         if self._foreign_root is not None:
             panel = self._open_foreign(main_window)
             panel.setProperty(DESCRIPTION_PROPERTY, self.description)
             return panel
+        products_on_demand.wait(self.product_paths())
         panel = main_window.new_plot_panel()
         impl = panel._impl if hasattr(panel, '_impl') else panel
         self.apply(impl)
@@ -294,6 +298,9 @@ class PanelTemplate(BaseModel):
         impl._template_source_path = source_path or self._source_path
         impl.setProperty(DESCRIPTION_PROPERTY, self.description)
         return panel
+
+    def product_paths(self) -> list[list[str]]:
+        return [resolve_product_path(product.path) for plot in self.plots for product in plot.products if product.path]
 
     def _open_foreign(self, main_window):
         from SciQLop.components.plotting.ui.placeholder_panel import open_placeholder

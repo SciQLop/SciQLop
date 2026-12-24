@@ -15,7 +15,7 @@ from SciQLop.components.plotting.ui.time_sync_panel import (TimeSyncPanel as _Im
                                                             plot_static_data as _plot_static_data,
                                                             plot_function as _plot_function)
 from SciQLop.components.plotting.backend.palette import Palette as _Palette, make_color_list as _make_color_list
-from ._plots import to_product_path, plot_product_or_raise, ProjectionPlot, TimeSeriesPlot, XYPlot, to_plottable, is_time_series_plot, \
+from ._plots import to_product_path, plot_product_or_raise, _once_its_product_is_loaded, ProjectionPlot, TimeSeriesPlot, XYPlot, to_plottable, is_time_series_plot, \
     is_projection_plot, is_xy_plot, to_plot, AnyProductType, is_product, _apply_line_style, \
     _apply_graph_options, _given
 from ._timeline import Timeline
@@ -276,6 +276,7 @@ class PlotPanel(GuardedImpl):
             time.sleep(max(0.001, float(poll_interval)))
         return False
 
+    @_once_its_product_is_loaded
     @on_main_thread
     @_tracing.traced("PlotPanel.plot_product", cat="plot")
     def plot_product(self, product: AnyProductType, plot_index=-1, *,
@@ -722,6 +723,7 @@ class PlotPanel(GuardedImpl):
             raise ValueError(f"unknown catalog mode {mode!r}: expected one of {choices}") from None
         self._get_impl_or_raise().catalog_manager.mode = value
 
+    @_once_its_product_is_loaded
     @on_main_thread
     def plot(self, *args, plot_index=-1, **kwargs) -> Tuple[ProjectionPlot | TimeSeriesPlot, Plottable] | None:
         """Omnibus plotting entry point — dispatches on argument type.
