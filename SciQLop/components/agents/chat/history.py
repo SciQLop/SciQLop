@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import List
 
 from SciQLop.components.command_palette.backend.fuzzy import fuzzy_score
+from SciQLop.components.settings.backend.entry import SCIQLOP_CONFIG_DIR
 
-_DEFAULT_PATH = Path("~/.config/sciqlop/agent_prompt_history.json").expanduser()
+_DEFAULT_PATH = Path(SCIQLOP_CONFIG_DIR) / "agent_prompt_history.json"
+_OLD_PATH = Path("~/.config/sciqlop/agent_prompt_history.json").expanduser()  # not the settings folder on macOS
 _MAX_ENTRIES = 200
 
 
@@ -18,13 +20,18 @@ class PromptHistory:
         self._max_size = max_size
         self._entries: list[str] | None = None
 
+    @property
+    def path(self) -> Path:
+        return self._path
+
     def _load(self) -> list[str]:
         if self._entries is not None:
             return self._entries
         self._entries = []
-        if self._path.exists():
+        saved = self._path if self._path.exists() else _OLD_PATH
+        if saved.exists():
             try:
-                with open(self._path) as f:
+                with open(saved) as f:
                     raw = json.load(f)
                 if isinstance(raw, list):
                     self._entries = [s for s in raw if isinstance(s, str)]
@@ -34,8 +41,9 @@ class PromptHistory:
 
     def _save(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self._path, "w") as f:
-            json.dump(self._load(), f)
+        fresh = self._path.with_suffix(".tmp")
+        fresh.write_text(json.dumps(self._load()))
+        os.replace(fresh, self._path)
 
     def add(self, prompt: str) -> None:
         prompt = prompt.strip()
