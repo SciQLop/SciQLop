@@ -10,6 +10,7 @@ from .test_agent_session_archive_dock import _Entry, loop  # noqa: F401 — fixt
 _AGENT = "ParallelAgent"
 _OTHER = "OtherParallelAgent"
 _SESSIONLESS = "SessionlessParallelAgent"
+_BARE = "BareParallelAgent"
 
 
 class _GatedBackend(_FakeBackend):
@@ -53,6 +54,13 @@ class _GatedBackend(_FakeBackend):
         yield TextBlock(text=f"answer to {prompt}")
 
 
+class _BareBackend(_GatedBackend):
+    """What Albert and Copilot are today: no `current_session_id`, which is optional."""
+    display_name = _BARE
+    supports_sessions = False
+    current_session_id = property()  # hasattr() is False, as if it were not there
+
+
 class _OtherBackend(_GatedBackend):
     display_name = _OTHER
 
@@ -79,6 +87,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
     register_agent_backend(_GatedBackend)
     register_agent_backend(_OtherBackend)
     register_agent_backend(_SessionlessBackend)
+    register_agent_backend(_BareBackend)
     try:
         widget = AgentChatDock(main_window=None)
         qtbot.addWidget(widget)
@@ -89,6 +98,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
         unregister_agent_backend(_AGENT)
         unregister_agent_backend(_OTHER)
         unregister_agent_backend(_SESSIONLESS)
+        unregister_agent_backend(_BARE)
         with AgentChatSettings() as cfg:
             cfg.effort, cfg.tool_verbosity, cfg.last_backend = restore
 
@@ -276,3 +286,19 @@ def test_new_session_mid_answer_asks_first_when_the_answer_could_not_be_reopened
     assert len(asked) == 1
     assert first.backend.cancelled is stopped
     assert (_shown(dock) is not first) is stopped
+
+
+def test_a_message_sent_during_an_answer_is_not_lost(dock, loop):
+    _start_turn_in_a(dock, loop)
+    _send(dock, loop, "one more thing")
+    assert dock._input.toPlainText() == "one more thing"
+
+
+def test_an_agent_without_session_ids_answers_without_an_error(dock, loop):
+    dock._backend_combo.setCurrentText(_BARE)
+    _run(loop)
+    _send(dock, loop, "question")
+    session = _shown(dock)
+    session.backend.gate.set()
+    _run(loop)
+    assert [m.role for m in session.messages] == ["user", "assistant"]

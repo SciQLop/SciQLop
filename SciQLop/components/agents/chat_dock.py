@@ -1077,11 +1077,11 @@ class AgentChatDock(QWidget):
     def _on_send(self) -> None:
         if self._current is None:
             return
-        body, image_paths = self._input.take_payload()
-        if not body and not image_paths:
-            return
         session = self._sessions[self._current]
         if session.running:
+            return
+        body, image_paths = self._input.take_payload()
+        if not body and not image_paths:
             return
         user_blocks: list = []
         if body:
@@ -1111,7 +1111,7 @@ class AgentChatDock(QWidget):
             if self._is_current(session):
                 self._transcript.render_messages(session.messages)
                 self._transcript.flush_now()
-            session_id = session.backend.current_session_id()
+            session_id = self._live_session_id(session)
             if session_id is not None:
                 AgentSessionMeta().set_sciqlop_version(
                     session.backend.display_name, session_id, _SCIQLop_VERSION)
