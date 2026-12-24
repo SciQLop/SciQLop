@@ -13,7 +13,7 @@ from typing import Callable, Dict, List, Optional
 
 import shiboken6
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -44,7 +44,7 @@ from .chat import (
     TranscriptView,
 )
 from .chat import web_view as _web_view
-from .chat.conversation import TurnEnd
+from .chat.conversation import Conversation, Conversations, Message, TurnEnd, unsent_texts
 from .chat.info_bar import ContextBreakdownPopup, SessionInfoBar
 from .chat.popup_placement import place_popup
 from .chat.session_panel import SessionListPanel
@@ -91,6 +91,7 @@ class _AgentSession:
     agent: str = ""
     turn: Optional[asyncio.Task] = None
     stopping: bool = False
+    conversation: Conversation = field(default_factory=Conversation)
     questions: List[Callable[[], None]] = field(default_factory=list)  # each dismisses one waiting question
 
     @property
@@ -143,6 +144,8 @@ class AgentChatDock(QWidget):
         self._session_filter = ""
         # Conversations off screen that are still answering; each is closed once its answer lands.
         self._background: List[_AgentSession] = []
+        self._conversations = Conversations()
+        self._conversation = Conversation()  # the one the input box belongs to
         self._bg_tasks: set[asyncio.Task] = set()
         self._pending_pane_width = 0
         self._pane_width_timer = QTimer(self)
@@ -236,6 +239,8 @@ class AgentChatDock(QWidget):
         """At exit, awaited: an agent process must not outlive SciQLop, and a task spawned here would die
         with the event loop before it ran."""
         live = [*self._sessions.values(), *self._background]
+        self._conversation.draft = self._input.payload()
+        self._input.remember(unsent_texts({*self._conversations.all(), *(s.conversation for s in live)}))
         await asyncio.gather(*(self._closed(session.backend) for session in live))
 
     def _build_ui(self) -> None:
@@ -588,7 +593,8 @@ class AgentChatDock(QWidget):
         )
         backend = create_backend(name, ctx)
         source = AGENT_BACKENDS.get(name) if name in AGENT_BACKENDS else None
-        session = _AgentSession(backend=backend, source=source, agent=name)
+        session = _AgentSession(
+            backend=backend, source=source, agent=name, conversation=self._conversations.of(name, None))
         return session
 
     def _clear_effort(self) -> None:
@@ -603,6 +609,7 @@ class AgentChatDock(QWidget):
 
     def _bind_to_session(self, session: _AgentSession) -> None:
         be = session.backend
+        self._show_conversation(session.conversation)
         self._clear_effort()
         self._transcript.set_assistant_label(be.display_name)
         self._populate_models(be)
@@ -618,6 +625,13 @@ class AgentChatDock(QWidget):
             except Exception:
                 pass
 
+    def _show_conversation(self, conversation: Conversation) -> None:
+        if conversation is self._conversation:
+            return
+        self._conversation.draft = self._input.payload()
+        self._conversation = conversation
+        self._input.set_payload(conversation.draft)
+
     async def _prepare_session(self, backend) -> None:
         """Settle effort, then connect, then read usage — strictly in order.
 
@@ -629,7 +643,7 @@ class AgentChatDock(QWidget):
         three removes the race rather than papering over it.
         """
         await self._refresh_capabilities_then_effort(backend)
-        if backend is not self._current_backend():
+        if not shiboken6.isValid(self) or backend is not self._current_backend():
             return
         await self._refresh_completions_then_usage()
 
@@ -637,7 +651,7 @@ class AgentChatDock(QWidget):
         from .model_capabilities import ensure_registry_fresh
 
         await ensure_registry_fresh()
-        if backend is not self._current_backend():
+        if not shiboken6.isValid(self) or backend is not self._current_backend():
             return   # the user switched backend while the registry refreshed
         self._populate_effort(backend)
 
@@ -756,8 +770,8 @@ class AgentChatDock(QWidget):
         if self._current is None:
             return
         self._on_reset()
-        self._input.setPlainText(prompt)
-        self._input.moveCursor(QTextCursor.MoveOperation.End)
+        self._input.remember([self._input.payload().text])
+        self._input.set_payload(Message(prompt))
         self._input.setFocus()
 
     def _select_backend(self, name: str) -> None:
@@ -769,6 +783,8 @@ class AgentChatDock(QWidget):
         session = self._sessions[self._current]
         session.messages = []
         session.resume_id = None
+        session.conversation = self._conversations.of(session.agent, None)
+        self._show_conversation(session.conversation)
         self._transcript.render_messages(session.messages)
         return session
 
@@ -792,6 +808,8 @@ class AgentChatDock(QWidget):
             session = self._sessions[self._current]
         backend = session.backend
         session.resume_id = session_id
+        session.conversation = self._conversations.of(session.agent, session_id)
+        self._show_conversation(session.conversation)
         replay_dir = self._tempdir / self._current / "session_replay" / session_id
         shutil.rmtree(replay_dir, ignore_errors=True)
         self._set_status(f"Loading session {session_id[:8]}…")
@@ -1009,6 +1027,7 @@ class AgentChatDock(QWidget):
         except Exception as error:
             log.warning("deleting session %s failed: %r", session_id, error)
         AgentSessionMeta().forget(be.display_name, session_id)
+        self._conversations.forget(self._current, session_id)
         self._populate_session_list(be)
 
     def _live_session_id(self, session: Optional[_AgentSession]) -> Optional[str]:
@@ -1088,6 +1107,7 @@ class AgentChatDock(QWidget):
         body, image_paths = self._input.take_payload()
         if not body and not image_paths:
             return
+        self._conversations.started(session.agent, session.conversation)
         user_blocks: list = []
         if body:
             user_blocks.append(TextBlock(text=body))
@@ -1153,6 +1173,9 @@ class AgentChatDock(QWidget):
                 self._set_status("Error. See history.")
         finally:
             session.turn = None
+            session_id = self._live_session_id(session)
+            if session_id is not None:
+                self._conversations.identify(session.agent, session_id, session.conversation)
             self._dismiss_questions(session)
             self._turn_ended(session, end)
 
@@ -1208,6 +1231,7 @@ class AgentChatDock(QWidget):
         fresh = self._create_session(session.agent)
         fresh.messages = session.messages
         fresh.resume_id = session_id
+        fresh.conversation = session.conversation
         self._close_backend(session.backend)
         self._sessions[session.agent] = fresh
         self._bind_to_session(fresh)

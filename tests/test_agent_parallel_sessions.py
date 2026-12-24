@@ -373,3 +373,105 @@ def test_stop_closes_the_agents_question(dock, loop):
     dock._on_stop()
     _run(loop)
     assert asking.done() and asking.result() == {}
+
+
+def _attach(dock, tmp_path):
+    from PySide6.QtGui import QImage
+
+    image = QImage(4, 4, QImage.Format.Format_RGB32)
+    image.fill(0)
+    dock._input._attach_image(image)
+
+
+def _open(dock, loop, session_id):
+    dock._on_session_selected(session_id)
+    _run(loop)
+
+
+def test_an_unsent_message_stays_with_its_conversation(dock, loop, tmp_path):
+    _open(dock, loop, "a")
+    dock._input.setPlainText("for A ")
+    dock._input.moveCursor(dock._input.textCursor().MoveOperation.End)
+    _attach(dock, tmp_path)
+    typed = dock._input.payload()
+    assert typed.text == "for A" and len(typed.images) == 1
+
+    _open(dock, loop, "b")
+    assert not dock._input.payload()
+    dock._input.setPlainText("for B")
+
+    _open(dock, loop, "a")
+    assert dock._input.payload() == typed
+    _open(dock, loop, "b")
+    assert dock._input.payload().text == "for B"
+
+
+def test_an_unsent_message_stays_with_its_agent(dock, loop):
+    dock._input.setPlainText("not sent yet")
+    dock._backend_combo.setCurrentText(_OTHER)
+    _run(loop)
+    assert not dock._input.payload()
+    dock._backend_combo.setCurrentText(_AGENT)
+    _run(loop)
+    assert dock._input.payload().text == "not sent yet"
+
+
+def test_a_new_conversation_opened_during_an_answer_starts_empty(dock, loop):
+    _send(dock, loop, "question")
+    dock._input.setPlainText("next idea")
+    dock._on_reset()
+    _run(loop)
+    assert not dock._input.payload()
+
+
+def test_a_draft_survives_the_first_answer_that_names_its_conversation(dock, loop):
+    _send(dock, loop, "question")
+    first = _shown(dock)
+    dock._input.setPlainText("follow-up")
+    first.backend.live_id = "a"
+    first.backend.gate.set()
+    _run(loop)
+    _open(dock, loop, "b")
+    _open(dock, loop, "a")
+    assert dock._input.payload().text == "follow-up"
+
+
+def test_an_image_whose_mark_was_deleted_is_not_sent(dock, loop, tmp_path):
+    _attach(dock, tmp_path)
+    dock._input.setPlainText("no image after all")
+    assert dock._input.payload().images == ()
+    assert dock._input.take_payload() == ("no image after all", [])
+
+
+def test_unsent_text_is_in_the_history_after_a_restart(dock, loop):
+    from SciQLop.components.agents.chat.history import PromptHistory
+
+    _open(dock, loop, "a")
+    dock._input.setPlainText("left in A")
+    _open(dock, loop, "b")
+    dock._input.setPlainText("left in B")
+    loop.run_until_complete(dock.close_backends())
+    assert set(PromptHistory().entries()[:2]) == {"left in A", "left in B"}
+
+
+def test_a_prepared_conversation_does_not_drop_what_was_typed(dock, loop):
+    dock._input.setPlainText("my own words")
+    dock.draft_conversation("Report this crash")
+    _run(loop)
+    assert dock._input.toPlainText() == "Report this crash"
+    assert dock._input._history.entries()[0] == "my own words"
+
+
+def test_a_dock_closed_while_the_models_are_fetched_is_left_alone(dock, loop, monkeypatch):
+    import shiboken6
+    from SciQLop.components.agents import model_capabilities
+
+    fetched = asyncio.Event()
+    monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", fetched.wait)
+    preparing = asyncio.ensure_future(dock._prepare_session(_shown(dock).backend), loop=loop)
+    _run(loop)
+    shiboken6.delete(dock._settings_popup)  # what a destroyed dock leaves behind
+    monkeypatch.setattr(shiboken6, "isValid", lambda obj: obj is not dock)
+    fetched.set()
+    _run(loop)
+    assert preparing.done() and preparing.exception() is None

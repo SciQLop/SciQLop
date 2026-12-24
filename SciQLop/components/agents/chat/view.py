@@ -9,7 +9,7 @@ import uuid as _uuid
 from dataclasses import dataclass, field
 from html import escape as _html_escape
 from pathlib import Path
-from typing import List, Literal, Optional, Union
+from typing import Iterable, List, Literal, Optional, Union
 
 from PySide6.QtCore import QMimeData, QStringListModel, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from SciQLop.core.ui.shortcuts import native_shortcut_text
+from .conversation import Message
 from .history import PromptHistory
 from .links import open_link
 
@@ -475,18 +476,35 @@ class ChatInput(QTextEdit):
             return
         self._pending_images.append(str(path))
         cursor = self.textCursor()
-        cursor.insertText(f"[image:{path.name}] ")
+        cursor.insertText(f"{self._image_mark(path)} ")
         self.setTextCursor(cursor)
 
     @staticmethod
     def _looks_like_image(path: str) -> bool:
         return Path(path).suffix.lower() in {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"}
 
+    def payload(self) -> Message:
+        body = self.toPlainText()
+        images = tuple(path for path in self._pending_images if self._image_mark(path) in body)
+        for path in images:
+            body = body.replace(self._image_mark(path), "")
+        return Message(body.strip(), images)
+
+    def set_payload(self, message: Message) -> None:
+        self._pending_images = list(message.images)
+        self.setPlainText(" ".join([message.text, *map(self._image_mark, message.images)]).strip())
+        self.moveCursor(QTextCursor.MoveOperation.End)
+
+    def remember(self, prompts: Iterable[str]) -> None:
+        for prompt in prompts:
+            self._history.add(prompt)
+
+    @staticmethod
+    def _image_mark(path: str) -> str:
+        return f"[image:{Path(path).name}]"
+
     def take_payload(self) -> tuple[str, List[str]]:
-        body = self.toPlainText().strip()
-        for path in self._pending_images:
-            body = body.replace(f"[image:{Path(path).name}]", "").strip()
-        images = list(self._pending_images)
+        body, images = self.payload().text, list(self.payload().images)
         self._pending_images.clear()
         self.clear()
         self._history_index = -1
