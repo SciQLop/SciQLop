@@ -299,12 +299,6 @@ def test_new_session_mid_answer_asks_first_when_the_answer_could_not_be_reopened
     assert (_shown(dock) is not first) is stopped
 
 
-def test_a_message_sent_during_an_answer_is_not_lost(dock, loop):
-    _start_turn_in_a(dock, loop)
-    _send(dock, loop, "one more thing")
-    assert dock._input.toPlainText() == "one more thing"
-
-
 def test_an_agent_without_session_ids_answers_without_an_error(dock, loop):
     dock._backend_combo.setCurrentText(_BARE)
     _run(loop)

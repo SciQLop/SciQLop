@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 
 class TurnEnd(Enum):
@@ -51,6 +51,14 @@ class Conversations:
 
     def forget(self, agent: str, session_id: str) -> None:
         self._known.pop((agent, session_id), None)
+
+    def reachable(self, conversation: Conversation) -> bool:
+        return any(known is conversation for known in self._known.values())
+
+    def on_hold(self, agent: str) -> Set[str]:
+        """The conversations with messages that wait for the user."""
+        return {session_id for (owner, session_id), c in self._known.items()
+                if owner == agent and session_id is not None and c.paused and c.queue}
 
     def all(self) -> List[Conversation]:
         return list(self._known.values())

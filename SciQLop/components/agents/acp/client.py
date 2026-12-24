@@ -11,8 +11,6 @@ inside the MCP tool dispatch (see tool_server.py), which asks and is authoritati
 
 from __future__ import annotations
 
-from typing import Any, List
-
 try:
     import acp
     from acp.schema import AllowedOutcome, DeniedOutcome, RequestPermissionResponse

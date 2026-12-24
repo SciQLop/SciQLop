@@ -44,6 +44,7 @@ from .chat import (
     TranscriptView,
 )
 from .chat import web_view as _web_view
+from .chat.queue_view import QueueView
 from .chat.conversation import Conversation, Conversations, Message, TurnEnd, unsent_texts
 from .chat.info_bar import ContextBreakdownPopup, SessionInfoBar
 from .chat.popup_placement import place_popup
@@ -320,6 +321,12 @@ class AgentChatDock(QWidget):
         input_column = QVBoxLayout(input_panel)
         input_column.setContentsMargins(0, 0, 0, 0)
 
+        self._queue_view = QueueView(input_panel)
+        self._queue_view.edit_requested.connect(self._on_edit_queued)
+        self._queue_view.remove_requested.connect(self._on_remove_queued)
+        self._queue_view.send_now_requested.connect(self._on_send_queue)
+        input_column.addWidget(self._queue_view)
+
         input_row_host = QWidget(input_panel)
         input_row = QHBoxLayout(input_row_host)
         input_row.setContentsMargins(0, 0, 0, 0)
@@ -334,6 +341,7 @@ class AgentChatDock(QWidget):
 
         self._stop_btn = QPushButton("Stop", input_row_host)
         self._stop_btn.setVisible(False)
+        self._input.textChanged.connect(self._offer_send)
         self._stop_btn.clicked.connect(self._on_stop)
         input_row.addWidget(self._stop_btn)
 
@@ -628,9 +636,32 @@ class AgentChatDock(QWidget):
     def _show_conversation(self, conversation: Conversation) -> None:
         if conversation is self._conversation:
             return
-        self._conversation.draft = self._input.payload()
+        left = self._conversation
+        left.draft = self._input.payload()
+        if not self._conversations.reachable(left):
+            self._input.remember(unsent_texts([left]))
         self._conversation = conversation
         self._input.set_payload(conversation.draft)
+        self._refresh_queue()
+
+    def _refresh_queue(self) -> None:
+        self._queue_view.set_queue(self._conversation.queue, self._conversation.paused)
+
+    def _on_edit_queued(self, index: int) -> None:
+        queue, typed = self._conversation.queue, self._input.payload()
+        message = queue[index]
+        queue[index:index + 1] = [typed] if typed else []
+        self._input.set_payload(message)
+        self._refresh_queue()
+
+    def _on_remove_queued(self, index: int) -> None:
+        del self._conversation.queue[index]
+        self._refresh_queue()
+
+    def _on_send_queue(self) -> None:
+        session = self._sessions.get(self._current)
+        if session is not None and not session.running:
+            self._send_next(session)
 
     async def _prepare_session(self, backend) -> None:
         """Settle effort, then connect, then read usage — strictly in order.
@@ -687,7 +718,8 @@ class AgentChatDock(QWidget):
                                   backend.display_name, self._session_filter,
                                   recent_limit=AgentChatSettings().recent_sessions)
         self._session_panel.set_groups(groups, current_id, can_delete=deletes_sessions(backend),
-                                       running_ids=self._running_ids())
+                                       running_ids=self._running_ids(),
+                                       waiting_ids=self._conversations.on_hold(backend.display_name))
 
     def _on_model_changed(self, index: int) -> None:
         if self._current is None:
@@ -1102,20 +1134,29 @@ class AgentChatDock(QWidget):
         if self._current is None:
             return
         session = self._sessions[self._current]
-        if session.running:
-            return
         body, image_paths = self._input.take_payload()
-        if not body and not image_paths:
+        message = Message(body, tuple(image_paths))
+        if not message:
             return
+        session.conversation.queue.append(message)
+        if not session.running:
+            self._send_next(session)
+        self._refresh_queue()
+
+    def _send_next(self, session: _AgentSession) -> None:
+        session.conversation.paused = False
+        message = session.conversation.queue.pop(0)
         self._conversations.started(session.agent, session.conversation)
         user_blocks: list = []
-        if body:
-            user_blocks.append(TextBlock(text=body))
-        for path in image_paths:
+        if message.text:
+            user_blocks.append(TextBlock(text=message.text))
+        for path in message.images:
             user_blocks.append(ImageBlock(path=path))
         session.messages.append(ChatMessage(role="user", blocks=user_blocks, done=True))
-        self._transcript.render_messages(session.messages)
-        session.turn = asyncio.ensure_future(self._run_turn(session, body, image_paths))
+        if self._is_current(session):
+            self._transcript.render_messages(session.messages)
+            self._refresh_queue()
+        session.turn = asyncio.ensure_future(self._run_turn(session, message.text, list(message.images)))
 
     async def _run_turn(
         self, session: _AgentSession, prompt: str, image_paths: list
@@ -1180,8 +1221,17 @@ class AgentChatDock(QWidget):
             self._turn_ended(session, end)
 
     def _turn_ended(self, session: _AgentSession, end: TurnEnd) -> None:
+        conversation = session.conversation
+        conversation.paused = end is not TurnEnd.DONE and bool(conversation.queue)
         self._set_turn_state(session, False)
         self._sessions_after_turn(session)
+        if end is TurnEnd.DONE and conversation.queue:
+            self._send_next(session)
+            return
+        if self._is_current(session):
+            self._refresh_queue()
+        elif not self._conversations.reachable(conversation):
+            self._input.remember(unsent_texts([conversation]))
         if session in self._background:
             self._background.remove(session)
             self._close_backend(session.backend)
@@ -1243,8 +1293,13 @@ class AgentChatDock(QWidget):
             dismiss()
 
     def _set_running(self, running: bool) -> None:
-        self._send_btn.setVisible(not running)
         self._stop_btn.setVisible(running)
+        self._offer_send()
+
+    def _offer_send(self) -> None:
+        session = self._sessions.get(self._current)
+        answering = session is not None and session.running
+        self._send_btn.setVisible(not answering or bool(self._input.payload()))
 
     @staticmethod
     def _append_block(message: ChatMessage, block) -> None:

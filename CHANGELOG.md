@@ -107,6 +107,17 @@
 - Guides: seven short animations that each show one manipulation in a simplified window (add a panel and set its time range, plot a product, choose where a dropped product goes, show a catalog, create an event, go from event to event, resize or delete an event). They are under Help › Guides and in the command palette as "Guide: …". The welcome page has a "Watch the guides" card. An empty panel offers "Show me how", and a "?" next to a panel's Catalog mode box opens the guide for the current mode. They take the colours of the current theme and need no web view.
 - Plugins can add guides: `register_guide(Guide(id, title, caption, path, keywords, contexts))` from `SciQLop.components.guides.registry` (extension point `sciqlop.guides`), and place a `GuideButton(context)` in their own widgets. The drawing kit is `SciQLop.components.guides.authoring`, and the bundled agent skill `sciqlop-gesture-guides` explains how to make one. Provisional, like the rest of the plugin API.
 
+### Agent chat
+
+- Messages can be sent while the assistant answers: they wait above the input box, in order, and can be edited or removed. After Stop or a failed answer they stay there until you press "Send now".
+- What you type stays with its conversation: open another one or another assistant, come back, and the text and images are still there. What was not sent when SciQLop quits is in the prompt history (↑).
+- A message sent with Ctrl+Enter during an answer was lost. It is not any more.
+- Stop always stops: an assistant that does not react within 3 seconds is replaced, and the conversation goes on. A permission question still open is closed with it.
+- An answer cut short (refusal, output limit, too many steps) is shown as an error.
+- Permission questions show the assistant's words as plain text, and name the tool the assistant really uses instead of the title it gives to the action. Vibe's questions now say what is asked. One action is asked about once.
+- Albert and GitHub Copilot: no error message any more after each answer.
+- The prompt history can no longer be emptied when the disk is full while it is saved.
+
 ### Batch mode
 
 - `sciqlop --batch script.py [args...]` runs a Python script inside SciQLop with no window, then exits with the script's exit code. The script uses the usual API: build panels, set the time range, `panel.save("ql.png")`, in a loop if needed. Relative paths are relative to the folder you ran the command from. It needs no display: Qt renders offscreen unless `QT_QPA_PLATFORM` says otherwise, so it runs in a container or a cron job. Arguments after the script name are passed to it in `sys.argv`; `-w` picks the workspace as usual.
