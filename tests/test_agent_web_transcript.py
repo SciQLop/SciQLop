@@ -1,5 +1,4 @@
-"""The web transcript renderer: a QWebEngineView-backed view with the same
-public surface as the native TranscriptView, driven by a QWebChannel bridge.
+"""The conversation's web page, driven by a QWebChannel bridge.
 Runs browser-free (SCIQLOP_NO_WEBENGINE=1, set in conftest.py): the
 QWebEngineView itself is swapped for a plain placeholder widget, but the
 backend QObject and channel exist, so the Python-side model computation and
@@ -87,7 +86,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch):  # noqa: F811 — pytest fixtur
 
     monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", _no_network)
     saved = AgentChatSettings()
-    restore = (dict(saved.effort), saved.tool_verbosity, saved.transcript_renderer)
+    restore = (dict(saved.effort), saved.tool_verbosity)
     register_agent_backend(_FakeBackend)
     from SciQLop.core.sciqlop_application import sciqlop_event_loop
     loop = sciqlop_event_loop()
@@ -104,7 +103,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch):  # noqa: F811 — pytest fixtur
         asyncio.events._set_running_loop(None)
         unregister_agent_backend(_FAKE)
         with AgentChatSettings() as cfg:
-            cfg.effort, cfg.tool_verbosity, cfg.transcript_renderer = restore
+            cfg.effort, cfg.tool_verbosity = restore
 
 
 @pytest.fixture
@@ -119,13 +118,6 @@ def view(qtbot, sciqlop_resources):  # noqa: F811 — pytest fixture injection
 def _one_message():
     from SciQLop.components.agents.chat import ChatMessage, TextBlock
     return [ChatMessage(role="user", blocks=[TextBlock(text="hello", complete=True)], done=True)]
-
-
-def test_exposes_the_same_public_surface_as_the_native_view(view):
-    assert hasattr(view, "render_messages")
-    assert hasattr(view, "flush_now")
-    assert hasattr(view, "set_tool_verbosity")
-    assert hasattr(view, "set_assistant_label")
 
 
 def test_flush_now_emits_transcript_changed_matching_the_render_model(view, qtbot):
@@ -222,87 +214,6 @@ def test_set_assistant_label_changes_the_assistant_role_label(view, qtbot):
     assert model[0]["label"] == "Claude"
 
 
-def test_dock_uses_the_web_view_when_the_setting_says_so(dock):
-    from SciQLop.components.agents.chat.web_view import WebTranscriptView
-    from SciQLop.components.agents.settings import AgentChatSettings
-
-    with AgentChatSettings() as cfg:
-        cfg.transcript_renderer = "web"
-    assert isinstance(dock._make_transcript(dock._splitter), WebTranscriptView)
-
-
-def test_dock_uses_the_native_view_when_the_setting_says_so(dock):
-    from SciQLop.components.agents.chat import TranscriptView
-    from SciQLop.components.agents.settings import AgentChatSettings
-
-    with AgentChatSettings() as cfg:
-        cfg.transcript_renderer = "native"
-    assert type(dock._make_transcript(dock._splitter)) is TranscriptView
-
-
-def test_a_failing_web_view_falls_back_to_native_with_a_status_message(dock, monkeypatch):
-    from SciQLop.components.agents.chat import TranscriptView
-    from SciQLop.components.agents.chat import web_view as web_view_mod
-    from SciQLop.components.agents.settings import AgentChatSettings
-
-    def _boom(*args, **kwargs):
-        raise RuntimeError("no QtWebEngine")
-
-    monkeypatch.setattr(web_view_mod, "WebTranscriptView", _boom)
-    with AgentChatSettings() as cfg:
-        cfg.transcript_renderer = "web"
-
-    transcript = dock._make_transcript(dock._splitter)
-    assert type(transcript) is TranscriptView
-    assert "native" in dock._status_label.text().lower()
-
-
-def test_switching_the_setting_swaps_the_widget_and_rerenders_the_session(dock, qtbot):
-    from SciQLop.components.agents.chat import ChatMessage, TextBlock
-    from SciQLop.components.agents.chat.web_view import WebTranscriptView
-    from SciQLop.components.agents.settings import AgentChatSettings
-
-    session = dock._sessions[dock._current]
-    session.messages.append(ChatMessage(
-        role="user", blocks=[TextBlock(text="hello web", complete=True)], done=True))
-
-    with AgentChatSettings() as cfg:
-        cfg.transcript_renderer = "web"
-    dock._apply_transcript_renderer()
-    _settle(qtbot)
-
-    assert isinstance(dock._transcript, WebTranscriptView)
-    assert dock._splitter.widget(0) is dock._transcript
-
-    with qtbot.waitSignal(dock._transcript.backend.transcript_changed, timeout=1000) as blocker:
-        dock._transcript.render_messages(session.messages)
-        dock._transcript.flush_now()
-    model = json.loads(blocker.args[0])
-    assert any(
-        part.get("markdown") == "hello web"
-        for msg in model for part in msg["parts"] if part["type"] == "text")
-
-
-def test_settings_notifier_triggers_the_live_swap(dock, qtbot):
-    from SciQLop.components.agents.chat import TranscriptView
-    from SciQLop.components.agents.chat.web_view import WebTranscriptView
-    from SciQLop.components.agents.settings import AgentChatSettings
-
-    with AgentChatSettings() as cfg:
-        cfg.transcript_renderer = "native"
-    _settle(qtbot)
-    assert type(dock._transcript) is TranscriptView
-    with AgentChatSettings() as cfg:
-        cfg.transcript_renderer = "web"
-    _settle(qtbot)
-    assert isinstance(dock._transcript, WebTranscriptView)
-
-
-def test_new_configs_default_to_the_web_transcript():
-    from SciQLop.components.agents.settings import AgentChatSettings
-    assert AgentChatSettings.model_fields["transcript_renderer"].default == "web"
-
-
 def test_the_transcript_page_cannot_load_remote_content():
     """Agent output is untrusted: a markdown image ![](https://host/?q=secret)
     would otherwise be fetched as soon as it renders (checked live against a
@@ -311,3 +222,34 @@ def test_the_transcript_page_cannot_load_remote_content():
     from SciQLop.components.appstore.web_appstore_page import AppStorePage
     assert WebTranscriptView.allows_remote_content is False
     assert AppStorePage.allows_remote_content is True
+
+
+def test_an_old_settings_file_with_a_renderer_still_loads(tmp_path, monkeypatch):
+    """`transcript_renderer` is gone with the Qt view it could select."""
+    from SciQLop.components.agents.settings import AgentChatSettings
+    from SciQLop.components.settings.backend import entry
+    monkeypatch.setattr(entry, "SCIQLOP_CONFIG_DIR", str(tmp_path))
+    (tmp_path / "agentchatsettings.yaml").write_text("transcript_renderer: native\nrecent_sessions: 12\n")
+
+    settings = AgentChatSettings()
+
+    assert settings.recent_sessions == 12
+    assert "transcript_renderer" not in AgentChatSettings.model_fields
+    assert entry.take_repair_notices() == []
+
+
+def test_without_the_browser_the_chat_says_so(view):
+    from PySide6.QtWidgets import QLabel
+    texts = [label.text() for label in view.findChildren(QLabel)]
+    assert any("--no-webengine" in text for text in texts), texts
+
+
+def test_the_message_model_needs_no_qt():
+    import subprocess
+    import sys
+    code = ("import sys, importlib.util as u;"
+            "s = u.spec_from_file_location('m', 'SciQLop/components/agents/chat/messages.py');"
+            "m = u.module_from_spec(s); sys.modules['m'] = m; s.loader.exec_module(m);"
+            "assert m.ChatMessage(role='user').blocks == [];"
+            "assert not [n for n in sys.modules if n.startswith('PySide6')]")
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=30)

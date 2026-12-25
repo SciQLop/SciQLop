@@ -293,7 +293,7 @@
         });
     }
 
-    // --- Scroll policy: identical intent to TranscriptView (view.py) --
+    // --- Scroll policy ---
     // follow the bottom only while the reader is within BOTTOM_SLACK_PX of
     // it, otherwise keep their place across re-renders, and re-apply after
     // layout keeps changing (image decode, font/highlight CSS) so late

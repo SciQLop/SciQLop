@@ -1,8 +1,4 @@
-"""Turn a chat transcript into a JSON-serialisable model for the web
-transcript renderer (`web_view.py`). Also home to the tool-call preview
-helpers shared with the native `TranscriptView` (`view.py` imports them back
-lazily, see `activity_group_html`), so both renderers show identical previews.
-"""
+"""Turn a conversation into the JSON model its web page (`web_view.py`) draws."""
 from __future__ import annotations
 
 import base64
@@ -14,7 +10,7 @@ from typing import Dict, List, Optional, Set
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage
 
-from .view import ChatMessage, ImageBlock, TextBlock, ThinkingBlock, ToolActivityBlock
+from .messages import ChatMessage, ImageBlock, TextBlock, ThinkingBlock, ToolActivityBlock
 
 _IMAGE_MAX_WIDTH_PX = 720
 _RESULT_PREVIEW_CAP = 200

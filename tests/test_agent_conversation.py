@@ -50,7 +50,7 @@ def test_unsent_text_is_the_queues_then_the_draft():
 
 
 def test_recalling_a_prompt_in_one_conversation_leaves_the_draft_of_the_next(qtbot, tmp_path):
-    from SciQLop.components.agents.chat.view import ChatInput
+    from SciQLop.components.agents.chat import ChatInput
 
     box = ChatInput(tmp_path)
     qtbot.addWidget(box)

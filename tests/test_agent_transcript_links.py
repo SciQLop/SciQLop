@@ -97,13 +97,6 @@ def opened(monkeypatch, workspace):
     return calls
 
 
-def _native_view(qtbot):
-    from SciQLop.components.agents.chat import TranscriptView
-    view = TranscriptView()
-    qtbot.addWidget(view)
-    return view
-
-
 def _web_view(qtbot):
     from SciQLop.components.agents.chat.web_view import WebTranscriptView
     view = WebTranscriptView()
@@ -111,28 +104,17 @@ def _web_view(qtbot):
     return view
 
 
-def _click(view, href):
-    from PySide6.QtCore import QUrl
-    backend = getattr(view, "backend", None)
-    if backend is not None:
-        backend.open_link(href)
-    else:
-        view.anchorClicked.emit(QUrl(href))
-
-
-@pytest.mark.parametrize("make_view", [_native_view, _web_view])
-def test_clicking_links_opens_them(make_view, qtbot, opened):
-    view = make_view(qtbot)
-    _click(view, "Ephemeris.ipynb")
-    _click(view, "https://example.com")
+def test_clicking_links_opens_them(qtbot, opened):
+    view = _web_view(qtbot)
+    view.backend.open_link("Ephemeris.ipynb")
+    view.backend.open_link("https://example.com")
     assert opened == [("workspace", "Ephemeris.ipynb"), ("web", "https://example.com")]
 
 
-@pytest.mark.parametrize("make_view", [_native_view, _web_view])
-def test_clicking_a_bad_link_reports_instead_of_opening(make_view, qtbot, opened):
-    view = make_view(qtbot)
+def test_clicking_a_bad_link_reports_instead_of_opening(qtbot, opened):
+    view = _web_view(qtbot)
     with qtbot.waitSignal(view.link_refused, timeout=1000) as blocker:
-        _click(view, "missing.ipynb")
+        view.backend.open_link("missing.ipynb")
     assert "missing.ipynb" in blocker.args[0]
     assert opened == []
 

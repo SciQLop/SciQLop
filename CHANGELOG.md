@@ -118,11 +118,13 @@
 - Permission questions show the assistant's words as plain text, and name the tool the assistant really uses instead of the title it gives to the action. Vibe's questions now say what is asked. One action is asked about once.
 - Albert and GitHub Copilot: no error message any more after each answer.
 - The prompt history can no longer be emptied when the disk is full while it is saved.
+- The conversation is always drawn as a web page; the plainer Qt version and its "Transcript renderer" setting are gone.
+- The conversation's scroll bar follows the theme. It was bright grey, also in the dark themes.
 
 ### Batch mode
 
 - `sciqlop --batch script.py [args...]` runs a Python script inside SciQLop with no window, then exits with the script's exit code. The script uses the usual API: build panels, set the time range, `panel.save("ql.png")`, in a loop if needed. Relative paths are relative to the folder you ran the command from. It needs no display: Qt renders offscreen unless `QT_QPA_PLATFORM` says otherwise, so it runs in a container or a cron job. Arguments after the script name are passed to it in `sys.argv`; `-w` picks the workspace as usual.
-- `sciqlop --no-webengine` starts SciQLop without its embedded browser (Chromium): the welcome page, plugin store and agent chat stay blank, and no browser processes run. `--batch` runs without the browser by default. A script that needs it can turn it back on with `--webengine`, placed before `--batch`.
+- `sciqlop --no-webengine` starts SciQLop without its embedded browser (Chromium): the welcome page and plugin store stay blank, the agent chat says that it needs the browser, and no browser processes run. `--batch` runs without the browser by default. A script that needs it can turn it back on with `--webengine`, placed before `--batch`.
 - When a `--batch` script ends, SciQLop shuts down like a normal quit: plugins close and save their state. It does not ask about running jobs or unsaved catalogs. Instead, it prints a warning naming the catalogs whose unsaved changes are lost.
 - A panel saved from a `--batch` script was a thin strip: 727×50 pixels for one plot. The hidden window was never laid out. Batch mode now lays it out off-screen at 1920×1080, so a saved panel has a usable size.
 - `panel.save(path, width=..., height=..., scale=...)` picks the image size. `scale=2` doubles the resolution of a PNG, JPG or BMP. A PDF takes `width` and `height` only.

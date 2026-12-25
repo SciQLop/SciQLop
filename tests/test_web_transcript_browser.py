@@ -14,17 +14,34 @@ pytestmark = pytest.mark.skipif(os.environ.get("SCIQLOP_WEBENGINE_TESTS") != "1"
 
 @pytest.fixture(scope="module")
 def report():
-    env = {k: v for k, v in os.environ.items() if k != "SCIQLOP_NO_WEBENGINE"}
+    env = {k: v for k, v in os.environ.items() if k != "SCIQLOP_NO_WEBENGINE"} | {"PYTHONFAULTHANDLER": "1"}
     child = Path(__file__).with_name("_web_transcript_child.py")
     run = subprocess.run([sys.executable, str(child)], env=env, capture_output=True,
                          text=True, timeout=120, cwd=Path(__file__).parent.parent)
     lines = [line for line in run.stdout.splitlines() if line.startswith("{")]
-    assert lines, run.stdout + run.stderr
+    assert lines, f"exit code {run.returncode}\n{run.stdout}{run.stderr}"
     return json.loads(lines[-1])
 
 
 def test_a_markdown_image_does_not_fetch_a_remote_url(report):
     assert report["remote_hits"] == []
+
+
+def test_the_scroll_bar_follows_the_theme(report):
+    """The browser's own bar is bright grey, also in the dark themes."""
+    assert report["scroll_bar_colour"] not in ("", "rgba(0, 0, 0, 0)")
+
+
+def test_a_conversation_opens_at_its_end(report):
+    assert report["lands_at_bottom"]
+
+
+def test_the_view_follows_an_answer_as_it_comes(report):
+    assert report["follows_bottom"]
+
+
+def test_a_reader_who_scrolled_back_keeps_their_place_during_an_answer(report):
+    assert report["place_while_streaming"] == 300
 
 
 def test_an_expanded_tool_group_stays_expanded(report):

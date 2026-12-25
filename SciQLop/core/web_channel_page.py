@@ -4,11 +4,11 @@ from __future__ import annotations
 import os
 import time
 
-from PySide6.QtCore import QObject, QUrl
+from PySide6.QtCore import QObject, Qt, QUrl
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from jinja2 import Environment, FileSystemLoader
 
@@ -43,6 +43,8 @@ class WebChannelPage(QWidget):
     # The app store needs remote screenshots. A page that renders untrusted
     # text (agent output) must not: a markdown image would fetch any URL.
     allows_remote_content: bool = True
+    # Shown in place of the page when SciQLop runs without the embedded browser.
+    without_browser_text: str = ""
 
     def __init__(self, title: str, parent: QWidget | None = None):
         super().__init__(parent)
@@ -60,7 +62,7 @@ class WebChannelPage(QWidget):
         self._view: QWebEngineView | None = None
         self._crash_times: list[float] = []
         if os.environ.get("SCIQLOP_NO_WEBENGINE") == "1":
-            page_widget: QWidget = QWidget(self)
+            page_widget: QWidget = self._make_placeholder()
         else:
             view = QWebEngineView(self)
             view.page().setWebChannel(self._channel)
@@ -84,6 +86,12 @@ class WebChannelPage(QWidget):
 
         from SciQLop.core.sciqlop_application import sciqlop_app
         sciqlop_app().theme_changed.connect(self._on_theme_changed)
+
+    def _make_placeholder(self) -> QLabel:
+        placeholder = QLabel(self.without_browser_text, self)
+        placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        placeholder.setWordWrap(True)
+        return placeholder
 
     def _create_backend(self) -> QObject:
         raise NotImplementedError

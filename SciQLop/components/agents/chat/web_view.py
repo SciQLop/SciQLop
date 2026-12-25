@@ -1,8 +1,5 @@
-"""Web transcript renderer: same public surface as `TranscriptView` (view.py),
-rendered client-side in a QWebEngineView (markdown, highlighted code, LaTeX
-math, collapsible tool groups) instead of QTextDocument. Selected by the
-`transcript_renderer` setting; see chat_dock.py's `_make_transcript`.
-"""
+"""The conversation, drawn by a web page: markdown, highlighted code, LaTeX
+math and collapsible tool groups."""
 from __future__ import annotations
 
 import json
@@ -15,14 +12,15 @@ from SciQLop.core.web_channel_page import WebChannelPage
 
 from .links import open_link
 from .render_model import transcript_model
-from .view import ChatMessage, _DEFAULT_ROLE_LABEL, _RENDER_INTERVAL_MS
+from .messages import DEFAULT_ROLE_LABELS, ChatMessage
+
+_RENDER_INTERVAL_MS = 80
 
 
 class TranscriptBridge(QObject):
     """QWebChannel-exposed backend. Owns none of the state: it reads and
     mutates it on the `WebTranscriptView` that created it, so Python stays
-    the single source of truth (mirrors the native view keeping its own
-    `_expanded`/`_tool_verbosity` rather than trusting the DOM)."""
+    the single source of truth rather than the DOM."""
 
     transcript_changed = Signal(str)
 
@@ -50,9 +48,12 @@ class WebTranscriptView(WebChannelPage):
     resources_dir = os.path.join(os.path.dirname(__file__), "..", "resources", "web")
     template_name = "transcript.html.j2"
     allows_remote_content = False
+    without_browser_text = (
+        "The conversation can't be shown: it needs the embedded browser, and SciQLop was started "
+        "without it (--no-webengine).")
 
     def __init__(self, parent=None):
-        self._role_labels: Dict[str, str] = dict(_DEFAULT_ROLE_LABEL)
+        self._role_labels: Dict[str, str] = dict(DEFAULT_ROLE_LABELS)
         self._last_messages: List[ChatMessage] = []
         self._pending_messages: Optional[List[ChatMessage]] = None
         self._tool_verbosity = 1

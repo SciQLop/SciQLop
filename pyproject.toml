@@ -163,6 +163,8 @@ markers = [
 qt_api = "pyside6"
 xvfb_width = 2560
 xvfb_height = 1440
+# The embedded browser crashes on a 16-bit screen, pytest-xvfb's default.
+xvfb_colordepth = 24
 xvfb_xauth = true
 # Parallel runs are opt-in: `pytest -n 2` roughly halves wall-clock (measured
 # 144.6s -> 72.7s on 389 tests), but every worker holds its own ~2-4GB Qt

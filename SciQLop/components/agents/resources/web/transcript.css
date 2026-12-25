@@ -12,6 +12,27 @@ body {
     overflow-wrap: break-word;
 }
 
+/* Same scroll bars as the Qt ones: resources/stylesheets/QWidgets/QScrollArea.qss.j2 */
+::-webkit-scrollbar {
+    width: 1.3ex;
+    height: 1.3ex;
+}
+
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--Text) 27%, var(--Base));
+    border: 0.25ex solid transparent;
+    background-clip: padding-box;
+    border-radius: 0.65ex;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--Text) 47%, var(--Base));
+}
+
 /* The browser's default selection color (e.g. macOS's system Highlight, a
    light blue with black text) ignores the page's dark background and can
    render illegible; match the rest of the app's own selection color instead. */

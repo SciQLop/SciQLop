@@ -17,7 +17,7 @@ from SciQLop.core.sciqlop_application import sciqlop_app  # noqa: E402
 
 app = sciqlop_app()
 
-from SciQLop.components.agents.chat.view import ChatMessage, TextBlock, ThinkingBlock, ToolActivityBlock  # noqa: E402
+from SciQLop.components.agents.chat.messages import ChatMessage, TextBlock, ThinkingBlock, ToolActivityBlock  # noqa: E402
 from SciQLop.components.agents.chat.web_view import WebTranscriptView  # noqa: E402
 
 remote_hits = []
@@ -50,6 +50,9 @@ def js(view, code):
     return out[0] if out else None
 
 
+AT_BOTTOM = "document.documentElement.scrollHeight - window.scrollY - window.innerHeight <= 4"
+
+
 def main():
     server = HTTPServer(("127.0.0.1", 0), _Recorder)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -66,6 +69,21 @@ def main():
     view.render_messages(messages)
     view.flush_now()
     pump(2)
+    scroll_bar_colour = js(view, "getComputedStyle(document.documentElement, '::-webkit-scrollbar-thumb').backgroundColor")
+    lands_at_bottom = js(view, AT_BOTTOM)
+    view.render_messages(messages + [ChatMessage(role="assistant", blocks=[TextBlock(text=text)])])
+    view.flush_now()
+    pump(1)
+    follows_bottom = js(view, AT_BOTTOM)
+    js(view, "window.scrollTo(0, 300)")
+    pump(1)
+    view.render_messages(messages + [ChatMessage(role="assistant", blocks=[TextBlock(text=text + text)])])
+    view.flush_now()
+    pump(1)
+    place_while_streaming = js(view, "window.scrollY")
+    view.render_messages(messages)
+    view.flush_now()
+    pump(1)
     group = next(p["id"] for m in json.loads(view._model_json()) for p in m["parts"] if p["type"] == "tools")
 
     view._on_toggle(group)
@@ -117,6 +135,10 @@ def main():
     text_after_crash = js(view, "document.body.innerText.includes('a b')")
 
     print(json.dumps({
+        "scroll_bar_colour": scroll_bar_colour,
+        "lands_at_bottom": lands_at_bottom,
+        "follows_bottom": follows_bottom,
+        "place_while_streaming": place_while_streaming,
         "tilde_code": tilde_code,
         "double_tick": double_tick,
         "link_title": link_title,

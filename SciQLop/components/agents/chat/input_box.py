@@ -1,32 +1,22 @@
-"""Rich chat widgets: markdown transcript view and image-paste-capable input.
-
-Agent-agnostic: the assistant label and input placeholder can be set by the
-dock once it knows which backend is active.
-"""
+"""The chat's input box: text, pasted images, `/` completion and prompt history."""
 from __future__ import annotations
 
-import uuid as _uuid
-from dataclasses import dataclass, field
-from html import escape as _html_escape
+import uuid
 from pathlib import Path
-from typing import Iterable, List, Literal, Optional, Union
+from typing import Iterable, List
 
-from PySide6.QtCore import QMimeData, QStringListModel, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QMimeData, QStringListModel, Qt
 from PySide6.QtGui import (
     QImage,
     QKeyEvent,
     QStandardItem,
     QStandardItemModel,
     QTextCursor,
-    QTextDocument,
-    QTextDocumentFragment,
-    QTextImageFormat,
 )
 from PySide6.QtWidgets import (
     QCompleter,
     QLineEdit,
     QListView,
-    QTextBrowser,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -35,277 +25,6 @@ from PySide6.QtWidgets import (
 from SciQLop.core.ui.shortcuts import native_shortcut_text
 from .conversation import Message
 from .history import PromptHistory
-from .links import open_link
-
-
-@dataclass
-class TextBlock:
-    """Markdown text. ``complete=True`` marks a self-contained markdown unit
-    (a whole assistant message); ``False`` marks a streaming delta that the
-    dock may merge with the next one."""
-    text: str = ""
-    complete: bool = False
-
-
-@dataclass
-class ThinkingBlock:
-    """Model thinking, rendered dimmed instead of as markdown."""
-    text: str = ""
-    complete: bool = False
-
-
-@dataclass
-class ImageBlock:
-    path: str
-
-
-@dataclass
-class ToolActivityBlock:
-    """One tool call the agent made. ``result`` is filled in when the matching
-    tool_result arrives (correlated by ``tool_use_id``). ``id`` is stable across
-    re-renders so the collapse state survives."""
-    tool_name: str = ""
-    tool_input: dict = field(default_factory=dict)
-    result: Optional[str] = None
-    tool_use_id: str = ""
-    id: str = field(default_factory=lambda: _uuid.uuid4().hex)
-
-
-ContentBlock = Union[TextBlock, ThinkingBlock, ImageBlock, ToolActivityBlock]
-
-
-def activity_group_html(blocks: List["ToolActivityBlock"], level: int,
-                        expanded: bool, group_id: str, running: bool = False) -> str:
-    """Render a run of tool calls as a collapsible dim block.
-
-    Collapsed: a single summary line. Expanded: one line per call, with an input
-    preview at level>=2 and a result summary at level>=3. ``level`` is 1-3."""
-    from .render_model import input_one_line, result_preview
-    n = len(blocks)
-    arrow = "▾" if expanded else "▸"
-    if running and blocks:
-        head_text = f"● {_html_escape(blocks[-1].tool_name)}… ({n})"
-    else:
-        head_text = f"🔧 {n} step{'s' if n != 1 else ''}"
-    head = (f'<p style="color:#888888;margin:2px 0">'
-            f'<a href="toggle:{group_id}" style="color:#888888;text-decoration:none">'
-            f'{head_text} {arrow}</a></p>')
-    if not expanded:
-        return head
-    out = [head]
-    for b in blocks:
-        line = f"&nbsp;&nbsp;▸ {_html_escape(b.tool_name)}"
-        if level >= 2:
-            preview = input_one_line(b.tool_input)
-            if preview:
-                line += f' · <span style="color:#9a9a9a">{_html_escape(preview)}</span>'
-        out.append(f'<p style="color:#888888;margin:0 0 0 0">{line}</p>')
-        if level >= 3 and b.result:
-            res = result_preview(b.result)
-            out.append('<p style="color:#888888;margin:0">'
-                       f'&nbsp;&nbsp;&nbsp;&nbsp;↳ {_html_escape(res)}</p>')
-    return "".join(out)
-
-
-@dataclass
-class ChatMessage:
-    role: Literal["user", "assistant", "error"]
-    blocks: List[ContentBlock] = field(default_factory=list)
-    done: bool = False
-
-
-_DEFAULT_ROLE_LABEL = {"user": "You", "assistant": "Assistant", "error": "Error"}
-_ROLE_COLOR = {"user": "#3d6ab0", "assistant": "#2a7a3c", "error": "#a33"}
-
-_RENDER_INTERVAL_MS = 80
-_BOTTOM_SLACK_PX = 4
-
-
-class TranscriptView(QTextBrowser):
-    link_refused = Signal(str)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setOpenExternalLinks(False)
-        self.setOpenLinks(False)
-        self.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-            | Qt.TextInteractionFlag.LinksAccessibleByMouse
-        )
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self._image_max_width_px = 720
-        self._role_labels = dict(_DEFAULT_ROLE_LABEL)
-        self._pending_messages: List[ChatMessage] | None = None
-        self._last_messages: List[ChatMessage] = []
-        self._tool_verbosity = 1
-        self._expanded: set[str] = set()
-        self._render_timer = QTimer(self)
-        self._render_timer.setSingleShot(True)
-        self._render_timer.setInterval(_RENDER_INTERVAL_MS)
-        self._render_timer.timeout.connect(self._flush)
-        self.anchorClicked.connect(self._on_anchor_clicked)
-        # Follow the newest text only while the reader is at the end; a reader
-        # who scrolled back keeps their place across re-renders (streaming
-        # updates, tool-node toggles, verbosity changes all rebuild the document).
-        self._follow_bottom = True
-        self._restore_value: Optional[int] = None
-        self._scrolling_programmatically = False
-        bar = self.verticalScrollBar()
-        bar.valueChanged.connect(self._on_scrolled)
-        bar.rangeChanged.connect(self._on_scroll_range_changed)
-
-    def set_tool_verbosity(self, level: int) -> None:
-        level = max(1, min(3, int(level)))
-        if level != self._tool_verbosity:
-            self._tool_verbosity = level
-            self.render_messages(self._last_messages)
-
-    def _on_anchor_clicked(self, url: QUrl) -> None:
-        ref = url.toString()
-        if ref.startswith("toggle:"):
-            gid = ref[len("toggle:"):]
-            self._expanded.symmetric_difference_update({gid})
-            self.render_messages(self._last_messages)
-            return
-        refusal = open_link(ref)
-        if refusal:
-            self.link_refused.emit(refusal)
-
-    def set_assistant_label(self, label: str) -> None:
-        self._role_labels["assistant"] = label or "Assistant"
-
-    def render_messages(self, messages: List[ChatMessage]) -> None:
-        self._pending_messages = messages
-        if not self._render_timer.isActive():
-            self._render_timer.start()
-
-    def flush_now(self) -> None:
-        self._render_timer.stop()
-        self._flush()
-
-    def _flush(self) -> None:
-        messages = self._pending_messages
-        if messages is None:
-            return
-        self._pending_messages = None
-        self._last_messages = messages
-        doc = QTextDocument()
-        doc.setDefaultStyleSheet(
-            "h4 { margin-top: 14px; margin-bottom: 4px; }"
-            "p { margin-top: 4px; margin-bottom: 4px; }"
-            "pre { background: #eee; padding: 4px; }"
-        )
-        cursor = QTextCursor(doc)
-
-        for i, msg in enumerate(messages):
-            if i > 0:
-                cursor.insertBlock()
-            self._write_message(cursor, doc, msg)
-
-        bar = self.verticalScrollBar()
-        self._restore_value = None if self._follow_bottom else bar.value()
-        self._scrolling_programmatically = True
-        try:
-            self.setDocument(doc)
-        finally:
-            self._scrolling_programmatically = False
-        self._settle_scroll()
-        # Layout is lazy: the range keeps growing after this returns, and
-        # rangeChanged re-applies the target until the reader's place is
-        # restored or, when following, for as long as the document grows.
-        QTimer.singleShot(0, self, self._forget_restore_target)
-
-    def _write_message(self, cursor: QTextCursor, doc: QTextDocument, msg: ChatMessage) -> None:
-        label = self._role_labels.get(msg.role, msg.role)
-        color = _ROLE_COLOR.get(msg.role, "#444")
-        cursor.insertHtml(f'<h4 style="color:{color}">{label}</h4>')
-
-        blocks = msg.blocks
-        running = not msg.done
-        i = 0
-        while i < len(blocks):
-            block = blocks[i]
-            if isinstance(block, ToolActivityBlock):
-                run = []
-                while i < len(blocks) and isinstance(blocks[i], ToolActivityBlock):
-                    run.append(blocks[i])
-                    i += 1
-                group_id = run[0].id
-                cursor.insertBlock()
-                cursor.insertHtml(activity_group_html(
-                    run, self._tool_verbosity, group_id in self._expanded,
-                    group_id, running=running))
-                continue
-            if isinstance(block, TextBlock):
-                if block.text:
-                    self._insert_markdown(cursor, block.text)
-            elif isinstance(block, ThinkingBlock):
-                if block.text:
-                    self._insert_thinking(cursor, block.text)
-            elif isinstance(block, ImageBlock):
-                self._insert_image(cursor, doc, block.path)
-            i += 1
-
-    @staticmethod
-    def _insert_markdown(cursor: QTextCursor, markdown: str) -> None:
-        scratch = QTextDocument()
-        # NoHTML: a bare `<word>` in prose otherwise opens an HTML tag that
-        # swallows the rest of the message; agents and users both write them.
-        scratch.setMarkdown(markdown, QTextDocument.MarkdownFeature.MarkdownNoHTML)
-        # insertFragment merges the fragment's first block into the current
-        # block, keeping the current block's format — so create the new block
-        # with the fragment's first-block format instead of inheriting the
-        # previous block's (e.g. the h4 role label's).
-        first = scratch.firstBlock()
-        cursor.insertBlock(first.blockFormat(), first.charFormat())
-        cursor.insertFragment(QTextDocumentFragment(scratch))
-
-    @staticmethod
-    def _insert_thinking(cursor: QTextCursor, text: str) -> None:
-        body = _html_escape(text.strip()).replace("\n", "<br/>")
-        cursor.insertBlock()
-        cursor.insertHtml(f'<p style="color:#888888"><i>{body}</i></p>')
-
-    def _insert_image(self, cursor: QTextCursor, doc: QTextDocument, path: str) -> None:
-        image = QImage(path)
-        if image.isNull():
-            cursor.insertHtml(f"<p><i>[missing image: {path}]</i></p>")
-            return
-        if image.width() > self._image_max_width_px:
-            image = image.scaledToWidth(
-                self._image_max_width_px, Qt.TransformationMode.SmoothTransformation
-            )
-        resource_url = QUrl(f"sciqlop-chat://{_uuid.uuid4().hex}")
-        doc.addResource(QTextDocument.ResourceType.ImageResource, resource_url, image)
-        fmt = QTextImageFormat()
-        fmt.setName(resource_url.toString())
-        cursor.insertBlock()
-        cursor.insertImage(fmt)
-        cursor.insertBlock()
-
-    def _on_scroll_range_changed(self, _minimum: int, _maximum: int) -> None:
-        self._settle_scroll()
-
-    def _settle_scroll(self) -> None:
-        bar = self.verticalScrollBar()
-        target = bar.maximum() if self._follow_bottom else self._restore_value
-        if target is None:
-            return
-        self._scrolling_programmatically = True
-        try:
-            bar.setValue(target)
-        finally:
-            self._scrolling_programmatically = False
-
-    def _forget_restore_target(self) -> None:
-        self._settle_scroll()
-        self._restore_value = None
-
-    def _on_scrolled(self, value: int) -> None:
-        if self._scrolling_programmatically:
-            return
-        bar = self.verticalScrollBar()
-        self._follow_bottom = value >= bar.maximum() - _BOTTOM_SLACK_PX
 
 
 class ChatInput(QTextEdit):
@@ -471,7 +190,7 @@ class ChatInput(QTextEdit):
         super().insertFromMimeData(source)
 
     def _attach_image(self, image: QImage) -> None:
-        path = self._tempdir / f"paste_{_uuid.uuid4().hex}.png"
+        path = self._tempdir / f"paste_{uuid.uuid4().hex}.png"
         if not image.save(str(path), "PNG"):
             return
         self._pending_images.append(str(path))

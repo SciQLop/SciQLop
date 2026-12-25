@@ -1,6 +1,5 @@
-"""The web transcript renderer works off a JSON-serialisable model built from
-the same message/block dataclasses as the native `TranscriptView`. These
-tests pin down its shape without touching any Qt widget."""
+"""The conversation's web page draws a JSON model built from the messages and
+their blocks. These tests pin down its shape without touching any Qt widget."""
 import json
 
 from .fixtures import qapp_cls, sciqlop_resources  # noqa: F401 — fixtures

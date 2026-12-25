@@ -614,7 +614,7 @@ def test_loading_a_session_does_not_block_the_gui(dock, qtbot):
     the load finishes."""
     import time
 
-    from SciQLop.components.agents.chat.view import ChatMessage
+    from SciQLop.components.agents.chat import ChatMessage
 
     backend = dock._current_backend()
     backend.supports_sessions = True
@@ -642,7 +642,7 @@ def test_switching_session_supersedes_the_previous_load(dock, qtbot):
     the first load and show the second one."""
     import time
 
-    from SciQLop.components.agents.chat.view import ChatMessage
+    from SciQLop.components.agents.chat import ChatMessage
 
     backend = dock._current_backend()
     backend.supports_sessions = True
