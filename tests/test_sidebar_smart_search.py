@@ -18,10 +18,15 @@ from SciQLopPlots import (
 import SciQLop.components.products.sidebar_smart_search as mod
 
 
-def _flush(qtbot):
-    qtbot.wait(200)  # ProductsView's query bar debounces free_text_query_changed
-    for _ in range(10):
-        QCoreApplication.processEvents()
+def _type(qtbot, view, text):
+    """Types in the query bar, and waits until the view has told its listeners (it does so a little later)."""
+    with qtbot.waitSignal(view.free_text_query_changed, timeout=10000):
+        view.findChild(QTextEdit).setPlainText(text)
+
+
+def _wait_until_scored(qtbot, view):
+    """The search runs in a background thread, which can start late: keep the fake search in place until then."""
+    qtbot.waitUntil(lambda: view.score_merge_strategy() == ScoreMergeStrategy.Override, timeout=10000)
 
 
 def _list_view_model(view):
@@ -76,8 +81,8 @@ class TestSidebarSmartSearchWiring:
         with patch.object(mod.smart_search, "is_enabled", return_value=True), \
              patch.object(mod.smart_search, "query",
                            return_value={path_key: 100.0}) as mock_query:
-            view.findChild(QTextEdit).setPlainText(token)
-            _flush(qtbot)
+            _type(qtbot, view, token)
+            _wait_until_scored(qtbot, view)
 
         mock_query.assert_called_once_with("products", token)
         _wait_until_visible(qtbot, view, "acronym_only")
@@ -115,8 +120,8 @@ class TestSidebarSmartSearchWiring:
 
         with patch.object(mod.smart_search, "is_enabled", return_value=True), \
              patch.object(mod.smart_search, "query", return_value={target_key: 100.0}):
-            view.findChild(QTextEdit).setPlainText(token)
-            _flush(qtbot)
+            _type(qtbot, view, token)
+            _wait_until_scored(qtbot, view)
 
         _wait_until_filtered(qtbot, view, shown="smart_target", hidden="native_best")
 
@@ -136,13 +141,10 @@ class TestSidebarSmartSearchWiring:
 
         with patch.object(mod.smart_search, "is_enabled", return_value=True), \
              patch.object(mod.smart_search, "query", return_value={}):
-            bar = view.findChild(QTextEdit)
-            bar.setPlainText("magnetic field")
-            _flush(qtbot)
-            assert view.score_merge_strategy() == ScoreMergeStrategy.Override
+            _type(qtbot, view, "magnetic field")
+            _wait_until_scored(qtbot, view)
 
-            bar.setPlainText("")
-            _flush(qtbot)
+            _type(qtbot, view, "")
             assert view.score_merge_strategy() == ScoreMergeStrategy.Max
 
     def test_not_dispatched_when_smart_search_disabled(self, qtbot):
@@ -152,8 +154,7 @@ class TestSidebarSmartSearchWiring:
 
         with patch.object(mod.smart_search, "is_enabled", return_value=False), \
              patch.object(mod.smart_search, "query") as mock_query:
-            view.findChild(QTextEdit).setPlainText("magnetic field")
-            _flush(qtbot)
+            _type(qtbot, view, "magnetic field")
 
         mock_query.assert_not_called()
 
@@ -164,13 +165,11 @@ class TestSidebarSmartSearchWiring:
 
         with patch.object(mod.smart_search, "is_enabled", return_value=True), \
              patch.object(mod.smart_search, "query", return_value={}):
-            bar = view.findChild(QTextEdit)
-            bar.setPlainText("magnetic field")
-            _flush(qtbot)
+            _type(qtbot, view, "magnetic field")
+            _wait_until_scored(qtbot, view)
             assert view.signal_enabled("smart_search") is True
 
-            bar.setPlainText("")
-            _flush(qtbot)
+            _type(qtbot, view, "")
             assert view.signal_enabled("smart_search") is False
 
     def test_rapid_edits_while_busy_coalesce_to_only_the_latest(self, qtbot):
@@ -217,21 +216,16 @@ class TestSidebarSmartSearchWiring:
         with patch.object(mod.smart_search, "is_enabled", return_value=True), \
              patch.object(mod.smart_search, "query", side_effect=fake_query), \
              patch.object(QThreadPool.globalInstance(), "start", side_effect=lambda r: queued.append(r)):
-            bar = view.findChild(QTextEdit)
-            bar.setPlainText("a")
-            _flush(qtbot)
+            _type(qtbot, view, "a")
             assert len(queued) == 1  # first dispatch goes out immediately
 
-            bar.setPlainText("ab")
-            _flush(qtbot)
-            bar.setPlainText("abc")
-            _flush(qtbot)
+            _type(qtbot, view, "ab")
+            _type(qtbot, view, "abc")
             assert len(queued) == 1  # "ab"/"abc" coalesced into pending, no new dispatch yet
 
             queued[0].run()  # the in-flight "a" query finishes
             assert len(queued) == 2  # its completion immediately dispatches the latest pending
             queued[1].run()
-            _flush(qtbot)
 
         assert queried_texts == ["a", "abc"]  # "ab" was superseded before ever being queried
         _wait_until_filtered(qtbot, view, shown="final_leaf", hidden="mid_leaf")
@@ -290,13 +284,10 @@ class TestSidebarSmartSearchWiring:
         with patch.object(mod.smart_search, "is_enabled", return_value=True), \
              patch.object(mod.smart_search, "query", return_value={path_key: 100.0}), \
              patch.object(QThreadPool.globalInstance(), "start", side_effect=lambda r: queued.append(r)):
-            bar = view.findChild(QTextEdit)
-            bar.setPlainText("magnetic field")
-            _flush(qtbot)
+            _type(qtbot, view, "magnetic field")
             assert len(queued) == 1
 
-            bar.setPlainText("")
-            _flush(qtbot)
+            _type(qtbot, view, "")
 
             queued[0].run()  # the now-superseded (cleared) query finishes late
 
@@ -322,7 +313,6 @@ class TestSidebarSmartSearchWiring:
              patch.object(mod.smart_search, "query", return_value={"a": 99.0}), \
              patch.object(shiboken6, "isValid", return_value=False), \
              patch.object(QThreadPool.globalInstance(), "start", side_effect=run_inline):
-            view.findChild(QTextEdit).setPlainText("magnetic field")
-            _flush(qtbot)
+            _type(qtbot, view, "magnetic field")
 
         assert errors == []
