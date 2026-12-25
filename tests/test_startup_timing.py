@@ -1,5 +1,6 @@
 """SCIQLOP_STARTUP_TIMINGS=1 prints how long each startup phase took and every stall of the GUI thread
 after the window shows, with where it was: what to ask for when startup feels slow on someone's machine."""
+import re
 import time
 
 from SciQLop.core import startup_timing
@@ -17,12 +18,12 @@ def test_a_phase_says_how_long_it_took(monkeypatch, capsys):
     with startup_timing.phase("plugins"):
         time.sleep(0.05)
     [line] = capsys.readouterr().err.splitlines()
-    assert line.startswith("[startup] plugins: 0.0") and "s from start" in line
+    took = re.match(r"\[startup\] plugins: ([0-9.]+)s \(.*s from start", line)
+    assert took and float(took[1]) >= 0.05
 
 
 def test_a_phase_says_how_much_memory_it_took(monkeypatch, capsys):
     """Memory after startup differs between machines too: each phase says what the process holds."""
-    import re
     monkeypatch.setenv(startup_timing.ENV, "1")
     with startup_timing.phase("plugins"):
         kept = bytearray(200 * 1024 ** 2)
@@ -34,7 +35,6 @@ def test_a_phase_says_how_much_memory_it_took(monkeypatch, capsys):
 
 
 def test_a_mark_says_how_much_memory_the_process_holds(monkeypatch, capsys):
-    import re
     monkeypatch.setenv(startup_timing.ENV, "1")
     startup_timing.mark("window shown")
     [line] = capsys.readouterr().err.splitlines()

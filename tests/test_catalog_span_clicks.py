@@ -55,18 +55,23 @@ def _canvas(plot):
 def _drawn_span_center(qtbot, panel, catalog, canvas) -> QPoint:
     overlay = panel.catalog_manager.overlay(catalog.uuid)
 
-    def frame():
+    def frame(with_spans):
+        overlay.spans_visible = with_spans
         canvas.update()
         qtbot.wait(150)
         return canvas.grabFramebuffer()
-    shown = frame()
-    overlay.spans_visible = False
-    hidden = frame()
-    overlay.spans_visible = True
-    qtbot.wait(150)
-    y = shown.height() // 2
-    columns = [x for x in range(shown.width()) if shown.pixel(x, y) != hidden.pixel(x, y)]
-    assert columns, "the span is not on screen"
+
+    def compare():
+        """The columns that change with the spans; none while the plot itself still changes (a curve is
+        drawn in the background, late on a busy machine)."""
+        shown, hidden, shown_again = frame(True), frame(False), frame(True)
+        y = shown.height() // 2
+        changed = [x for x in range(shown.width()) if shown.pixel(x, y) != hidden.pixel(x, y)]
+        return shown, y, changed if shown == shown_again else []
+
+    found = []
+    qtbot.waitUntil(lambda: found.append(compare()) or bool(found[-1][2]), timeout=20000)
+    shown, y, columns = found[-1]
     ratio = shown.devicePixelRatio()
     return QPoint(round((min(columns) + max(columns)) / 2 / ratio), round(y / ratio))
 

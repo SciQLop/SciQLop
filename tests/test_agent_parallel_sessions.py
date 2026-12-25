@@ -491,11 +491,14 @@ def test_stop_leaves_no_question_open_when_the_agent_asks_twice(dock, loop, monk
     async def two_tools(self, prompt, image_paths=None):
         await self.ctx.confirm_cb("plot", {})
         await self.ctx.confirm_cb("remove", {})
-        yield None
+        for nothing in ():  # makes it a generator that says nothing: on a slow machine it gets here
+            yield nothing
 
     async def cancels_its_task(self):
         await asyncio.sleep(0.01)
-        _shown(dock).turn.cancel()
+        turn = _shown(dock).turn
+        if turn is not None:  # it can end by itself first
+            turn.cancel()
 
     monkeypatch.setattr(_GatedBackend, "ask", two_tools)
     monkeypatch.setattr(_GatedBackend, "cancel", cancels_its_task)
