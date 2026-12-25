@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import threading
+from functools import partial
 from pathlib import Path
 from importlib.metadata import PackageNotFoundError, distribution, distributions
 
@@ -22,9 +23,12 @@ from SciQLop.components.plugins.plugin_registry import (
 from SciQLop.components.plugins.plugin_registry import is_compatible as _is_compatible  # noqa: F401  re-exported for tests
 from SciQLop.components.sciqlop_logging import getLogger
 from SciQLop.components.workspaces.backend.uv import error_detail, error_summary, uv_command
+from SciQLop.components.workspaces.backend.environment_queue import run_in_turn
 from SciQLop.components.workspaces.backend.live_install import guarded_install
 
 log = getLogger(__name__)
+
+_LONGEST_PLUGIN_LOAD_S = 60
 
 
 def _running_version(package_name: str) -> str | None:
@@ -209,6 +213,7 @@ class AppStoreBackend(QObject):
     """Python backend exposed to the AppStore page via QWebChannel."""
 
     packages_ready = Signal(str)
+    change_started = Signal(str)  # name: its install, update or removal waited for its turn until now
     install_finished = Signal(str)
     uninstall_finished = Signal(str)
     _hot_load_requested = Signal(str, str, str, bool)  # dist_name, name, version, was_installed
@@ -219,6 +224,7 @@ class AppStoreBackend(QObject):
         super().__init__(parent)
         self._packages: list[dict] = list(packages or [])
         self._hot_load_requested.connect(self._do_hot_load)
+        self._hot_loaded = threading.Event()
 
     @Slot(str, str, str, bool)
     def _do_hot_load(self, dist_name: str, name: str, version: str, was_installed: bool) -> None:
@@ -230,17 +236,22 @@ class AppStoreBackend(QObject):
         it load (I1) instead of reporting a gated install as a plain
         success.
         """
+        try:
+            self.install_finished.emit(json.dumps(self._hot_load(dist_name, name, version, was_installed)))
+        finally:
+            self._hot_loaded.set()
+
+    @staticmethod
+    def _hot_load(dist_name: str, name: str, version: str, was_installed: bool) -> dict:
         if was_installed:
             # The previous version is still imported; loading again would register it twice.
-            self.install_finished.emit(json.dumps({"name": name, "ok": True, "version": version,
-                                                   "loaded": True, "restart_required": True}))
-            return
+            return {"name": name, "ok": True, "version": version, "loaded": True, "restart_required": True}
         reason = _try_load_plugin(dist_name)
         payload = {"name": name, "ok": True, "version": version, "loaded": reason is None,
                    "restart_required": False}
         if reason is not None:
             payload["reason"] = reason
-        self.install_finished.emit(json.dumps(payload))
+        return payload
 
     @Slot()
     def restart_sciqlop(self) -> None:
@@ -290,6 +301,7 @@ class AppStoreBackend(QObject):
         """Install or update *name*; runs on a worker thread."""
         from SciQLop.components.plugins.backend.settings import canonical_package_name
 
+        self.change_started.emit(name)
         plugin = next((p for p in self._packages if p["name"] == name), None)
         if not plugin:
             self.install_finished.emit(json.dumps({"name": name, "ok": False, "error": "not found"}))
@@ -317,7 +329,10 @@ class AppStoreBackend(QObject):
             # thread, once the hot-load attempt itself is known -- not
             # here, or a gated wheel would be reported ok:true before
             # the compat gate ever ran (I1).
+            self._hot_loaded.clear()
             self._hot_load_requested.emit(dist_name, name, latest["version"], was_installed)
+            # Loading writes the plugin settings, as the next change in the queue does.
+            self._hot_loaded.wait(_LONGEST_PLUGIN_LOAD_S)
         except Exception as e:
             detail = error_detail(e)
             log.error(f"Failed to install {name}: {detail}")
@@ -325,23 +340,19 @@ class AppStoreBackend(QObject):
 
     @Slot(str)
     def install_package(self, name: str) -> None:
-        threading.Thread(target=self._install_one, args=(name,), daemon=True).start()
+        run_in_turn(partial(self._install_one, name))
 
     @Slot(str)
     def update_packages(self, names_json: str) -> None:
         """Update several packages one after another, so a package that fails
         to resolve does not block the others; each reports install_finished."""
-        names = json.loads(names_json)
-
-        def _update_all():
-            for name in names:
-                self._install_one(name)
-
-        threading.Thread(target=_update_all, daemon=True).start()
+        for name in json.loads(names_json):
+            self.install_package(name)
 
     @Slot(str)
     def uninstall_package(self, name: str) -> None:
         def _uninstall():
+            self.change_started.emit(name)
             plugin = next((p for p in self._packages if p["name"] == name), None)
             if not plugin:
                 self.uninstall_finished.emit(json.dumps({"name": name, "ok": False, "error": "not found"}))
@@ -366,4 +377,4 @@ class AppStoreBackend(QObject):
                 log.error(f"Failed to uninstall {name}: {detail}")
                 self.uninstall_finished.emit(json.dumps({"name": name, "ok": False, "error": error_summary(e)}))
 
-        threading.Thread(target=_uninstall, daemon=True).start()
+        run_in_turn(_uninstall)

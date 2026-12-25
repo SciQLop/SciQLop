@@ -586,6 +586,7 @@ class WelcomeBackend(QObject):
     @Slot(str, str)
     def apply_core_version(self, workspace_dir: str, version: str) -> None:
         from SciQLop.components.workspaces.backend import launcher_compat
+        from SciQLop.components.workspaces.backend.environment_queue import run_in_turn
         from SciQLop.components.workspaces.backend.uv import error_detail, error_summary
         from SciQLop.components.workspaces.backend.workspace_project import (
             fetch_available_versions, validate_core_version,
@@ -646,7 +647,7 @@ class WelcomeBackend(QObject):
                     "error": str(e),
                 }))
 
-        threading.Thread(target=_install, daemon=True).start()
+        run_in_turn(_install)
 
     @Slot(str)
     def open_url(self, url: str) -> None:

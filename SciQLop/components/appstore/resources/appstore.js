@@ -9,6 +9,10 @@ var heroIndex = 0;
 var pendingDetailName = null;
 // Set while "Update all" runs and after: {pending: Set, updated: [], failed: [{name, error}]}.
 var bulkUpdate = null;
+// What is being done to each package, by name: {doing, text}. *text* says it waits for its turn, then *doing*.
+var underway = {};
+// How the last change of each package ended, by name: {error, restart}, to show on its page.
+var outcomes = {};
 
 // --- Initialization ---
 
@@ -16,6 +20,7 @@ function init() {
     new QWebChannel(qt.webChannelTransport, function(channel) {
         backend = channel.objects.backend;
         backend.packages_ready.connect(onPackagesReady);
+        backend.change_started.connect(onChangeStarted);
         backend.install_finished.connect(onInstallFinished);
         backend.uninstall_finished.connect(onUninstallFinished);
         backend.fetch_packages();
@@ -262,7 +267,7 @@ function emptyStateIfNeeded(container, message) {
 }
 
 function updatablePackages() {
-    return allPackages.filter(function(p) { return installStatus(p) === "update-available"; });
+    return allPackages.filter(function(p) { return installStatus(p) === "update-available" && !underway[p.name]; });
 }
 
 function updateUpdatesCount() {
@@ -271,13 +276,44 @@ function updateUpdatesCount() {
     if (el) el.textContent = n > 0 ? "(" + n + ")" : "";
 }
 
+// --- Changes: made one after another, in the order they are asked for ---
+
+function markUnderway(name, doing) {
+    underway[name] = {doing: doing, text: "Waiting…"};
+    delete outcomes[name];
+}
+
+function askChange(name, doing, ask) {
+    markUnderway(name, doing);
+    refreshPackage(name);
+    ask(name);
+}
+
+function onChangeStarted(name) {
+    if (!underway[name]) return;
+    underway[name].text = underway[name].doing;
+    refreshPackage(name);
+}
+
+function endChange(name, outcome) {
+    delete underway[name];
+    outcomes[name] = outcome;
+    refreshPackage(name);
+}
+
+function refreshPackage(name) {
+    renderCards();
+    if (currentDetailPkg && currentDetailPkg.name === name) refreshDetailActions();
+}
+
 // --- Update all ---
 
 function startUpdateAll() {
     var names = updatablePackages().map(function(p) { return p.name; });
     if (!names.length) return;
     bulkUpdate = {pending: new Set(names), updated: [], failed: []};
-    renderUpdatesBar();
+    names.forEach(function(name) { markUnderway(name, "Updating…"); });
+    renderCards();
     backend.update_packages(JSON.stringify(names));
 }
 
@@ -351,7 +387,8 @@ function tileShot(pkg) {
     return '<div class="tile-shot"><img src="' + escapeAttr(url) + '"></div>';
 }
 
-function statusBadgeHtml(status) {
+function statusBadgeHtml(pkg, status) {
+    if (underway[pkg.name]) return '<span class="status-badge update">' + escapeHtml(underway[pkg.name].text) + '</span>';
     if (status === "installed") return '<span class="status-badge installed">Installed</span>';
     if (status === "update-available") return '<span class="status-badge update">Update</span>';
     return "";
@@ -374,7 +411,7 @@ function createTile(pkg) {
     tile.innerHTML =
         tileShot(pkg) +
         '<div class="tile-body">' +
-            '<div class="tile-name">' + escapeHtml(pkg.name) + statusBadgeHtml(status) + '</div>' +
+            '<div class="tile-name">' + escapeHtml(pkg.name) + statusBadgeHtml(pkg, status) + '</div>' +
             '<div class="tile-sum">' + escapeHtml(pkg.description || "") + '</div>' +
             '<div class="tile-ft">' + footer + '</div>' +
         '</div>';
@@ -485,6 +522,10 @@ function detailActionsHtml(pkg, status, latest) {
     var name = escapeAttr(pkg.name);
     if (!latest) return "";
     var ver = escapeHtml(latest.version);
+    if (underway[pkg.name]) {
+        return '<button class="detail-btn installed" id="underway-btn" disabled title="Changes are made one after another">' +
+            escapeHtml(underway[pkg.name].text) + '</button>';
+    }
     if (status === "installed") {
         return '<button class="detail-btn installed" disabled title="Already installed in this workspace">Installed \u2713</button>' +
             '<button class="detail-btn uninstall" id="uninstall-btn" data-name="' + name + '" title="Remove this plugin from this workspace">Uninstall</button>';
@@ -548,6 +589,7 @@ function showPackageDetails(pkg) {
         '</div>';
 
     wireDetailActions();
+    showOutcome();
     initCarousel(document.getElementById("detail-content"));
     initDetailThumbs();
     openDetailPage();
@@ -557,19 +599,14 @@ function wireDetailActions() {
     var btn = document.getElementById("install-btn");
     if (btn) {
         btn.addEventListener("click", function() {
-            clearInstallError();
-            btn.textContent = "Installing…";
-            btn.disabled = true;
-            backend.install_package(btn.dataset.name);
+            var isUpdate = installStatus(currentDetailPkg) === "update-available";
+            askChange(btn.dataset.name, isUpdate ? "Updating…" : "Installing…", backend.install_package);
         });
     }
     var unBtn = document.getElementById("uninstall-btn");
     if (unBtn) {
         unBtn.addEventListener("click", function() {
-            clearInstallError();
-            unBtn.textContent = "Uninstalling…";
-            unBtn.disabled = true;
-            backend.uninstall_package(unBtn.dataset.name);
+            askChange(unBtn.dataset.name, "Uninstalling…", backend.uninstall_package);
         });
     }
 }
@@ -580,6 +617,13 @@ function refreshDetailActions() {
     if (!actions) return;
     actions.innerHTML = detailActionsHtml(currentDetailPkg, installStatus(currentDetailPkg), latestVersion(currentDetailPkg));
     wireDetailActions();
+    showOutcome();
+}
+
+function showOutcome() {
+    var outcome = outcomes[currentDetailPkg.name] || {};
+    showInstallError(outcome.error);
+    showRestartNotice(outcome.restart);
 }
 
 function initDetailThumbs() {
@@ -615,29 +659,18 @@ function onInstallFinished(json_str) {
         installedVersions[result.name] = result.version;
     }
     trackBulkUpdate(result);
-    renderCards();
-    if (result.ok) {
-        refreshDetailActions();
-        if (result.restart_required) {
-            showRestartNotice("Updated to " + result.version + " — restart SciQLop to apply.");
-        }
-        if (result.loaded === false) {
-            showInstallError("Installed, but not loaded: " + result.reason);
-        } else {
-            clearInstallError();
-        }
-        return;
-    }
-    var btn = document.getElementById("install-btn");
-    if (!btn) return;
-    btn.textContent = "Failed";
-    btn.disabled = false;
-    showInstallError(result.error);
+    endChange(result.name, {
+        restart: result.ok && result.restart_required &&
+            "Updated to " + result.version + " — restart SciQLop to apply.",
+        error: !result.ok ? "Failed: " + result.error :
+            result.loaded === false && "Installed, but not loaded: " + result.reason
+    });
 }
 
 function showRestartNotice(message) {
     var old = document.getElementById("restart-notice");
     if (old) old.remove();
+    if (!message) return;
     var actions = document.querySelector(".detail-actions");
     if (!actions) return;
     var box = document.createElement("div");
@@ -675,20 +708,10 @@ function onUninstallFinished(json_str) {
     if (result.ok) {
         delete installedVersions[result.name];
     }
-    renderCards();
-    if (result.ok) {
-        clearInstallError();
-        refreshDetailActions();
-        if (result.restart_required) {
-            showRestartNotice("Uninstalled — restart SciQLop to unload it.");
-        }
-        return;
-    }
-    var unBtn = document.getElementById("uninstall-btn");
-    if (!unBtn) return;
-    unBtn.textContent = "Failed";
-    unBtn.disabled = false;
-    showInstallError(result.error);
+    endChange(result.name, {
+        restart: result.ok && result.restart_required && "Uninstalled — restart SciQLop to unload it.",
+        error: !result.ok && "Failed: " + result.error
+    });
 }
 
 function openLightbox(src) {
