@@ -18,11 +18,6 @@ class AgentWriteMode(StrEnum):
 class AgentChatSettings(ConfigEntry):
     category: ClassVar[str] = SettingsCategory.APPLICATION
     subcategory: ClassVar[str] = "Agent chat"
-    tool_verbosity: int = Field(
-        default=1, ge=1, le=3, json_schema_extra={"advanced": True},
-        description="How much of the agent's tool activity to show in the chat "
-                    "(1 = step names, 2 = + inputs, 3 = + result summaries).",
-    )
     last_backend: str = Field(
         default="",
         description="Agent backend to reopen the chat with. Empty selects the "

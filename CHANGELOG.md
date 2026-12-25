@@ -122,6 +122,11 @@
 - A conversation that waits for you while you look at another one says so above the input box, with a "Show" button. With the chat folded away, SciQLop's status bar says it.
 - Choosing "Read-only" refuses the permissions still waiting.
 - Only the assistant SciQLop started can call SciQLop's tools. Before, any program on the same computer could.
+- What an assistant does reads in plain words, one line per step: "Plotted a product: FGM b_gse". Each line says whether it went well, failed (and why) or still runs. A click shows what it was given and what came back. Once the answer is there, more than three steps fold into one line: "7 steps, 1 failed".
+- An action refused in "Read-only", or that you didn't allow, says so in the conversation. Before, some assistants just stopped there without a word.
+- An assistant's plan shows as a check list. Its thinking folds into one line.
+- A failed answer has a "Try again" button, and every message a "Copy" button.
+- The "Activity" setting of the chat is gone: steps are always short, and open one by one.
 - The conversation is always drawn as a web page; the plainer Qt version and its "Transcript renderer" setting are gone.
 - The conversation's scroll bar follows the theme. It was bright grey, also in the dark themes.
 

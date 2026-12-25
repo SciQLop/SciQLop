@@ -64,34 +64,32 @@ class SciqlopToolServer:
         async def _call_tool(name: str, arguments: dict):
             return await self._dispatch(name, arguments or {})
 
-    async def _dispatch(self, name: str, args: dict) -> list:
+    async def _dispatch(self, name: str, args: dict) -> mt.CallToolResult:
         if name in self._gated_names:
             mode = self._write_mode()
             if mode == "none":
-                return [_text(
-                    "write actions are disabled — select a write mode in the "
-                    "SciQLop chat dock settings"
-                )]
+                return _error("write actions are disabled — select a write mode in the "
+                    "SciQLop chat dock settings")
             if mode == "confirm":
                 if self._confirm_cb is None:
-                    return [_text("no way to ask the user for approval")]
+                    return _error("no way to ask the user for approval")
                 try:
                     allowed = await self._confirm_cb(name, args, sciqlop_tool=True)
                 except Exception as e:
-                    return [_text(f"approval callback failed: {e}")]
+                    return _error(f"approval callback failed: {e}")
                 if not allowed:
-                    return [_text("user denied the tool call")]
+                    return _error("user denied the tool call")
             # mode == "yolo" falls through to the handler without confirmation.
         handler = self._handlers.get(name)
         if handler is None:
-            return [_text(f"unknown tool: {name}")]
+            return _error(f"unknown tool: {name}")
         try:
             result = handler(args)
             if asyncio.iscoroutine(result):
                 result = await result
         except Exception as e:
-            return [_text(f"{type(e).__name__}: {e}")]
-        return _to_content(result)
+            return _error(f"{type(e).__name__}: {e}")
+        return _to_result(result)
 
     def _is_the_agent(self, scope) -> bool:
         given = dict(scope["headers"]).get(b"authorization", b"")
@@ -166,6 +164,15 @@ async def _refuse(send) -> None:
 
 def _text(text: str) -> mt.TextContent:
     return mt.TextContent(type="text", text=text)
+
+
+def _error(text: str) -> mt.CallToolResult:
+    return mt.CallToolResult(content=[_text(text)], isError=True)
+
+
+def _to_result(result: Any) -> mt.CallToolResult:
+    failed = isinstance(result, dict) and bool(result.get("isError"))
+    return mt.CallToolResult(content=_to_content(result), isError=failed)
 
 
 def _to_content(result: Any) -> list:

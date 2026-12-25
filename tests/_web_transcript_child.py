@@ -17,7 +17,8 @@ from SciQLop.core.sciqlop_application import sciqlop_app  # noqa: E402
 
 app = sciqlop_app()
 
-from SciQLop.components.agents.chat.messages import ChatMessage, TextBlock, ThinkingBlock, ToolActivityBlock  # noqa: E402
+from SciQLop.components.agents.chat.messages import (  # noqa: E402
+    ChatMessage, PlanBlock, PlanEntry, TextBlock, ThinkingBlock, ToolActivityBlock)
 from SciQLop.components.agents.chat.web_view import WebTranscriptView  # noqa: E402
 
 remote_hits = []
@@ -84,14 +85,15 @@ def main():
     view.render_messages(messages)
     view.flush_now()
     pump(1)
-    group = next(p["id"] for m in json.loads(view._model_json()) for p in m["parts"] if p["type"] == "tools")
+    group = next(p["id"] for m in json.loads(view._model_json()) for p in m["parts"] if p["type"] == "step")
 
-    view._on_toggle(group)
+    is_open = "document.querySelector('details.step').open && document.querySelector('.step-result').textContent === 'ok'"
+    js(view, "document.querySelector('details.step > summary').click()")
     pump(2)
-    expanded_after_toggle = group in view._expanded
+    expanded_after_toggle = view._opened.get(group) is True and js(view, is_open)
     view._load_html()  # what a theme change does
     pump(4)
-    expanded_after_reload = group in view._expanded
+    expanded_after_reload = js(view, is_open)
 
     js(view, "window.scrollTo(0, 400)")
     pump(1)
@@ -120,12 +122,34 @@ def main():
         thinking, TextBlock(text="a", complete=False)])])
     view.flush_now()
     pump(1)
-    js(view, "document.querySelector('.thinking').probe = 1")
+    js(view, "document.querySelector('.thinking').probe = 1; document.querySelector('.text').probe = 1")
     view.render_messages([ChatMessage(role="assistant", done=False, blocks=[
         thinking, TextBlock(text="a b", complete=False)])])
     view.flush_now()
     pump(1)
     unchanged_part_kept = js(view, "document.querySelector('.thinking').probe === 1")
+
+    asked = []
+    view.retry_requested.connect(lambda: asked.append(1))
+    step = ToolActivityBlock(tool_name="shell", tool_input={"command": "echo '<b>'"}, result="<b>bold</b>", failed=True)
+    view.render_messages([
+        ChatMessage(role="user", done=True, blocks=[TextBlock(text="q")]),
+        ChatMessage(role="assistant", done=True, note="Stopped.", blocks=[
+            PlanBlock([PlanEntry("look <i>", "completed"), PlanEntry("probe")]), step, TextBlock(text="**told**")]),
+        ChatMessage(role="error", done=True, retry=True, blocks=[TextBlock(text="no network")])])
+    view.flush_now()
+    pump(1)
+    js(view, "document.querySelector('.step > summary').click()")
+    pump(1)
+    shown = js(view, "document.body.innerText")
+    injected = js(view, "document.querySelectorAll('.step b, .plan i').length")
+    js(view, "document.querySelector('button.retry').click(); document.querySelectorAll('button.copy')[1].click()")
+    pump(1)
+    copied = app.clipboard().text()
+    view.render_messages([ChatMessage(role="assistant", done=False, blocks=[
+        thinking, TextBlock(text="a b", complete=False)])])
+    view.flush_now()
+    pump(1)
 
     old_pid = view._view.page().renderProcessPid()
     os.kill(old_pid, signal.SIGKILL)
@@ -145,6 +169,10 @@ def main():
         "katex_count": katex_count,
         "indented_code": indented_code,
         "unchanged_part_kept": unchanged_part_kept,
+        "shown": shown,
+        "injected": injected,
+        "retries": len(asked),
+        "copied": copied,
         "renderer_replaced": renderer_replaced,
         "text_after_crash": text_after_crash,
         "remote_hits": remote_hits,

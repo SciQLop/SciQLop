@@ -316,7 +316,7 @@ def _server(tools, write_mode="none", confirm_cb=None):
 
 
 def _texts(content):
-    return [getattr(c, "text", "") for c in content]
+    return [getattr(c, "text", "") for c in content.content]
 
 
 def test_dispatch_runs_handler_and_wraps_text():
@@ -337,7 +337,7 @@ def test_dispatch_converts_images():
     server = _server([{**_tool(), "handler": handler}])
     out = asyncio.run(server._dispatch("sciqlop_dummy", {}))
     assert _texts(out)[0] == "shot"
-    images = [c for c in out if getattr(c, "data", None)]
+    images = [c for c in out.content if getattr(c, "data", None)]
     assert images and images[0].data == "QUJD" and images[0].mimeType == "image/png"
 
 

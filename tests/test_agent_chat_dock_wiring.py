@@ -1,6 +1,6 @@
 """The slimmed chat header, the relocated controls and the info strip.
 
-The dock keeps four controls in its header; model, effort, activity verbosity,
+The dock keeps four controls in its header; model, effort,
 write-actions and export moved into the settings popup, and session usage is
 reported by a strip under the input.
 """
@@ -77,7 +77,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch):
     """A chat dock bound to a fake backend.
 
     Both the registry and the persisted chat settings are global, so each is
-    restored on teardown — the dock writes effort and verbosity as the tests
+    restored on teardown — the dock writes effort as the tests
     drive it.
     """
     from SciQLop.components.agents import model_capabilities
@@ -91,7 +91,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch):
 
     monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", _no_network)
     saved = AgentChatSettings()
-    restore = (dict(saved.effort), saved.tool_verbosity)
+    restore = dict(saved.effort)
     register_agent_backend(_FakeBackend)
     # qasync marks its loop "running" only inside exec()/run_until_complete(),
     # which no test enters, while Qt still steps the dock's Tasks on every
@@ -116,7 +116,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch):
         asyncio.events._set_running_loop(None)
         unregister_agent_backend(_FAKE)
         with AgentChatSettings() as cfg:
-            cfg.effort, cfg.tool_verbosity = restore
+            cfg.effort = restore
 
 
 def _header_widgets(dock):
@@ -161,7 +161,6 @@ def test_writes_badge_is_initialized_even_when_saved_mode_is_none(
 def test_relocated_controls_live_in_the_popup(dock):
     popup = dock._settings_popup
     assert dock._model_combo is popup.model_combo
-    assert dock._verbosity_combo is popup.verbosity_combo
     assert dock._writes_combo is popup.writes_combo
     # the enable/disable contract still points at live widgets
     assert dock._model_combo in dock._interactive
@@ -173,15 +172,6 @@ def test_no_backend_disables_the_relocated_controls_too(dock):
     assert all(w.isEnabled() for w in dock._interactive)
     dock._set_empty("no backends registered")
     assert not any(w.isEnabled() for w in dock._interactive)
-
-
-def test_verbosity_still_drives_the_settings_from_the_popup(dock):
-    from SciQLop.components.agents.settings import AgentChatSettings
-
-    dock._verbosity_combo.setCurrentIndex(2)
-    assert AgentChatSettings().tool_verbosity == 3
-    dock._verbosity_combo.setCurrentIndex(0)
-    assert AgentChatSettings().tool_verbosity == 1
 
 
 def test_write_mode_combo_reaches_the_backend_and_persists(dock):

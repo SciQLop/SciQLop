@@ -5,8 +5,7 @@ Both operations are async and need a live agent process, while the
 a short-lived agent in a worker thread with its own event loop.
 
 Replay translation turns the session/load update stream back into
-ChatMessages: user/agent chunks open or extend the message of their role,
-tool calls attach to the current assistant message.
+ChatMessages, with the translator of the live answers.
 """
 from __future__ import annotations
 
@@ -23,12 +22,11 @@ from ..chat import (
     ChatMessage,
     ImageBlock,
     TextBlock,
-    ThinkingBlock,
-    ToolActivityBlock,
     write_b64_image,
 )
+from ..chat.messages import append_block
 from ..workspace import current_workspace_dir
-from .stream import raw_input_dict, tool_output
+from .stream import AcpStreamTranslator
 
 __all__ = [
     "acp_can_delete",
@@ -359,82 +357,29 @@ def acp_load_session_messages(
 
 
 def replay_to_messages(updates: list, image_tempdir: Path) -> List[ChatMessage]:
-    """Turn a session/load update stream into ChatMessages."""
-    from acp.schema import (
-        AgentMessageChunk,
-        AgentThoughtChunk,
-        ToolCallProgress,
-        ToolCallStart,
-        UserMessageChunk,
-    )
-
+    """Turn a session/load update stream into ChatMessages: the agent's part as it was shown live."""
+    from acp.schema import UserMessageChunk
     messages: List[ChatMessage] = []
-    current: Optional[ChatMessage] = None
+    stream = AcpStreamTranslator(image_tempdir)
 
-    def open_message(role: str) -> ChatMessage:
-        nonlocal current
-        if current is None or current.role != role:
-            current = ChatMessage(role=role, blocks=[], done=True)
-            messages.append(current)
-        return current
-
-    def assistant() -> ChatMessage:
-        return open_message("assistant")
-
-    def append_text(cls, text: str) -> None:
-        msg = assistant()
-        last = msg.blocks[-1] if msg.blocks else None
-        if type(last) is cls:
-            last.text += text
-        else:
-            msg.blocks.append(cls(text=text, complete=True))
+    def message_of(role: str) -> ChatMessage:
+        if not messages or messages[-1].role != role:
+            messages.append(ChatMessage(role=role, blocks=[], done=True))
+        return messages[-1]
 
     for update in updates:
-        if isinstance(update, UserMessageChunk):
-            text = getattr(update.content, "text", "")
-            if text:
-                msg = open_message("user")
-                last = msg.blocks[-1] if msg.blocks else None
-                if isinstance(last, TextBlock):
-                    last.text += text
-                else:
-                    msg.blocks.append(TextBlock(text=text, complete=True))
-                continue
-            data = getattr(update.content, "data", None)
-            if data:
-                mime = getattr(update.content, "mime_type", None) or "image/png"
-                path = write_b64_image(data, mime, image_tempdir, prefix="replay")
-                if path:
-                    open_message("user").blocks.append(ImageBlock(path=path))
-        elif isinstance(update, AgentMessageChunk):
-            text = getattr(update.content, "text", "")
-            if text:
-                append_text(TextBlock, text)
-        elif isinstance(update, AgentThoughtChunk):
-            text = getattr(update.content, "text", "")
-            if text:
-                append_text(ThinkingBlock, text)
-        elif isinstance(update, ToolCallStart):
-            assistant().blocks.append(ToolActivityBlock(
-                tool_name=str(update.title or "").split("__")[-1],
-                tool_input=raw_input_dict(update.raw_input),
-                tool_use_id=update.tool_call_id or "",
-            ))
-        elif isinstance(update, ToolCallProgress):
-            text, images = tool_output(update)
-            for msg in reversed(messages):
-                match = next(
-                    (b for b in msg.blocks
-                     if isinstance(b, ToolActivityBlock)
-                     and b.tool_use_id == (update.tool_call_id or "")),
-                    None,
-                )
-                if match is not None:
-                    if text:
-                        match.result = text
-                    break
-            for data, mime in images:
-                path = write_b64_image(data, mime, image_tempdir, prefix="replay")
-                if path:
-                    assistant().blocks.append(ImageBlock(path=path))
+        is_user = isinstance(update, UserMessageChunk)
+        for block in _user_blocks(update, image_tempdir) if is_user else stream.feed(update):
+            if block is not None:
+                append_block(message_of("user" if is_user else "assistant"), block)
     return [m for m in messages if m.blocks]
+
+
+def _user_blocks(update, image_tempdir: Path) -> list:
+    text = getattr(update.content, "text", "")
+    if text:
+        return [TextBlock(text=text)]
+    data = getattr(update.content, "data", None)
+    path = data and write_b64_image(
+        data, getattr(update.content, "mime_type", None) or "image/png", image_tempdir, prefix="replay")
+    return [ImageBlock(path=path)] if path else []

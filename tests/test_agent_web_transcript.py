@@ -86,7 +86,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch):  # noqa: F811 — pytest fixtur
 
     monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", _no_network)
     saved = AgentChatSettings()
-    restore = (dict(saved.effort), saved.tool_verbosity)
+    restore = dict(saved.effort)
     register_agent_backend(_FakeBackend)
     from SciQLop.core.sciqlop_application import sciqlop_event_loop
     loop = sciqlop_event_loop()
@@ -103,7 +103,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch):  # noqa: F811 — pytest fixtur
         asyncio.events._set_running_loop(None)
         unregister_agent_backend(_FAKE)
         with AgentChatSettings() as cfg:
-            cfg.effort, cfg.tool_verbosity = restore
+            cfg.effort = restore
 
 
 @pytest.fixture
@@ -129,28 +129,20 @@ def test_flush_now_emits_transcript_changed_matching_the_render_model(view, qtbo
         view.flush_now()
 
     expected = transcript_model(
-        messages, verbosity=1, expanded=set(),
+        messages, opened={},
         role_labels={"user": "You", "assistant": "Assistant", "error": "Error"})
     assert json.loads(blocker.args[0]) == expected
 
 
-def test_toggle_flips_expansion_and_re_emits(view, qtbot):
+def test_opening_a_step_re_emits(view, qtbot):
     from SciQLop.components.agents.chat import ChatMessage, ToolActivityBlock
 
-    messages = [ChatMessage(role="assistant",
-                            blocks=[ToolActivityBlock(tool_name="a", id="g1")], done=True)]
-    view.render_messages(messages)
+    view.render_messages([ChatMessage(role="assistant", blocks=[ToolActivityBlock(tool_name="a", id="g1")], done=True)])
     view.flush_now()
-
-    with qtbot.waitSignal(view.backend.transcript_changed, timeout=1000) as blocker:
-        view.backend.toggle("g1")
-    model = json.loads(blocker.args[0])
-    assert model[0]["parts"][0]["expanded"] is True
-
-    with qtbot.waitSignal(view.backend.transcript_changed, timeout=1000) as blocker:
-        view.backend.toggle("g1")
-    model = json.loads(blocker.args[0])
-    assert model[0]["parts"][0]["expanded"] is False
+    for opened in (True, False):
+        with qtbot.waitSignal(view.backend.transcript_changed, timeout=1000) as blocker:
+            view.backend.set_open("g1", opened)
+        assert json.loads(blocker.args[0])[0]["parts"][0]["open"] is opened
 
 
 def test_open_link_opens_http_and_https(view, monkeypatch):
@@ -183,23 +175,9 @@ def test_current_state_returns_the_last_json(view):
 
     from SciQLop.components.agents.chat.render_model import transcript_model
     expected = transcript_model(
-        messages, verbosity=1, expanded=set(),
+        messages, opened={},
         role_labels={"user": "You", "assistant": "Assistant", "error": "Error"})
     assert json.loads(view.backend.current_state()) == expected
-
-
-def test_set_tool_verbosity_reflows_the_last_render(view, qtbot):
-    from SciQLop.components.agents.chat import ChatMessage, ToolActivityBlock
-
-    messages = [ChatMessage(role="assistant", blocks=[
-        ToolActivityBlock(tool_name="a", tool_input={"x": "y"}, id="g1")], done=True)]
-    view.render_messages(messages)
-    view.flush_now()
-
-    with qtbot.waitSignal(view.backend.transcript_changed, timeout=1000) as blocker:
-        view.set_tool_verbosity(2)
-    model = json.loads(blocker.args[0])
-    assert model[0]["parts"][0]["steps"][0]["input"] == "x=y"
 
 
 def test_set_assistant_label_changes_the_assistant_role_label(view, qtbot):

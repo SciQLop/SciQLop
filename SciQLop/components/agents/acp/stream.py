@@ -1,10 +1,9 @@
 """Translate ACP session updates into SciQLop chat StreamBlocks.
 
 Chunks are already incremental deltas; they forward as incomplete blocks,
-closed when the other kind interrupts or the turn ends. ToolCallStart yields
-the activity block; ToolCallProgress with content yields a result-only
-activity block the dock merges by tool_call_id, plus ImageBlocks for inline
-screenshots.
+closed when the other kind interrupts or the turn ends. Every update about a
+tool call yields an activity block with its id, which completes the first one
+(`append_block`), plus ImageBlocks for inline screenshots.
 
 Note: chunks are deltas on the wire for both kimi and opencode (verified
 2026-08-10 against `opencode acp` 1.18.15 — the accumulation the old
@@ -15,20 +14,25 @@ subclass or wrap this one rather than piling a mode flag in here.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..backend import StreamBlock
 from ..chat import (
     ImageBlock,
+    PlanBlock,
+    PlanEntry,
     TextBlock,
     ThinkingBlock,
     ToolActivityBlock,
     write_b64_image,
 )
+from ..chat.tool_words import bare_name
+from .permissions import ToolCall, announced
 
 try:
     from acp.schema import (
         AgentMessageChunk,
+        AgentPlanUpdate,
         AgentThoughtChunk,
         ToolCallProgress,
         ToolCallStart,
@@ -40,6 +44,9 @@ except Exception:  # pragma: no cover
     class AgentMessageChunk:  # type: ignore[no-redef]
         pass
 
+    class AgentPlanUpdate:  # type: ignore[no-redef]
+        pass
+
     class AgentThoughtChunk:  # type: ignore[no-redef]
         pass
 
@@ -48,6 +55,10 @@ except Exception:  # pragma: no cover
 
     class ToolCallStart:  # type: ignore[no-redef]
         pass
+
+
+_BY_KIND = {"execute": "shell", "read": "read", "edit": "edit", "search": "grep", "fetch": "webfetch"}
+_FAILED = {"failed": True, "completed": False}
 
 
 class AcpStreamTranslator:
@@ -64,28 +75,27 @@ class AcpStreamTranslator:
         if isinstance(update, AgentThoughtChunk):
             return [self._switch(ThinkingBlock),
                     ThinkingBlock(text=update.content.text, complete=False)]
+        if isinstance(update, ToolActivityBlock):  # SciQLop's own word on a call: refused
+            return [self._close(), update]
+        if isinstance(update, AgentPlanUpdate):
+            return [self._close(), PlanBlock([PlanEntry(e.content, e.status) for e in update.entries])]
         if isinstance(update, ToolCallStart):
-            return [self._close(),
-                    ToolActivityBlock(
-                        tool_name=str(update.title or "").split("__")[-1],
-                        tool_input=raw_input_dict(update.raw_input),
-                        tool_use_id=update.tool_call_id or "",
-                    )]
+            return [self._close(), *self._call_blocks(update, *step_name(ToolCall(**announced(update))))]
         if isinstance(update, ToolCallProgress):
-            blocks: List[StreamBlock] = []
-            text, images = tool_output(update)
-            for data, mime in images:
-                path = write_b64_image(data, mime, self._tempdir, prefix="tool")
-                if path:
-                    blocks.append(ImageBlock(path=path))
-            if text:
-                blocks.append(ToolActivityBlock(
-                    tool_use_id=update.tool_call_id or "", result=text))
-            return blocks
+            raw_input = raw_input_dict(update.raw_input)
+            return self._call_blocks(update, "", raw_input)
         return []
 
     def flush(self) -> List[StreamBlock]:
         return [self._close()]
+
+    def _call_blocks(self, update, name: str, arguments: dict) -> List[StreamBlock]:
+        text, images = tool_output(update)
+        paths = [write_b64_image(data, mime, self._tempdir, prefix="tool") for data, mime in images]
+        step = ToolActivityBlock(tool_name=name, tool_input=arguments, tool_use_id=update.tool_call_id or "",
+                                 result=text or None, failed=_FAILED.get(update.status))
+        steps = script_steps(step, update) or [step]
+        return [*(ImageBlock(path=path) for path in paths if path), *filter(_says_something, steps)]
 
     def _switch(self, kind: type) -> Optional[StreamBlock]:
         closing = None
@@ -102,12 +112,45 @@ class AcpStreamTranslator:
         return None
 
 
+def _says_something(step: ToolActivityBlock) -> bool:
+    return bool(step.tool_name or step.tool_input or step.result or step.failed is not None)
+
+
+def step_name(call: ToolCall) -> Tuple[str, dict]:
+    """(tool, arguments). A title written by the model is no name: then the kind of call is, and the title its input."""
+    arguments = call.raw_input or {}
+    if call.name:
+        return bare_name(call.name), arguments
+    if " " in call.title and call.kind in _BY_KIND:
+        return _BY_KIND[call.kind], arguments or {"title": call.title}
+    return bare_name(call.title), arguments
+
+
+def script_steps(step: ToolActivityBlock, update) -> List[ToolActivityBlock]:
+    """opencode's `execute` runs a script that calls the tools, and tells which it called: one step for each."""
+    calls = _calls_of_script(update)
+    steps = [ToolActivityBlock(tool_name=bare_name(call["tool"]), tool_input=raw_input_dict(call.get("input")),
+                               tool_use_id=f"{step.tool_use_id}/{i}" if i else step.tool_use_id,
+                               failed=_FAILED.get(call.get("status"))) for i, call in enumerate(calls)]
+    if steps:
+        steps[-1].result = step.result
+        steps[-1].failed = steps[-1].failed or step.failed
+    return steps
+
+
+def _calls_of_script(update) -> List[Dict[str, Any]]:
+    raw = update.raw_output if isinstance(update.raw_output, dict) else {}
+    metadata = raw.get("metadata")
+    calls = metadata.get("toolCalls") if isinstance(metadata, dict) else None
+    return [call for call in calls or [] if isinstance(call, dict) and call.get("tool", "search") != "search"]
+
+
 def raw_input_dict(raw_input: Any) -> dict:
     return raw_input if isinstance(raw_input, dict) else {}
 
 
 def tool_output(update) -> Tuple[str, List[Tuple[str, str]]]:
-    """Extract (text, [(b64 data, mime)]) from a ToolCallProgress update."""
+    """Extract (text, [(b64 data, mime)]) from an update about a tool call."""
     texts: List[str] = []
     images: List[Tuple[str, str]] = []
     for content in update.content or []:
@@ -126,4 +169,6 @@ def tool_output(update) -> Tuple[str, List[Tuple[str, str]]]:
     raw = update.raw_output
     if not texts and isinstance(raw, str):
         texts.append(raw)
+    if not texts and isinstance(raw, dict):
+        texts += [raw[name] for name in ("stdout", "stderr") if isinstance(raw.get(name), str)]
     return "\n".join(t for t in texts if t), images

@@ -26,12 +26,12 @@ from pathlib import Path
 from typing import AsyncIterator, List, Optional
 
 from ..backend import BackendContext, Cost, SessionEntry, StreamBlock, UsageSnapshot
-from ..chat import ChatMessage
+from ..chat import ChatMessage, ToolActivityBlock
 from ..settings import AgentWriteMode
 from . import sessions as _acp_sessions
 from .client import AcpClientHandler, permission_answer
-from .permissions import ToolCalls, sciqlop_tool
-from .stream import AcpStreamTranslator
+from .permissions import ToolCall, ToolCalls, sciqlop_tool
+from .stream import AcpStreamTranslator, step_name
 from .tool_server import SciqlopToolServer
 
 try:
@@ -191,6 +191,8 @@ class AcpAgentBackend:
             return
         if isinstance(update, (ToolCallStart, ToolCallProgress)):
             self._calls.remember(update)
+            if update.tool_call_id in self._calls.refused:
+                return  # its step says why; what the agent makes of a refusal says less
         queue = self._updates
         if queue is not None:
             queue.put_nowait(update)
@@ -219,26 +221,37 @@ class AcpAgentBackend:
     async def _decide_permission(self, options, tool_call):
         """Answer the agent's permission prompts (see client.py for the policy)."""
         call = self._calls.complete(tool_call)
+        reason = await self._reason_to_refuse(call)
+        if reason is not None:
+            self._show_refusal(tool_call.tool_call_id, call, reason)
+        return permission_answer(options, allow=reason is None)
+
+    async def _reason_to_refuse(self, call: ToolCall) -> Optional[str]:
         sciqlop_name = sciqlop_tool(call, {t["name"]: t for t in self._tools})
         if sciqlop_name is not None and sciqlop_name not in self._gated_names:
-            return permission_answer(options, allow=True)
-        mode = self._write_mode
-        if mode == AgentWriteMode.NONE:
-            return permission_answer(options, allow=False)
-        if mode == AgentWriteMode.YOLO:
-            return permission_answer(options, allow=True)
-        # confirm mode
+            return None
+        if self._write_mode == AgentWriteMode.NONE:
+            return "the chat is in Read-only."
+        if self._write_mode == AgentWriteMode.YOLO:
+            return None
         if sciqlop_name is not None:
-            return permission_answer(options, allow=True)  # the tool server asks: one call, one question
+            return None  # the tool server asks: one call, one question
         if self._confirm_cb is None:
-            return permission_answer(options, allow=False)
+            return "nobody could be asked."
         try:
             allowed = await self._confirm_cb(
-                call.name or (f"“{call.title}”" if call.title else "a tool"), call.raw_input or {}
-            )
+                call.name or (f"“{call.title}”" if call.title else "a tool"), call.raw_input or {})
         except Exception:
-            allowed = False
-        return permission_answer(options, allow=allowed)
+            return "asking you failed."
+        return None if allowed else "you did not allow it."
+
+    def _show_refusal(self, call_id: str, call: ToolCall, reason: str) -> None:
+        """Some agents just end their answer after a refusal: without this the user sees nothing at all."""
+        self._calls.refused.add(call_id)
+        if self._updates is not None:
+            name, arguments = step_name(call)
+            self._updates.put_nowait(ToolActivityBlock(
+                tool_name=name, tool_input=arguments, tool_use_id=call_id, result=f"Refused: {reason}", failed=True))
 
     # ------------------------------------------------------------- protocol
 

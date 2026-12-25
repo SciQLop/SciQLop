@@ -14,7 +14,7 @@ def test_transcript_to_markdown_renders_roles_and_blocks(qtbot):
     md = transcript_to_markdown(messages, title="My session")
 
     assert md.startswith("# My session")
-    assert "## You" in md and "## Claude" in md
+    assert "## You" in md and "## Assistant" in md
     assert "plot the density" in md
     assert "> need the amda product" in md          # thinking as blockquote
     assert "Done — here is the density." in md
@@ -32,7 +32,7 @@ def test_transcript_to_markdown_handles_empty_thinking_and_images(qtbot):
         ]),
     ])
     assert "![image](/tmp/plot.png)" in md
-    assert ">" not in md.split("## Claude", 1)[1]       # no empty blockquote emitted
+    assert ">" not in md.split("## Assistant", 1)[1]       # no empty blockquote emitted
 
 
 def test_export_renders_tool_activity(qtbot):
@@ -40,9 +40,8 @@ def test_export_renders_tool_activity(qtbot):
     from SciQLop.components.agents.chat.export_md import transcript_to_markdown
     md = transcript_to_markdown([
         ChatMessage(role="assistant", blocks=[
-            ToolActivityBlock(tool_name="exec_python", tool_input={"code": "1+1"},
+            ToolActivityBlock(tool_name="sciqlop_exec_python", tool_input={"code": "1+1"},
                               result="2"),
         ]),
     ])
-    assert "🔧 `exec_python`" in md
-    assert "code=1+1" in md and "↳ 2" in md
+    assert "- Ran code: `1+1`" in md and "↳ 2" in md

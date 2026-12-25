@@ -92,7 +92,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
 
     monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", _no_network)
     saved = AgentChatSettings()
-    restore = (dict(saved.effort), saved.tool_verbosity, saved.last_backend)
+    restore = (dict(saved.effort), saved.last_backend)
     register_agent_backend(_GatedBackend)
     register_agent_backend(_OtherBackend)
     register_agent_backend(_SessionlessBackend)
@@ -111,7 +111,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
         unregister_agent_backend(_BARE)
         unregister_agent_backend(_DEAF)
         with AgentChatSettings() as cfg:
-            cfg.effort, cfg.tool_verbosity, cfg.last_backend = restore
+            cfg.effort, cfg.last_backend = restore
 
 
 def _run(loop):
@@ -309,7 +309,7 @@ def test_stop_ends_an_answer_whose_agent_ignores_it(dock, loop, monkeypatch):
     session = _shown(dock)
     assert deaf.cancelled and not session.running
     assert dock._send_btn.isVisibleTo(dock)
-    assert _texts(session)[-1] == "(cancelled)"
+    assert session.messages[-1].note == "Stopped."
 
     # What the deaf agent still says must not land in the next answer: another one takes over the conversation.
     assert session.backend is not deaf and deaf.closed

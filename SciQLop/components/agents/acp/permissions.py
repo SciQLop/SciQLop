@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 _SERVER = {"mcp", "sciqlop"}  # what agents put before a tool's name: mcp__sciqlop__x, mcp_sciqlop.x, sciqlop_x
 _PREFIX_WORDS = re.compile(r"[_./]+")
@@ -21,7 +21,7 @@ class ToolCall:
     raw_input: Optional[dict] = None
 
 
-def _known_fields(update) -> Dict[str, Any]:
+def announced(update) -> Dict[str, Any]:
     """What an update says about a call; what it leaves out keeps its earlier value."""
     meta = getattr(update, "field_meta", None) or {}
     raw_input = getattr(update, "raw_input", None)
@@ -39,13 +39,14 @@ class ToolCalls:
 
     def __init__(self):
         self._fields: Dict[str, Dict[str, Any]] = {}
+        self.refused: Set[str] = set()
 
     def remember(self, update) -> None:
-        self._fields.setdefault(update.tool_call_id, {}).update(_known_fields(update))
+        self._fields.setdefault(update.tool_call_id, {}).update(announced(update))
 
     def complete(self, request) -> ToolCall:
-        announced = self._fields.get(getattr(request, "tool_call_id", None), {})
-        return ToolCall(**{**announced, **_known_fields(request)})
+        known = self._fields.get(getattr(request, "tool_call_id", None), {})
+        return ToolCall(**{**known, **announced(request)})
 
 
 def _named_tool(name: str, tools: Dict[str, dict]) -> Optional[str]:

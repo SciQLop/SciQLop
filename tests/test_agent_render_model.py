@@ -5,10 +5,10 @@ import json
 from .fixtures import qapp_cls, sciqlop_resources  # noqa: F401 — fixtures
 
 
-def _model(messages, verbosity=1, expanded=None):
+def _model(messages, opened=None):
     from SciQLop.components.agents.chat.render_model import transcript_model
     return transcript_model(
-        messages, verbosity=verbosity, expanded=expanded or set(),
+        messages, opened=opened or {},
         role_labels={"user": "You", "assistant": "Assistant", "error": "Error"})
 
 
@@ -28,75 +28,8 @@ def test_text_thinking_and_tool_parts_in_order():
     assert entry["label"] == "Assistant"
     assert entry["done"] is True
     types = [p["type"] for p in entry["parts"]]
-    assert types == ["thinking", "text", "tools"]
-    assert entry["parts"][0]["text"] == "pondering"
+    assert types == ["thinking", "text", "step"]
     assert entry["parts"][1]["markdown"] == "Hello **world**"
-
-
-def test_consecutive_tool_blocks_group_into_one_tools_part():
-    from SciQLop.components.agents.chat import ChatMessage, ToolActivityBlock
-
-    message = ChatMessage(role="assistant", blocks=[
-        ToolActivityBlock(tool_name="a", id="g1"),
-        ToolActivityBlock(tool_name="b", id="g2"),
-    ], done=True)
-
-    [entry] = _model([message])
-    assert len(entry["parts"]) == 1
-    part = entry["parts"][0]
-    assert part["type"] == "tools"
-    assert part["id"] == "g1"                 # first block's id
-    assert [s["name"] for s in part["steps"]] == ["a", "b"]
-
-
-def test_tool_group_running_reflects_message_done():
-    from SciQLop.components.agents.chat import ChatMessage, ToolActivityBlock
-
-    running_msg = ChatMessage(
-        role="assistant", blocks=[ToolActivityBlock(tool_name="a", id="g1")], done=False)
-    finished_msg = ChatMessage(
-        role="assistant", blocks=[ToolActivityBlock(tool_name="a", id="g1")], done=True)
-
-    assert _model([running_msg])[0]["parts"][0]["running"] is True
-    assert _model([finished_msg])[0]["parts"][0]["running"] is False
-
-
-def test_tool_group_expanded_tracks_the_expanded_set():
-    from SciQLop.components.agents.chat import ChatMessage, ToolActivityBlock
-
-    message = ChatMessage(
-        role="assistant", blocks=[ToolActivityBlock(tool_name="a", id="g1")], done=True)
-
-    assert _model([message], expanded=set())[0]["parts"][0]["expanded"] is False
-    assert _model([message], expanded={"g1"})[0]["parts"][0]["expanded"] is True
-
-
-def test_input_only_shown_at_verbosity_2_and_above():
-    from SciQLop.components.agents.chat import ChatMessage, ToolActivityBlock
-
-    message = ChatMessage(role="assistant", blocks=[
-        ToolActivityBlock(tool_name="a", tool_input={"path": "amda"}, id="g1")
-    ], done=True)
-
-    step1 = _model([message], verbosity=1)[0]["parts"][0]["steps"][0]
-    step2 = _model([message], verbosity=2)[0]["parts"][0]["steps"][0]
-    assert step1["input"] is None
-    assert step2["input"] == "path=amda"
-
-
-def test_result_only_shown_at_verbosity_3_and_truncated_at_200_chars():
-    from SciQLop.components.agents.chat import ChatMessage, ToolActivityBlock
-
-    long_result = "x" * 250
-    message = ChatMessage(role="assistant", blocks=[
-        ToolActivityBlock(tool_name="a", result=long_result, id="g1")
-    ], done=True)
-
-    step2 = _model([message], verbosity=2)[0]["parts"][0]["steps"][0]
-    step3 = _model([message], verbosity=3)[0]["parts"][0]["steps"][0]
-    assert step2["result"] is None
-    assert step3["result"] == "x" * 199 + "…"
-    assert len(step3["result"]) == 200
 
 
 def test_empty_text_and_thinking_blocks_are_skipped():
@@ -151,10 +84,10 @@ def test_model_output_survives_json_dumps():
             TextBlock(text="done", complete=True),
         ], done=True),
     ]
-    serialized = json.dumps(_model(messages, verbosity=3, expanded={"g1"}))
+    serialized = json.dumps(_model(messages, opened={"g1": True}))
     restored = json.loads(serialized)
     assert restored[0]["role"] == "user"
-    assert restored[1]["parts"][0]["expanded"] is True
+    assert restored[1]["parts"][0]["open"] is True
 
 
 def test_an_image_is_encoded_once_not_on_every_refresh(tmp_path, monkeypatch):

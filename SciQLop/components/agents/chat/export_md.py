@@ -2,24 +2,22 @@
 
 Pure rendering of the in-memory message/block model, so a saved .md mirrors the
 in-app transcript: role headings, assistant text as-is, thinking as a blockquote,
-images as links, and (when present) tool activity as a collapsible ``<details>``
-block that renders nicely on GitHub and other Markdown viewers.
+images as links, plans as check lists and steps as list items.
 """
 from __future__ import annotations
 
 from typing import Any, List
 
 from .messages import (
+    DEFAULT_ROLE_LABELS,
     ChatMessage,
     ImageBlock,
+    PlanBlock,
     TextBlock,
     ThinkingBlock,
     ToolActivityBlock,
 )
-from .render_model import input_one_line
-
-_ROLE = {"user": "You", "assistant": "Claude", "error": "Error"}
-
+from .tool_words import shortened, step_detail, step_label
 
 def _block_md(block: Any) -> List[str]:
     if isinstance(block, ThinkingBlock):
@@ -31,22 +29,26 @@ def _block_md(block: Any) -> List[str]:
         return [(block.text or "").rstrip()]
     if isinstance(block, ImageBlock):
         return [f"![image]({block.path})"]
+    if isinstance(block, PlanBlock):
+        return [f"- [{'x' if entry.status == 'completed' else ' '}] {entry.text}" for entry in block.entries]
     if isinstance(block, ToolActivityBlock):
-        line = f"- 🔧 `{block.tool_name}`"
-        preview = input_one_line(block.tool_input, cap=120)
-        if preview:
-            line += f" · {preview}"
-        out = [line]
-        if block.result:
-            out.append(f"  - ↳ {block.result.strip()[:200]}")
-        return out
+        return _step_md(block)
     return []
 
 
-def transcript_to_markdown(messages: List[ChatMessage], title: str = "SciQLop chat") -> str:
+def _step_md(block: ToolActivityBlock) -> List[str]:
+    detail = step_detail(block.tool_name, block.tool_input)
+    line = f"- {'✗ ' if block.failed else ''}{step_label(block.tool_name, not block.failed)}"
+    result = shortened(" ".join((block.result or "").split()), 200)
+    return [f"{line}: `{detail}`" if detail else line, *([f"  - ↳ {result}"] if result else [])]
+
+
+def transcript_to_markdown(messages: List[ChatMessage], title: str = "SciQLop chat",
+                           assistant: str = "Assistant") -> str:
+    roles = {**DEFAULT_ROLE_LABELS, "assistant": assistant}
     lines: List[str] = [f"# {title}", ""]
     for msg in messages:
-        role = _ROLE.get(getattr(msg, "role", ""), getattr(msg, "role", "?"))
+        role = roles.get(getattr(msg, "role", ""), getattr(msg, "role", "?"))
         lines.append(f"## {role}")
         lines.append("")
         for block in getattr(msg, "blocks", []) or []:
@@ -54,4 +56,6 @@ def transcript_to_markdown(messages: List[ChatMessage], title: str = "SciQLop ch
             if rendered:
                 lines.extend(rendered)
                 lines.append("")
+        if getattr(msg, "note", ""):
+            lines += [f"*{msg.note}*", ""]
     return "\n".join(lines).rstrip() + "\n"

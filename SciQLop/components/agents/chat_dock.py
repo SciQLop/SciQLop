@@ -36,9 +36,8 @@ from .chat import (
     ChatMessage,
     ImageBlock,
     TextBlock,
-    ThinkingBlock,
-    ToolActivityBlock,
 )
+from .chat.messages import append_block
 from .chat.web_view import WebTranscriptView
 from .chat.queue_view import QueueView
 from .chat.request_card import RequestArea
@@ -115,6 +114,23 @@ def _title(session: _AgentSession) -> str:
     asked = next((block.text for message in session.messages if message.role == "user"
                   for block in message.blocks if isinstance(block, TextBlock)), "")
     return " ".join(asked.split()) or "New conversation"
+
+
+def _finish(answer: ChatMessage, stopped: bool) -> None:
+    answer.done = True
+    answer.note = "Stopped." if stopped else ""
+
+
+def _sent_message(asked: ChatMessage) -> Message:
+    return Message("\n".join(b.text for b in asked.blocks if isinstance(b, TextBlock)),
+                   tuple(b.path for b in asked.blocks if isinstance(b, ImageBlock)))
+
+
+def _error_text(error: Exception) -> str:
+    """What happened, without the name of the exception where the text stands on its own ("'x'" doesn't)."""
+    text = str(error)
+    speaks = not isinstance(error, (LookupError, TypeError, ValueError, AttributeError))
+    return text if text and speaks else f"{type(error).__name__}: {text}".removesuffix(": ")
 
 
 def _version_reminder(backend: AgentBackend, session_id: str) -> Optional[str]:
@@ -270,17 +286,15 @@ class AgentChatDock(QWidget):
 
         self._settings_popup = AgentSettingsPopup(self)
         self._settings_btn = QPushButton(get_icon("settings"), "")
-        self._settings_btn.setToolTip("Model, effort, activity and export options.")
+        self._settings_btn.setToolTip("Model, effort and export options.")
         self._settings_btn.clicked.connect(self._show_settings_popup)
         header.addWidget(self._settings_btn)
 
         # Aliases so the pre-existing wiring and `_interactive` keep working
         # unchanged now that the popup owns construction.
         self._model_combo = self._settings_popup.model_combo
-        self._verbosity_combo = self._settings_popup.verbosity_combo
         self._writes_combo = self._settings_popup.writes_combo
         self._model_combo.currentIndexChanged.connect(self._on_model_changed)
-        self._verbosity_combo.currentIndexChanged.connect(self._on_verbosity_changed)
         self._writes_combo.currentIndexChanged.connect(self._on_write_mode_changed)
         self._settings_popup.export_requested.connect(self._on_export)
         self._settings_popup.effort_changed.connect(self._on_effort_changed)
@@ -326,7 +340,6 @@ class AgentChatDock(QWidget):
         self._input.setMinimumHeight(60)
         input_row.addWidget(self._input, 1)
         self._splitter.insertWidget(0, self._make_conversation_pane())
-        self._init_tool_verbosity()
 
         self._send_btn = QPushButton("Send", input_row_host)
         self._send_btn.clicked.connect(self._on_send)
@@ -389,6 +402,7 @@ class AgentChatDock(QWidget):
         column.setContentsMargins(0, 0, 0, 0)
         self._transcript = WebTranscriptView(pane)
         self._transcript.link_refused.connect(self._set_status)
+        self._transcript.retry_requested.connect(self._on_try_again)
         column.addWidget(self._transcript, 1)
         self._request_area = RequestArea(self._input, pane)
         self._request_area.answered.connect(self._requests.answer)
@@ -1169,8 +1183,6 @@ class AgentChatDock(QWidget):
             self._send_next(session)
 
     def _send_next(self, session: _AgentSession) -> None:
-        session.stopping = False
-        session.conversation.paused = False
         message = session.conversation.queue.pop(0)
         self._conversations.started(session.agent, session.conversation)
         user_blocks: list = []
@@ -1179,6 +1191,11 @@ class AgentChatDock(QWidget):
         for path in message.images:
             user_blocks.append(ImageBlock(path=path))
         session.messages.append(ChatMessage(role="user", blocks=user_blocks, done=True))
+        self._answer(session, message)
+
+    def _answer(self, session: _AgentSession, message: Message) -> None:
+        session.stopping = False
+        session.conversation.paused = False
         if self._is_current(session):
             self._transcript.render_messages(session.messages)
             self._refresh_queue()
@@ -1197,10 +1214,10 @@ class AgentChatDock(QWidget):
         session.messages.append(assistant)
         try:
             async for block in session.backend.ask(prompt, image_paths=image_paths):
-                self._append_block(assistant, block)
+                append_block(assistant, block)
                 if self._is_current(session):
                     self._transcript.render_messages(session.messages)
-            assistant.done = True
+            _finish(assistant, stopped=session.stopping)
             if self._is_current(session):
                 self._transcript.render_messages(session.messages)
                 self._transcript.flush_now()
@@ -1215,25 +1232,16 @@ class AgentChatDock(QWidget):
                 self._spawn(self._refresh_completions_then_usage())
         except asyncio.CancelledError:
             end = TurnEnd.STOPPED
-            session.messages.append(
-                ChatMessage(
-                    role="error",
-                    blocks=[TextBlock(text="(cancelled)")],
-                    done=True,
-                )
-            )
+            _finish(assistant, stopped=True)
             if self._is_current(session):
                 self._transcript.render_messages(session.messages)
-                self._set_status("Cancelled.")
+                self._set_status("Stopped.")
             raise
         except Exception as e:
+            log.error("%s failed to answer", session.agent, exc_info=True)
+            assistant.done = True
             session.messages.append(
-                ChatMessage(
-                    role="error",
-                    blocks=[TextBlock(text=f"{type(e).__name__}: {e}")],
-                    done=True,
-                )
-            )
+                ChatMessage(role="error", blocks=[TextBlock(text=_error_text(e))], done=True, retry=True))
             if self._is_current(session):
                 self._transcript.render_messages(session.messages)
                 self._set_status("Error. See history.")
@@ -1244,6 +1252,18 @@ class AgentChatDock(QWidget):
                 self._conversations.identify(session.agent, session_id, session.conversation)
             self._requests.dismiss(session)
             self._turn_ended(session, end)
+
+    def _on_try_again(self) -> None:
+        """Ask the last question again, in place of its failed answer. Messages that wait come after it."""
+        session = self._sessions.get(self._current)
+        if session is None or session.running or session.load is not None:
+            return
+        messages = session.messages
+        if not messages or not messages[-1].retry:
+            return
+        while messages and messages[-1].role != "user":
+            messages.pop()
+        self._answer(session, _sent_message(messages[-1]))
 
     def _turn_ended(self, session: _AgentSession, end: TurnEnd) -> None:
         conversation = session.conversation
@@ -1344,30 +1364,6 @@ class AgentChatDock(QWidget):
         answering = session is not None and session.running
         self._send_btn.setVisible(not answering or bool(self._input.payload()))
 
-    @staticmethod
-    def _append_block(message: ChatMessage, block) -> None:
-        if isinstance(block, (TextBlock, ThinkingBlock)):
-            last = message.blocks[-1] if message.blocks else None
-            if type(last) is type(block) and not last.complete:
-                last.text += block.text
-                last.complete = block.complete
-            else:
-                message.blocks.append(block)
-        elif isinstance(block, ImageBlock):
-            message.blocks.append(block)
-        elif isinstance(block, ToolActivityBlock):
-            # a result-only block (tool_use_id set, result filled) merges into the
-            # matching tool call; otherwise it's a new call to append.
-            if block.result is not None and block.tool_use_id:
-                match = next(
-                    (b for b in message.blocks
-                     if isinstance(b, ToolActivityBlock)
-                     and b.tool_use_id == block.tool_use_id), None)
-                if match is not None:
-                    match.result = block.result
-                    return
-            message.blocks.append(block)
-
     async def _confirm_tool_call(
             self, session: _AgentSession, tool_name: str, tool_input: dict, sciqlop_tool: bool) -> bool:
         allowed = session.conversation.allowed
@@ -1446,23 +1442,10 @@ class AgentChatDock(QWidget):
         from .chat.export_md import transcript_to_markdown
         try:
             with open(path, "w", encoding="utf-8") as f:
-                f.write(transcript_to_markdown(messages, title=self._current))
+                f.write(transcript_to_markdown(messages, title=self._current, assistant=self._current))
         except OSError as e:
             from SciQLop.core.ui.failure_dialog import show_failure
             show_failure(self, "Export failed", f"Could not save the transcript to {path}.", e)
-
-    def _init_tool_verbosity(self) -> None:
-        level = AgentChatSettings().tool_verbosity
-        self._verbosity_combo.blockSignals(True)
-        self._verbosity_combo.setCurrentIndex(max(0, min(2, level - 1)))
-        self._verbosity_combo.blockSignals(False)
-        self._transcript.set_tool_verbosity(level)
-
-    def _on_verbosity_changed(self, index: int) -> None:
-        level = index + 1
-        self._transcript.set_tool_verbosity(level)
-        with AgentChatSettings() as s:
-            s.tool_verbosity = level
 
     async def _refresh_completions_then_usage(self) -> None:
         """Ask for usage only after the backend has had a reason to connect.

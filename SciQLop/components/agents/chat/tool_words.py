@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import difflib
 import json
-from typing import List, NamedTuple, Optional
+import re
+from typing import List, NamedTuple, Optional, Tuple
 
 
 class Words(NamedTuple):
@@ -70,6 +71,7 @@ _READ = Words("read a file", "Read a file", "file_path")
 _SEARCH = Words("search in files", "Searched in files", "pattern")
 _FETCH = Words("open a web page", "Opened a web page", "url")
 _WEB = Words("search the web", "Searched the web", "query")
+_PLAN = Words("update its plan", "Updated its plan")
 # The agents' own tools, by the name their program gives, in lower case.
 _AGENT_WORDS = {
     "bash": _SHELL, "shell": _SHELL,
@@ -77,6 +79,9 @@ _AGENT_WORDS = {
     "write": _WRITE, "write_file": _WRITE, "writefile": _WRITE,
     "read": _READ, "read_file": _READ, "readfile": _READ,
     "grep": _SEARCH, "glob": Words("look for files", "Looked for files", "pattern"),
+    "execute": Words("use its tools", "Used its tools"),
+    "search_tool_functions": Words("look for tools", "Looked for tools"),
+    "vibe.todo": _PLAN, "todowrite": _PLAN,
     "webfetch": _FETCH, "web_fetch": _FETCH, "websearch": _WEB, "web_search": _WEB,
 }
 
@@ -84,12 +89,34 @@ _MAIN = ("code", "command")
 _CHANGES = (("old_string", "new_string"), ("oldString", "newString"))
 
 
+_SAME_ARGUMENT = {"file_path": ("filePath", "path")}
+
+
+def _split_name(tool: str) -> Tuple[str, str]:
+    """(server, name): agents write mcp__server__name, mcp_server.name or server_name."""
+    if " " in tool:
+        return "", tool
+    *before, name = re.split(r"__|\.", tool)
+    server = " ".join(part.removeprefix("mcp_") for part in before if part not in ("mcp", ""))
+    if not before and name.startswith("sciqlop_sciqlop_"):
+        return "sciqlop", name.removeprefix("sciqlop_")
+    return server, name
+
+
+def bare_name(tool: str) -> str:
+    """The name SciQLop gave its tool; the tool of any other server keeps its whole name."""
+    server, name = _split_name(tool)
+    return name if server == "sciqlop" else tool
+
+
 def words_of(tool: str) -> Optional[Words]:
-    return TOOL_WORDS.get(tool) or _AGENT_WORDS.get(tool.lower())
+    name = bare_name(tool)
+    return TOOL_WORDS.get(name) or _AGENT_WORDS.get(name.lower())
 
 
 def wants(tool: str) -> Optional[str]:
-    words = words_of(tool)
+    """For a permission, so the whole name must match: another server may offer a tool that is called alike."""
+    words = TOOL_WORDS.get(tool) or _AGENT_WORDS.get(tool.lower())
     return words.wants if words else None
 
 
@@ -115,3 +142,42 @@ def arguments_text(arguments: dict) -> str:
     others = "\n".join(_line(name, value) for name, value in rest.items())
     parts: List[Optional[str]] = [main, others, change]
     return "\n\n".join(part for part in parts if part)
+
+
+def step_label(tool: str, went_well: bool) -> str:
+    """"Ran code" once it went well; "Run code in your session" while it runs and when it failed."""
+    words = words_of(tool)
+    if words is None:
+        server, name = _split_name(tool)
+        if server in ("", "sciqlop"):
+            return name.removeprefix("sciqlop_").replace("_", " ")
+        return f"{name.replace('_', ' ')} ({server})"
+    return words.did if went_well else words.wants[:1].upper() + words.wants[1:]
+
+
+def step_detail(tool: str, arguments: dict) -> str:
+    """The one argument that tells this call from the others, in a few words."""
+    words = words_of(tool)
+    if words is None or not words.about:
+        return ""
+    names = (words.about, *_SAME_ARGUMENT.get(words.about, ()), "title")
+    value = next((arguments[name] for name in names if arguments.get(name)), "")
+    if isinstance(value, list):
+        value = ", ".join(map(str, value))
+    lines = [line for line in str(value).splitlines() if line.strip()] or [""]
+    text = lines[0].strip()
+    if words.about in ("product", "file_path"):
+        text = re.split(r"[/\\]+", text.rstrip("/\\"))[-1]
+    return shortened(text, 80) + (" …" if len(lines) > 1 else "")
+
+
+def problem_of(result: Optional[str]) -> str:
+    """The line of an error that says what went wrong."""
+    lines = [line.strip() for line in (result or "").splitlines() if line.strip()]
+    if not lines:
+        return ""
+    return shortened(lines[-1] if "Traceback" in result else lines[0], 200)
+
+
+def shortened(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "…"

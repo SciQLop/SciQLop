@@ -215,7 +215,12 @@ def _crash_report_tools() -> List[Dict[str, Any]]:
 
 
 def _error_content(msg: str) -> Dict[str, Any]:
-    return {"content": [{"type": "text", "text": msg}]}
+    return _as_error({"content": [{"type": "text", "text": msg}]})
+
+
+def _as_error(result: Dict[str, Any]) -> Dict[str, Any]:
+    """MCP says isError, the Claude SDK reads is_error."""
+    return {**result, "isError": True, "is_error": True}
 
 
 def _json_content(value: Any) -> Dict[str, Any]:
@@ -1276,7 +1281,8 @@ def _exec_python_tool() -> Dict[str, Any]:
             result = await asyncio.wrap_future(km.submit_cell(str(payload["code"])))
         except Exception as e:
             return _error_content(f"{type(e).__name__}: {e}")
-        return {"content": [{"type": "text", "text": _format_exec_result(result)}]}
+        content = {"content": [{"type": "text", "text": _format_exec_result(result)}]}
+        return content if result.get("success") else _as_error(content)
 
     return {
         "name": "sciqlop_exec_python",
@@ -1412,7 +1418,8 @@ def _run_notebook_cell_tool() -> Dict[str, Any]:
             )
         except Exception as e:  # noqa: BLE001
             return _error_content(f"{type(e).__name__}: {e}")
-        return {"content": [{"type": "text", "text": summary}]}
+        content = {"content": [{"type": "text", "text": summary}]}
+        return _as_error(content) if notebooks.failed(summary) else content
 
     return {
         "name": "sciqlop_run_notebook_cell",

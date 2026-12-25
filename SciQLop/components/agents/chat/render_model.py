@@ -2,37 +2,20 @@
 from __future__ import annotations
 
 import base64
-import json as _json
 import os
 from functools import lru_cache
-from typing import Dict, List, Optional, Set
+from itertools import groupby
+from typing import Dict, List, Optional
 
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage
 
-from .messages import ChatMessage, ImageBlock, TextBlock, ThinkingBlock, ToolActivityBlock
+from .messages import ChatMessage, ContentBlock, ImageBlock, PlanBlock, TextBlock, ThinkingBlock, ToolActivityBlock
+from .tool_words import arguments_text, problem_of, step_detail, step_label
 
 _IMAGE_MAX_WIDTH_PX = 720
-_RESULT_PREVIEW_CAP = 200
-
-
-def input_one_line(tool_input: dict, cap: int = 80) -> str:
-    """A compact single-line preview of a tool call's arguments."""
-    if not tool_input:
-        return ""
-    parts = []
-    for k, v in tool_input.items():
-        sval = v if isinstance(v, str) else _json.dumps(v, default=str)
-        sval = " ".join(str(sval).split())
-        parts.append(f"{k}={sval}")
-    s = ", ".join(parts)
-    return s if len(s) <= cap else s[: cap - 1] + "…"
-
-
-def result_preview(result: str, cap: int = _RESULT_PREVIEW_CAP) -> str:
-    """A truncated single-block preview of a tool call's result."""
-    res = result.strip()
-    return res if len(res) <= cap else res[: cap - 1] + "…"
+_SHOWN_CHARACTERS = 4000
+_STEPS_IN_A_ROW = 3  # more fold into one line once the answer is done
 
 
 def _image_data_url(path: str) -> Optional[str]:
@@ -61,66 +44,106 @@ def _encoded_image(path: str, _mtime_ns: int, _size: int) -> Optional[str]:
     return "data:image/png;base64," + base64.b64encode(buf.data().data()).decode()
 
 
-def _tool_step(block: ToolActivityBlock, verbosity: int) -> dict:
-    input_preview = input_one_line(block.tool_input) if verbosity >= 2 else ""
-    result = result_preview(block.result) if verbosity >= 3 and block.result else ""
-    return {
-        "name": block.tool_name,
-        "input": input_preview or None,
-        "result": result or None,
+def _capped(text: str) -> str:
+    more = len(text) - _SHOWN_CHARACTERS
+    return text if more <= 0 else f"{text[:_SHOWN_CHARACTERS]}\n… {more} more characters"
+
+
+def _state(block: ToolActivityBlock, answering: bool) -> str:
+    if block.failed is not None:
+        return "failed" if block.failed else "done"
+    return "running" if answering and block.result is None else "unknown"
+
+
+def _step_part(block: ToolActivityBlock, answering: bool, opened: Dict[str, bool]) -> dict:
+    state = _state(block, answering)
+    part = {
+        "type": "step",
+        "id": block.id,
+        "label": step_label(block.tool_name, state in ("done", "unknown")),
+        "detail": step_detail(block.tool_name, block.tool_input),
+        "state": state,
+        "problem": problem_of(block.result) if state == "failed" else "",
+        "open": opened.get(block.id, False),
     }
+    if part["open"]:
+        part["input"] = _capped(arguments_text(block.tool_input))
+        part["result"] = _capped((block.result or "").strip())
+    return part
 
 
-def _tools_part(run: List[ToolActivityBlock], verbosity: int,
-                expanded: Set[str], running: bool) -> dict:
-    group_id = run[0].id
-    return {
-        "type": "tools",
-        "id": group_id,
-        "expanded": group_id in expanded,
-        "running": running,
-        "steps": [_tool_step(block, verbosity) for block in run],
-    }
+def _thinking_part(block: ThinkingBlock, thinking: bool, opened: Dict[str, bool]) -> dict:
+    is_open = opened.get(block.id, thinking)
+    return {"type": "thinking", "id": block.id, "label": "Thinking…" if thinking else "Thought",
+            "open": is_open, "text": block.text if is_open else ""}
 
 
-def _message_parts(message: ChatMessage, verbosity: int, expanded: Set[str]) -> List[dict]:
+def _group_part(blocks: List[ContentBlock], parts: List[dict], opened: Dict[str, bool]) -> dict:
+    group_id = f"group-{blocks[0].id}"
+    steps = [part for part in parts if part["type"] == "step"]
+    failed = sum(step["state"] == "failed" for step in steps)
+    is_open = opened.get(group_id, any(part["open"] for part in parts))
+    return {"type": "group", "id": group_id, "open": is_open, "parts": parts if is_open else [],
+            "label": f"{len(steps)} steps" + (f", {failed} failed" if failed else "")}
+
+
+def _image_part(block: ImageBlock) -> dict:
+    data_url = _image_data_url(block.path)
+    return {"type": "image", "data_url": data_url} if data_url else {"type": "text", "markdown": "*[missing image]*"}
+
+
+def _plan_part(block: PlanBlock) -> dict:
+    return {"type": "plan", "entries": [{"text": entry.text, "status": entry.status} for entry in block.entries]}
+
+
+def _is_work(block: ContentBlock) -> bool:
+    return isinstance(block, (ThinkingBlock, ToolActivityBlock))
+
+
+def _work_parts(blocks: List[ContentBlock], message: ChatMessage, opened: Dict[str, bool]) -> List[dict]:
+    parts = [
+        _step_part(block, not message.done, opened) if isinstance(block, ToolActivityBlock)
+        else _thinking_part(block, not message.done and block is message.blocks[-1], opened)
+        for block in blocks]
+    folds = message.done and sum(part["type"] == "step" for part in parts) > _STEPS_IN_A_ROW
+    return [_group_part(blocks, parts, opened)] if folds else parts
+
+
+def _other_part(block: ContentBlock) -> dict:
+    if isinstance(block, TextBlock):
+        return {"type": "text", "markdown": block.text}
+    return _plan_part(block) if isinstance(block, PlanBlock) else _image_part(block)
+
+
+def _is_empty(block: ContentBlock) -> bool:
+    if isinstance(block, PlanBlock):
+        return not block.entries
+    return isinstance(block, (TextBlock, ThinkingBlock)) and not block.text
+
+
+def _message_parts(message: ChatMessage, opened: Dict[str, bool]) -> List[dict]:
     parts: List[dict] = []
-    blocks = message.blocks
-    running = not message.done
-    i = 0
-    while i < len(blocks):
-        block = blocks[i]
-        if isinstance(block, ToolActivityBlock):
-            run = []
-            while i < len(blocks) and isinstance(blocks[i], ToolActivityBlock):
-                run.append(blocks[i])
-                i += 1
-            parts.append(_tools_part(run, verbosity, expanded, running))
-            continue
-        if isinstance(block, TextBlock):
-            if block.text:
-                parts.append({"type": "text", "markdown": block.text})
-        elif isinstance(block, ThinkingBlock):
-            if block.text:
-                parts.append({"type": "thinking", "text": block.text})
-        elif isinstance(block, ImageBlock):
-            data_url = _image_data_url(block.path)
-            if data_url is None:
-                parts.append({"type": "text", "markdown": "*[missing image]*"})
-            else:
-                parts.append({"type": "image", "data_url": data_url})
-        i += 1
+    for is_work, run in groupby((b for b in message.blocks if not _is_empty(b)), _is_work):
+        parts += _work_parts(list(run), message, opened) if is_work else map(_other_part, run)
     return parts
 
 
-def transcript_model(messages: List[ChatMessage], *, verbosity: int,
-                     expanded: Set[str], role_labels: Dict[str, str]) -> List[dict]:
+def transcript_model(messages: List[ChatMessage], *, opened: Dict[str, bool],
+                     role_labels: Dict[str, str]) -> List[dict]:
+    """``opened``: what the user opened (True) or closed (False), by id."""
     return [
         {
             "role": message.role,
             "label": role_labels.get(message.role, message.role),
             "done": message.done,
-            "parts": _message_parts(message, verbosity, expanded),
+            "note": message.note,
+            "retry": message.retry and message is messages[-1],
+            "parts": _message_parts(message, opened),
         }
         for message in messages
     ]
+
+
+def message_text(message: ChatMessage) -> str:
+    """What it says, as markdown: no steps, no thinking."""
+    return "\n\n".join(block.text.strip() for block in message.blocks if isinstance(block, TextBlock) and block.text)

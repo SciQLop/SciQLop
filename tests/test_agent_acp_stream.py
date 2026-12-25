@@ -117,34 +117,17 @@ def test_tool_progress_with_image_writes_image_block(tmp_path):
 
 
 def test_untracked_updates_emit_nothing(tmp_path):
-    from acp.schema import AgentPlanUpdate, CurrentModeUpdate
+    from acp.schema import CurrentModeUpdate
     stream = AcpStreamTranslator(tmp_path)
     assert _feed(stream, CurrentModeUpdate(session_update="current_mode_update",
                                            current_mode_id="yolo")) == []
-    assert _feed(stream, AgentPlanUpdate(session_update="plan", entries=[])) == []
 
 
 def test_end_to_end_against_consumer_contract(tmp_path):
-    """The translator's deltas, fed through the dock's text append-merge logic,
-    reconstruct the final text with no duplication."""
-    stream = AcpStreamTranslator(tmp_path)
-
-    def append_block(blocks, block):  # mirrors AgentChatDock._append_block (text path)
-        if isinstance(block, TextBlock):
-            last = blocks[-1] if blocks else None
-            if type(last) is TextBlock and not last.complete:
-                last.text += block.text
-                last.complete = block.complete
-                return
-        blocks.append(block)
-
-    rendered = []
-    for delta in ["Hello", " world", ", plotting now."]:
-        for b in _feed(stream, _text_chunk(delta)):
-            append_block(rendered, b)
-    for b in stream.flush():
-        if b is not None:
-            append_block(rendered, b)
-    text = "".join(b.text for b in rendered if isinstance(b, TextBlock))
-    assert text == "Hello world, plotting now."
-    assert sum(1 for b in rendered if isinstance(b, TextBlock)) == 1
+    """The translator's deltas, added to a message as the chat does, make up the text with no duplication."""
+    from SciQLop.components.agents.chat import ChatMessage
+    from SciQLop.components.agents.chat.messages import append_block
+    stream, message = AcpStreamTranslator(tmp_path), ChatMessage("assistant")
+    for block in [b for delta in ("Hello", " world", ", plotting now.") for b in _feed(stream, _text_chunk(delta))]:
+        append_block(message, block)
+    assert [b.text for b in message.blocks] == ["Hello world, plotting now."]

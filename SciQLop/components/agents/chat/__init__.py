@@ -8,6 +8,8 @@ from .input_box import ChatInput
 from .messages import (
     ChatMessage,
     ImageBlock,
+    PlanBlock,
+    PlanEntry,
     TextBlock,
     ThinkingBlock,
     ToolActivityBlock,
@@ -17,6 +19,8 @@ __all__ = [
     "ChatInput",
     "ChatMessage",
     "ImageBlock",
+    "PlanBlock",
+    "PlanEntry",
     "TextBlock",
     "ThinkingBlock",
     "ToolActivityBlock",

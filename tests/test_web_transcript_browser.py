@@ -83,6 +83,16 @@ def test_an_unchanged_part_is_not_rebuilt_when_its_message_changes(report):
     assert report["unchanged_part_kept"] is True
 
 
+def test_steps_plan_and_stop_are_shown_as_text(report):
+    for text in ("Run a shell command: echo '<b>'", "<b>bold</b>", "look <i>", "Stopped.", "Try again"):
+        assert text in report["shown"], text
+    assert report["injected"] == 0
+
+
+def test_the_buttons_of_a_message_work(report):
+    assert report["retries"] == 1 and report["copied"] == "**told**"
+
+
 def test_a_killed_renderer_comes_back_with_the_transcript(report):
     """Without a reload, a dead renderer leaves a blank (or sad-face) page
     until the user restarts SciQLop."""

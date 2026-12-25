@@ -1,7 +1,7 @@
 /* Renders the transcript model pushed by TranscriptBridge (web_view.py).
- * Python owns render-worthy state (the coalescing timer, the expanded set),
+ * Python owns render-worthy state (the coalescing timer, what is open),
  * this file only turns the latest model into DOM and reports user gestures
- * (toggle, link clicks) back to Python. */
+ * (open, copy, try again, link clicks) back to Python. */
 (function () {
     "use strict";
 
@@ -138,106 +138,41 @@
         });
     }
 
-    function toolStepHtml(step) {
-        let line = "▸ " + escapeHtml(step.name);
-        if (step.input) {
-            line += ' · <span class="tool-input">' + escapeHtml(step.input) + "</span>";
-        }
-        let html = '<p class="tool-step">' + line + "</p>";
-        if (step.result) {
-            html += '<p class="tool-result">↳ ' + escapeHtml(step.result) + "</p>";
-        }
+    const MARKS = { done: "✓", failed: "✗", running: "●", unknown: "·" };
+    const PLAN_MARKS = { completed: "☑", in_progress: "▸", pending: "☐" };
+
+    function stepSummaryHtml(part) {
+        let html = '<span class="mark">' + MARKS[part.state] + "</span> " + escapeHtml(part.label);
+        if (part.detail) html += ': <span class="detail">' + escapeHtml(part.detail) + "</span>";
+        if (part.problem) html += '<span class="problem">' + escapeHtml(part.problem) + "</span>";
         return html;
     }
 
-    function toolsPartHtml(part) {
-        const arrow = part.expanded ? "▾" : "▸";
-        let head;
-        if (part.running && part.steps.length) {
-            const last = part.steps[part.steps.length - 1];
-            head = "● " + escapeHtml(last.name) + "… (" + part.steps.length + ")";
-        } else {
-            const n = part.steps.length;
-            head = "🔧 " + n + " step" + (n !== 1 ? "s" : "");
-        }
-        let html =
-            '<details class="tools" data-id="' +
-            part.id +
-            '"' +
-            (part.expanded ? " open" : "") +
-            "><summary>" +
-            head +
-            " " +
-            arrow +
-            "</summary>";
-        if (part.expanded) {
-            html += '<div class="tools-body">' + part.steps.map(toolStepHtml).join("") + "</div>";
-        }
-        html += "</details>";
-        return html;
+    function stepBodyHtml(part) {
+        let html = "";
+        if (part.input) html += '<pre class="step-input">' + escapeHtml(part.input) + "</pre>";
+        if (part.result) html += '<pre class="step-result">' + escapeHtml(part.result) + "</pre>";
+        return html || '<p class="nothing">No details.</p>';
     }
 
-    function partHtml(part) {
+    function planHtml(part) {
+        const items = part.entries.map(function (entry) {
+            return '<li class="' + entry.status + '"><span class="mark">' + PLAN_MARKS[entry.status] +
+                "</span> " + escapeHtml(entry.text) + "</li>";
+        });
+        return '<ul class="plan">' + items.join("") + "</ul>";
+    }
+
+    function plainPartHtml(part) {
         switch (part.type) {
             case "text":
                 return '<div class="text">' + renderMarkdown(part.markdown) + "</div>";
-            case "thinking":
-                return (
-                    '<p class="thinking">' + escapeHtml(part.text).replace(/\n/g, "<br/>") + "</p>"
-                );
             case "image":
                 return '<p class="image"><img src="' + part.data_url + '"></p>';
-            case "tools":
-                return toolsPartHtml(part);
+            case "plan":
+                return planHtml(part);
             default:
-                return "";
-        }
-    }
-
-    function messageHtml(message) {
-        return (
-            '<h4 class="role role-' +
-            message.role +
-            '">' +
-            escapeHtml(message.label) +
-            "</h4>" +
-            message.parts.map(partHtml).join("")
-        );
-    }
-
-    // Updates an existing <details class="tools"> element's summary/body in
-    // place instead of replacing it — a tool group keeps gaining steps while
-    // it runs, so recreating the element on every step would still drop a
-    // click landing on it mid-run, the same race fixed at the message level
-    // below but for the one part that keeps changing under the reader's cursor.
-    function updateToolsElement(el, part) {
-        const arrow = part.expanded ? "▾" : "▸";
-        let head;
-        if (part.running && part.steps.length) {
-            const last = part.steps[part.steps.length - 1];
-            head = "● " + escapeHtml(last.name) + "… (" + part.steps.length + ")";
-        } else {
-            const n = part.steps.length;
-            head = "🔧 " + n + " step" + (n !== 1 ? "s" : "");
-        }
-        const summaryHtml = head + " " + arrow;
-        const summary = el.querySelector(":scope > summary");
-        if (summary.innerHTML !== summaryHtml) summary.innerHTML = summaryHtml;
-        // Setting .open fires 'toggle' like a click does; the listener below
-        // tells them apart by comparing against the state the model asked for.
-        el.dataset.expanded = String(part.expanded);
-        if (el.open !== part.expanded) el.open = part.expanded;
-        let body = el.querySelector(":scope > .tools-body");
-        if (part.expanded) {
-            const bodyHtml = part.steps.map(toolStepHtml).join("");
-            if (!body) {
-                body = document.createElement("div");
-                body.className = "tools-body";
-                el.appendChild(body);
-            }
-            if (body.innerHTML !== bodyHtml) body.innerHTML = bodyHtml;
-        } else if (body) {
-            body.remove();
+                return "<div></div>";
         }
     }
 
@@ -247,50 +182,79 @@
         return wrapper.firstElementChild;
     }
 
-    // Updates one message's <div class="message"> in place, part by part —
-    // a tools part is patched via updateToolsElement (never recreated, so a
-    // click mid-run survives); any other part is only replaced if its own
-    // html actually changed, which drops and rebuilds far less than
-    // rebuilding the whole message on every unrelated part's update.
-    function updateMessageSection(section, message) {
-        const headHtml =
-            '<h4 class="role role-' + message.role + '">' + escapeHtml(message.label) + "</h4>";
-        const head = section.querySelector(":scope > h4.role");
-        if (!head) {
-            section.insertAdjacentHTML("afterbegin", headHtml);
-        } else if (head.outerHTML !== headHtml) {
-            head.outerHTML = headHtml;
-        }
+    // Compared against the html it was built from: innerHTML is the browser's
+    // normalised form (<br/> reads back as <br>), never equal.
+    function setHtml(el, html) {
+        if (el.sourceHtml === html) return;
+        el.sourceHtml = html;
+        el.innerHTML = html;
+    }
 
-        while (section.children.length - 1 > message.parts.length) {
-            section.lastElementChild.remove();
+    // A thinking, a step or a group of them: one line that opens. Updated in
+    // place, never recreated: a click or a selection landing on it while the
+    // answer comes would be lost with the element.
+    function updateFold(el, part) {
+        el.className = part.type + (part.state ? " " + part.state : "");
+        const isStep = part.type === "step";
+        setHtml(el.querySelector(":scope > summary"), isStep ? stepSummaryHtml(part) : escapeHtml(part.label));
+        el.open = part.open;
+        let body = el.querySelector(":scope > .body");
+        if (!part.open) {
+            if (body) body.remove();
+            return;
         }
-        message.parts.forEach(function (part, j) {
-            const slot = j + 1; // +1 for the role <h4>
-            const existing = section.children[slot];
-            if (part.type === "tools") {
-                if (existing && existing.tagName === "DETAILS" && existing.dataset.id === part.id) {
-                    updateToolsElement(existing, part);
-                    return;
+        if (!body) {
+            body = document.createElement("div");
+            body.className = "body";
+            el.appendChild(body);
+        }
+        if (part.type === "group") updateParts(body, part.parts);
+        else setHtml(body, isStep ? stepBodyHtml(part) : escapeHtml(part.text));
+    }
+
+    function newFold(part) {
+        const el = document.createElement("details");
+        el.dataset.id = part.id;
+        el.appendChild(document.createElement("summary"));
+        return el;
+    }
+
+    function updateParts(holder, parts) {
+        while (holder.children.length > parts.length) holder.lastElementChild.remove();
+        parts.forEach(function (part, i) {
+            const existing = holder.children[i];
+            let el = existing;
+            if (part.id) {
+                if (!existing || existing.dataset.id !== part.id) el = newFold(part);
+                updateFold(el, part);
+            } else {
+                const html = plainPartHtml(part);
+                if (!existing || existing.sourceHtml !== html) {
+                    el = createElementFromHtml(html);
+                    el.sourceHtml = html;
                 }
-                const el = document.createElement("details");
-                el.className = "tools";
-                el.dataset.id = part.id;
-                el.innerHTML = "<summary></summary>";
-                updateToolsElement(el, part);
-                if (existing) section.replaceChild(el, existing);
-                else section.appendChild(el);
-                return;
             }
-            const html = partHtml(part);
-            // Compared against the html it was built from: outerHTML is the
-            // browser's normalised form (<br/> reads back as <br>), never equal.
-            if (existing && existing.sourceHtml === html) return;
-            const fresh = createElementFromHtml(html);
-            fresh.sourceHtml = html;
-            if (existing) section.replaceChild(fresh, existing);
-            else section.appendChild(fresh);
+            if (!existing) holder.appendChild(el);
+            else if (existing !== el) holder.replaceChild(el, existing);
         });
+    }
+
+    function newMessageSection() {
+        return createElementFromHtml(
+            '<div class="message"><h4 class="role"></h4><div class="parts"></div><div class="ending"></div></div>'
+        );
+    }
+
+    function updateMessageSection(section, message) {
+        const head = section.children[0];
+        head.className = "role role-" + message.role;
+        const copies = message.parts.some(function (part) { return part.type === "text"; });
+        setHtml(head, escapeHtml(message.label) +
+            (copies ? ' <button class="copy" title="Copy this message">Copy</button>' : ""));
+        updateParts(section.children[1], message.parts);
+        setHtml(section.children[2],
+            (message.note ? '<p class="note">' + escapeHtml(message.note) + "</p>" : "") +
+            (message.retry ? '<button class="retry">Try again</button>' : ""));
     }
 
     // --- Scroll policy ---
@@ -331,53 +295,61 @@
         new ResizeObserver(settleScroll).observe(document.body);
     }
 
-    container.addEventListener(
-        "toggle",
-        function (event) {
-            const details = event.target;
-            if (!backend || !details || !details.dataset || !details.dataset.id) return;
-            if (String(details.open) === details.dataset.expanded) return; // set by the model, not the reader
-            backend.toggle(details.dataset.id);
-        },
-        true // 'toggle' does not bubble; capture it on the way down instead.
-    );
+    function onLinkClick(link) {
+        backend.open_link(link.getAttribute("href") || "");
+    }
+
+    function onSummaryClick(summary) {
+        const details = summary.parentElement;
+        backend.set_open(details.dataset.id, !details.open); // Python answers with the new model
+    }
+
+    function onCopyClick(button) {
+        const section = button.closest(".message");
+        backend.copy_message(Array.prototype.indexOf.call(container.children, section));
+        button.textContent = "Copied";
+        setTimeout(function () { button.textContent = "Copy"; }, 1500);
+    }
+
+    const CLICKS = [
+        ["a", onLinkClick],
+        ["summary", onSummaryClick],
+        ["button.copy", onCopyClick],
+        ["button.retry", function () { backend.try_again(); }],
+    ];
 
     container.addEventListener("click", function (event) {
-        const link = event.target.closest("a");
-        if (link) {
-            event.preventDefault();
-            if (backend) backend.open_link(link.getAttribute("href") || "");
-        }
+        const click = CLICKS.find(function (c) { return event.target.closest(c[0]); });
+        if (!click) return;
+        event.preventDefault();
+        if (backend) click[1](event.target.closest(click[0]));
     });
 
     let backend = null;
 
     // Replacing the whole container on every tick destroys and recreates
     // every message's DOM, including whatever the reader's mouse is
-    // currently pressed on — a <details> the reader is mid-click on loses
-    // its native open/close activation because the element it was pressed
-    // on no longer exists at mouseup, even though an identical-looking one
-    // replaces it. Diffing per message means only the message that actually
+    // currently pressed on: the click is lost, even though an
+    // identical-looking element replaces it. Diffing per message means only the message that actually
     // changed (normally just the one still streaming in) gets rebuilt, so
     // clicks and text selection on every other message stay intact.
-    let renderedMessageHtml = [];
+    let renderedMessages = [];
 
     function render(json) {
         const model = JSON.parse(json);
         if (!followBottom) restoreScrollY = window.scrollY;
 
-        while (renderedMessageHtml.length > model.length) {
+        while (renderedMessages.length > model.length) {
             container.lastElementChild.remove();
-            renderedMessageHtml.pop();
+            renderedMessages.pop();
         }
         model.forEach(function (message, i) {
-            const html = messageHtml(message);
-            if (renderedMessageHtml[i] === html) return;
-            renderedMessageHtml[i] = html;
+            const state = JSON.stringify(message);
+            if (renderedMessages[i] === state) return;
+            renderedMessages[i] = state;
             let section = container.children[i];
             if (!section) {
-                section = document.createElement("div");
-                section.className = "message";
+                section = newMessageSection();
                 container.appendChild(section);
             }
             updateMessageSection(section, message);

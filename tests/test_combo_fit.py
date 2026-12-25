@@ -30,7 +30,7 @@ def test_agent_settings_popup_combos_fit(qtbot):
     qtbot.addWidget(popup)
     popup.model_combo.addItem("OpenCode Go/DeepSeek V4.1 Flash Something Long", "x")
     popup.set_effort_values(["low", "medium", "a very verbose effort label"], None)
-    for combo in (popup.model_combo, popup.effort_combo, popup.verbosity_combo, popup.writes_combo):
+    for combo in (popup.model_combo, popup.effort_combo, popup.writes_combo):
         assert _fits(combo), combo.toolTip()
 
 

@@ -1,17 +1,18 @@
 """The conversation, drawn by a web page: markdown, highlighted code, LaTeX
-math and collapsible tool groups."""
+math, and what the agent did."""
 from __future__ import annotations
 
 import json
 import os
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
+from PySide6.QtGui import QGuiApplication
 
 from SciQLop.core.web_channel_page import WebChannelPage
 
 from .links import open_link
-from .render_model import transcript_model
+from .render_model import message_text, transcript_model
 from .messages import DEFAULT_ROLE_LABELS, ChatMessage
 
 _RENDER_INTERVAL_MS = 80
@@ -28,9 +29,17 @@ class TranscriptBridge(QObject):
         super().__init__(parent)
         self._view = view
 
-    @Slot(str)
-    def toggle(self, group_id: str) -> None:
-        self._view._on_toggle(group_id)
+    @Slot(str, bool)
+    def set_open(self, part_id: str, is_open: bool) -> None:
+        self._view._set_open(part_id, is_open)
+
+    @Slot(int)
+    def copy_message(self, index: int) -> None:
+        self._view._copy_message(index)
+
+    @Slot()
+    def try_again(self) -> None:
+        self._view.retry_requested.emit()
 
     @Slot(str)
     def open_link(self, url: str) -> None:
@@ -45,6 +54,7 @@ class TranscriptBridge(QObject):
 
 class WebTranscriptView(WebChannelPage):
     link_refused = Signal(str)
+    retry_requested = Signal()
     resources_dir = os.path.join(os.path.dirname(__file__), "..", "resources", "web")
     template_name = "transcript.html.j2"
     allows_remote_content = False
@@ -56,8 +66,7 @@ class WebTranscriptView(WebChannelPage):
         self._role_labels: Dict[str, str] = dict(DEFAULT_ROLE_LABELS)
         self._last_messages: List[ChatMessage] = []
         self._pending_messages: Optional[List[ChatMessage]] = None
-        self._tool_verbosity = 1
-        self._expanded: Set[str] = set()
+        self._opened: Dict[str, bool] = {}
         super().__init__("Agent Transcript", parent)
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -66,12 +75,6 @@ class WebTranscriptView(WebChannelPage):
 
     def _create_backend(self) -> QObject:
         return TranscriptBridge(self)
-
-    def set_tool_verbosity(self, level: int) -> None:
-        level = max(1, min(3, int(level)))
-        if level != self._tool_verbosity:
-            self._tool_verbosity = level
-            self.render_messages(self._last_messages)
 
     def set_assistant_label(self, label: str) -> None:
         self._role_labels["assistant"] = label or "Assistant"
@@ -92,13 +95,16 @@ class WebTranscriptView(WebChannelPage):
         self._pending_messages = None
         self.backend.transcript_changed.emit(self._model_json())
 
-    def _on_toggle(self, group_id: str) -> None:
-        self._expanded.symmetric_difference_update({group_id})
+    def _copy_message(self, index: int) -> None:
+        if 0 <= index < len(self._last_messages):
+            QGuiApplication.clipboard().setText(message_text(self._last_messages[index]))
+
+    def _set_open(self, part_id: str, is_open: bool) -> None:
+        self._opened[part_id] = is_open
         self.render_messages(self._last_messages)
         self.flush_now()
 
     def _model_json(self) -> str:
         model = transcript_model(
-            self._last_messages, verbosity=self._tool_verbosity,
-            expanded=self._expanded, role_labels=self._role_labels)
+            self._last_messages, opened=self._opened, role_labels=self._role_labels)
         return json.dumps(model)

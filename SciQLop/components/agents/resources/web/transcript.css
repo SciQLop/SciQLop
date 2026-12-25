@@ -2,6 +2,11 @@
     box-sizing: border-box;
 }
 
+:root {
+    /* readable on the light and on the dark themes */
+    --Failure: color-mix(in srgb, #e03030 75%, var(--Text));
+}
+
 body {
     margin: 0;
     padding: 8px 12px 24px;
@@ -48,9 +53,9 @@ h4.role {
 
 h4.role.role-user { color: #3d6ab0; }
 h4.role.role-assistant { color: #2a7a3c; }
-h4.role.role-error { color: #a33; }
+h4.role.role-error { color: var(--Failure); }
 
-.text, .thinking {
+.text {
     margin: 4px 0;
     line-height: 1.4;
 }
@@ -88,45 +93,150 @@ h4.role.role-error { color: #a33; }
     color: var(--UnselectedText);
 }
 
-.thinking {
-    color: var(--UnselectedText);
-    font-style: italic;
-}
-
 .image img {
     max-width: 100%;
     display: block;
 }
 
-details.tools {
+details {
     margin: 2px 0;
     color: var(--UnselectedText);
 }
 
-details.tools summary {
+summary {
     cursor: pointer;
     list-style: none;
+    padding: 1px 4px;
+    border-radius: 4px;
 }
 
-details.tools summary::-webkit-details-marker {
+summary::-webkit-details-marker {
     display: none;
 }
 
-.tools-body {
-    margin-left: 6px;
+summary:hover {
+    background: var(--AlternateBase);
 }
 
-.tool-step {
-    margin: 0;
+/* The arrow of what opens into more lines; a step has its mark instead. */
+.thinking > summary::before, .group > summary::before {
+    content: "▸";
+    display: inline-block;
+    width: 1.2em;
 }
 
-.tool-input {
+.thinking[open] > summary::before, .group[open] > summary::before {
+    content: "▾";
+}
+
+.step > summary {
+    padding-left: calc(4px + 1.35em);
+    text-indent: -1.35em; /* a long line goes on under its text, not under the mark */
+}
+
+.step > summary .mark, .problem {
+    text-indent: 0;
+}
+
+.body {
+    margin: 2px 0 6px 1.2em;
+}
+
+.thinking > .body {
+    font-style: italic;
+    white-space: pre-wrap;
+}
+
+.mark {
+    display: inline-block;
+    width: 1.1em;
+}
+
+.detail {
+    color: var(--Text);
+}
+
+.failed > summary > .mark, .problem {
+    color: var(--Failure);
+}
+
+.problem {
+    display: block;
+}
+
+.running > summary > .mark {
+    color: var(--Highlight);
+    animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+    50% { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .running > summary > .mark { animation: none; }
+}
+
+.body pre {
+    margin: 4px 0;
+    padding: 6px 8px;
+    max-height: 22em;
+    overflow: auto;
+    white-space: pre-wrap;
+    background: var(--AlternateBase);
+    border-radius: 4px;
+    color: var(--Text);
+}
+
+.step-result {
+    border-left: 3px solid var(--Borders);
+}
+
+.nothing, .note {
+    margin: 4px 0;
     color: var(--UnselectedText);
-    opacity: 0.85;
+    font-style: italic;
 }
 
-.tool-result {
-    margin: 0 0 0 12px;
+ul.plan {
+    margin: 6px 0;
+    padding: 6px 10px;
+    list-style: none;
+    border: 1px solid var(--Borders);
+    border-radius: 6px;
+}
+
+.plan .completed {
+    color: var(--UnselectedText);
+}
+
+.plan .in_progress {
+    font-weight: bold;
+}
+
+button {
+    font: inherit;
+    color: var(--Text);
+    background: var(--AlternateBase);
+    border: 1px solid var(--Borders);
+    border-radius: 4px;
+    padding: 2px 10px;
+    cursor: pointer;
+}
+
+button:hover {
+    border-color: var(--Highlight);
+}
+
+button.copy {
+    font-weight: normal;
+    font-size: 0.85em;
+    padding: 0 6px;
+    opacity: 0;
+}
+
+.message:hover button.copy, button.copy:focus-visible {
+    opacity: 1;
 }
 
 /* highlight.js theme, palette-driven so it works in light and dark themes */

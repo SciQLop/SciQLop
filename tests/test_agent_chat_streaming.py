@@ -14,10 +14,10 @@ from .fixtures import qapp_cls, sciqlop_resources  # noqa: F401 — fixtures
 
 
 @pytest.fixture
-def append_block(qapp):
-    from SciQLop.components.agents.chat_dock import AgentChatDock
+def append_block():
+    from SciQLop.components.agents.chat.messages import append_block
 
-    return AgentChatDock._append_block
+    return append_block
 
 
 @pytest.fixture

@@ -101,7 +101,7 @@ def test_a_failed_answer_keeps_the_queue(dock, loop, monkeypatch):
     _send(dock, loop, "second")
     _shown(dock).backend.gate.set()
     _run(loop)
-    assert _texts(_shown(dock))[-1] == "RuntimeError: no network"
+    assert _texts(_shown(dock))[-1] == "no network"
     assert _queued(dock) == ["second"]
 
 

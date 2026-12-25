@@ -236,6 +236,12 @@ def run_cell(km, rel_path: str, index: int, sink=None):
     return out
 
 
+def failed(summary: str) -> bool:
+    """What `run_cell` answered, was it an error?"""
+    head = summary.split("\n", 1)[0]
+    return head.startswith("error:") or (head.startswith("[") and head.endswith("] error"))
+
+
 def _summarize(captured) -> str:
     n = captured.get("execution_count")
     head = f"[{n}] " + ("ok" if captured.get("success") else "error")

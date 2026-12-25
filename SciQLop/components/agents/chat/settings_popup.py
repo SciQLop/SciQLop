@@ -1,7 +1,7 @@
 """Settings popup for the agent chat dock.
 
 Holds every control that previously crowded the dock header: model, effort,
-activity verbosity, allow-writes, export. A `Qt.Popup` widget rather than a
+write mode, export. A `Qt.Popup` widget rather than a
 `QMenu` with `QWidgetAction`s — combos inside menus swallow clicks and close the
 menu on interaction. Click-away dismissal comes free with the flag.
 """
@@ -47,14 +47,6 @@ class AgentSettingsPopup(QWidget):
             "Available levels depend on the selected model.")
         self.effort_combo.currentIndexChanged.connect(self._on_effort_index_changed)
         form.addRow("Effort", self.effort_combo)
-
-        self.verbosity_combo = QComboBox(self)
-        self.verbosity_combo.addItems(
-            ["Activity: minimal", "Activity: + inputs", "Activity: + results"])
-        fit_combo_to_content(self.verbosity_combo)
-        self.verbosity_combo.setToolTip(
-            "How much of the agent's tool activity to show in the chat.")
-        form.addRow("Activity", self.verbosity_combo)
 
         self.writes_combo = QComboBox(self)
         self.writes_combo.addItem("Read-only", "none")

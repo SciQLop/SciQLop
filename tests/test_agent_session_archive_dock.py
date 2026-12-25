@@ -71,7 +71,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
 
     monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", _no_network)
     saved = AgentChatSettings()
-    restore = (dict(saved.effort), saved.tool_verbosity, saved.last_backend)
+    restore = (dict(saved.effort), saved.last_backend)
     register_agent_backend(_ArchivingBackend)
     try:
         widget = AgentChatDock(main_window=None)
@@ -85,7 +85,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
         for sid in ("kept", "loose"):
             meta.forget(_ARCHIVING, sid)
         with AgentChatSettings() as cfg:
-            cfg.effort, cfg.tool_verbosity, cfg.last_backend = restore
+            cfg.effort, cfg.last_backend = restore
 
 
 def _backend(dock):
