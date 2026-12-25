@@ -127,9 +127,38 @@
         }
     }
 
-    function renderMarkdown(markdown) {
+    // Python found the same blocks in the same markdown (code_blocks.py). A
+    // button names one by its id: it is only drawn next to the very same code.
+    const plainFence = md.renderer.rules.fence;
+    md.renderer.rules.fence = function (tokens, i, options, env, self) {
+        const html = plainFence(tokens, i, options, env, self);
+        const code = env.codes[env.nextCode++];
+        return code && code.code === tokens[i].content ? codeHtml(code, html) : html;
+    };
+
+    function codeHtml(code, html) {
+        const run = code.running ? "Stop" : code.ran ? "Run again" : "Run";
+        const buttons = (code.runs
+            ? '<button class="code-run" title="Run it in the Python session of SciQLop">' + run + "</button>" +
+              '<button class="code-notebook" title="Add it to a notebook">To notebook</button>'
+            : "") + '<button class="code-copy" title="Copy this code">Copy</button>';
+        return '<div class="code" data-code="' + escapeHtml(code.id) + '"><div class="code-bar"><span>' +
+            escapeHtml(code.language) + "</span>" + buttons + "</div>" + html + outputHtml(code) + "</div>";
+    }
+
+    function outputHtml(code) {
+        if (code.running) return '<p class="code-state">Running…</p>';
+        if (!code.ran) return "";
+        if (!code.output.length) return '<p class="code-state">Done, nothing to show.</p>';
+        return '<div class="code-output' + (code.failed ? " failed" : "") + '">' + code.output.map(function (part) {
+            return part.type === "image" ? '<img src="' + escapeHtml(part.data_url) + '">'
+                                         : "<pre>" + escapeHtml(part.text) + "</pre>";
+        }).join("") + "</div>";
+    }
+
+    function renderMarkdown(markdown, codes) {
         const extracted = extractMath(markdown);
-        return injectMath(md.render(extracted.text), extracted.blocks);
+        return injectMath(md.render(extracted.text, { codes: codes || [], nextCode: 0 }), extracted.blocks);
     }
 
     function escapeHtml(text) {
@@ -166,7 +195,7 @@
     function plainPartHtml(part) {
         switch (part.type) {
             case "text":
-                return '<div class="text">' + renderMarkdown(part.markdown) + "</div>";
+                return '<div class="text">' + renderMarkdown(part.markdown, part.codes) + "</div>";
             case "image":
                 return '<p class="image"><img src="' + part.data_url + '"></p>';
             case "plan":
@@ -304,19 +333,48 @@
         backend.set_open(details.dataset.id, !details.open); // Python answers with the new model
     }
 
+    function sayCopied(button) {
+        button.textContent = "Copied";
+        setTimeout(function () { button.textContent = "Copy"; }, 1500);
+    }
+
     function onCopyClick(button) {
         const section = button.closest(".message");
         backend.copy_message(Array.prototype.indexOf.call(container.children, section));
-        button.textContent = "Copied";
-        setTimeout(function () { button.textContent = "Copy"; }, 1500);
+        sayCopied(button);
+    }
+
+    function codeOf(button) {
+        return button.closest(".code").dataset.code;
+    }
+
+    function onCodeCopyClick(button) {
+        backend.copy_code(codeOf(button));
+        sayCopied(button);
     }
 
     const CLICKS = [
         ["a", onLinkClick],
         ["summary", onSummaryClick],
         ["button.copy", onCopyClick],
+        ["button.code-copy", onCodeCopyClick],
+        ["button.code-run", function (button) { backend.run_code(codeOf(button)); }],
+        ["button.code-notebook", function (button) { backend.code_to_notebook(codeOf(button)); }],
         ["button.retry", function () { backend.try_again(); }],
     ];
+
+    const startersHolder = document.getElementById("starters");
+
+    function renderStarters(starters) {
+        setHtml(startersHolder, starters.map(function (text) {
+            return '<button class="starter">' + escapeHtml(text) + "</button>";
+        }).join(""));
+    }
+
+    startersHolder.addEventListener("click", function (event) {
+        const button = event.target.closest("button.starter");
+        if (button && backend) backend.pick_starter(Array.prototype.indexOf.call(startersHolder.children, button));
+    });
 
     container.addEventListener("click", function (event) {
         const click = CLICKS.find(function (c) { return event.target.closest(c[0]); });
@@ -336,7 +394,9 @@
     let renderedMessages = [];
 
     function render(json) {
-        const model = JSON.parse(json);
+        const state = JSON.parse(json);
+        const model = state.messages;
+        renderStarters(state.starters);
         if (!followBottom) restoreScrollY = window.scrollY;
 
         while (renderedMessages.length > model.length) {

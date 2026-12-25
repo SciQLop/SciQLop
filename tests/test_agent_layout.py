@@ -275,3 +275,29 @@ def test_the_note_of_a_message_is_no_part_of_its_name():
     label = " ".join(with_note("Plot @b", (("@b", "the product"),)).split())
     [group] = grouped_sessions([SessionEntry("i", label, 1.0)], AgentSessionMeta(), "X")
     assert group.sessions[0].name == "Plot @b"
+
+
+def test_a_picked_start_fills_the_box_and_keeps_a_draft(shown, loop):
+    from SciQLop.components.agents.chat.starters import Starter
+    from SciQLop.components.agents.chat.suggestions import Suggestion
+    dock = shown(400)
+    _run(loop)
+    start = Starter("Explain what {} shows", Suggestion("#Panel0", "the plot panel named \"Panel0\"", "panel"))
+    dock._transcript.starter_picked.emit(start)
+    assert dock._input.toPlainText() == "Explain what #Panel0 shows"
+    assert dock._input.payload().references == (("#Panel0", "the plot panel named \"Panel0\""),)
+    dock._transcript.starter_picked.emit(start)
+    assert dock._input.toPlainText() == "Explain what #Panel0 shows\nExplain what #Panel0 shows"
+    assert dock._sessions[dock._current].messages == []
+
+
+def test_code_goes_to_the_notebook_picked_in_the_menu(shown, loop, tmp_path, monkeypatch):
+    from SciQLop.components.agents.tools.notebooks import create_notebook
+    monkeypatch.setenv("SCIQLOP_WORKSPACE_DIR", str(tmp_path))
+    create_notebook("n.ipynb")
+    dock = shown(400)
+    _run(loop)
+    menu = dock._notebook_menu("a = 1\n")
+    assert [action.text() for action in menu.actions() if action.text()] == ["n.ipynb", "New notebook…"]
+    menu.actions()[0].trigger()
+    assert '"a = 1"' in (tmp_path / "n.ipynb").read_text()

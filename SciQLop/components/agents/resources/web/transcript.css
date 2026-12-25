@@ -276,6 +276,84 @@ button.copy {
     opacity: 1;
 }
 
+.code {
+    margin: 0.6em 0;
+    border: 1px solid color-mix(in srgb, var(--Borders) 50%, var(--AlternateBase));
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.code pre.hljs {
+    margin: 0;
+    border-radius: 0;
+}
+
+.code-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 6px;
+    font-size: 0.85em;
+    background: var(--AlternateBase);
+}
+
+.code-bar span {
+    margin-right: auto;
+    color: var(--UnselectedText);
+}
+
+.code-bar button {
+    padding: 0 6px;
+    background: transparent;
+    border-color: transparent;
+}
+
+.code-bar button:hover, .code-bar button:focus-visible {
+    border-color: var(--Highlight);
+}
+
+.code-output {
+    max-height: 24em;
+    overflow: auto;
+    padding: 4px 8px;
+    border-top: 1px solid var(--Borders);
+}
+
+.code-output pre {
+    margin: 2px 0;
+    padding: 0;
+    background: transparent;
+}
+
+.code-output img {
+    max-width: 100%;
+}
+
+.code-output.failed {
+    border-left: 3px solid var(--Failure);
+}
+
+.code-state {
+    margin: 0;
+    padding: 2px 8px;
+    color: var(--UnselectedText);
+    font-size: 0.9em;
+}
+
+#starters {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+#starters button {
+    max-width: 100%;
+    padding: 6px 12px;
+    text-align: left;
+    border-radius: 12px;
+}
+
 /* highlight.js theme, palette-driven so it works in light and dark themes */
 .hljs {
     background: var(--AlternateBase);

@@ -7,6 +7,7 @@ import os
 import signal
 import threading
 import time
+from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from PySide6.QtCore import QCoreApplication, Qt
@@ -19,7 +20,10 @@ app = sciqlop_app()
 
 from SciQLop.components.agents.chat.messages import (  # noqa: E402
     ChatMessage, PlanBlock, PlanEntry, TextBlock, ThinkingBlock, ToolActivityBlock)
+from SciQLop.components.agents.chat.starters import Starter  # noqa: E402
 from SciQLop.components.agents.chat.web_view import WebTranscriptView  # noqa: E402
+
+DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
 remote_hits = []
 
@@ -54,10 +58,50 @@ def js(view, code):
 AT_BOTTOM = "document.documentElement.scrollHeight - window.scrollY - window.innerHeight <= 4"
 
 
+class _Kernel:
+    def __init__(self):
+        self.cells = []
+
+    def run_cell_capture(self, code, on_start=None):
+        self.cells.append(code)
+        future = Future()
+        future.set_result({"stdout": "<i>out</i>\n", "stderr": "", "result": "2", "success": True, "error": None,
+                           "displays": [{"data": {"image/png": DOT}}]})
+        return future
+
+
+def check_code_and_starters(view):
+    answer = ("$a$ then\n\n1. one\n   ```python\n   x = '$HOME $b$'\n   ```\n2. two\n\n```sh\nls\n```\n\n"
+              "```python\n1+1\n```\n")
+    view.render_messages([ChatMessage(role="assistant", done=True, blocks=[TextBlock(text=answer)])])
+    view.flush_now()
+    pump(1)
+    buttons = js(view, "Array.from(document.querySelectorAll('.code-bar')).map(b => b.innerText.split(/\\s+/).join(' ')).join('|')")
+    to_notebook = []
+    view.notebook_requested.connect(to_notebook.append)
+    js(view, "document.querySelectorAll('button.code-notebook')[0].click(); document.querySelectorAll('button.code-run')[1].click()")
+    pump(1)
+    output = js(view, "document.querySelector('.code-output').innerText")
+    pictures = js(view, "Array.from(document.querySelectorAll('.code-output img')).filter(i => i.naturalWidth > 0).length")
+    picked = []
+    view.starter_picked.connect(lambda starter: picked.append(starter.label))
+    view.set_starters([Starter("One"), Starter("Two <b>")])
+    hidden = js(view, "document.querySelectorAll('.starter').length")
+    view.render_messages([])
+    view.flush_now()
+    pump(1)
+    js(view, "document.querySelectorAll('.starter')[1].click()")
+    pump(1)
+    return {"code_buttons": buttons, "ran": view.kernel.cells, "output": output, "pictures": pictures,
+            "to_notebook": to_notebook, "starters_after_a_message": hidden, "picked": picked}
+
+
 def main():
     server = HTTPServer(("127.0.0.1", 0), _Recorder)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    view = WebTranscriptView()
+    kernel = _Kernel()
+    view = WebTranscriptView(kernel=lambda: kernel)
+    view.kernel = kernel
     view.resize(600, 400)
     view.show()
     pump(4)
@@ -85,7 +129,7 @@ def main():
     view.render_messages(messages)
     view.flush_now()
     pump(1)
-    group = next(p["id"] for m in json.loads(view._model_json()) for p in m["parts"] if p["type"] == "step")
+    group = next(p["id"] for m in json.loads(view._model_json())["messages"] for p in m["parts"] if p["type"] == "step")
 
     is_open = "document.querySelector('details.step').open && document.querySelector('.step-result').textContent === 'ok'"
     js(view, "document.querySelector('details.step > summary').click()")
@@ -151,6 +195,12 @@ def main():
     view.flush_now()
     pump(1)
 
+    code_report = check_code_and_starters(view)
+    view.render_messages([ChatMessage(role="assistant", done=False, blocks=[
+        thinking, TextBlock(text="a b", complete=False)])])
+    view.flush_now()
+    pump(1)
+
     old_pid = view._view.page().renderProcessPid()
     os.kill(old_pid, signal.SIGKILL)
     pump(5)
@@ -159,6 +209,7 @@ def main():
     text_after_crash = js(view, "document.body.innerText.includes('a b')")
 
     print(json.dumps({
+        **code_report,
         "scroll_bar_colour": scroll_bar_colour,
         "lands_at_bottom": lands_at_bottom,
         "follows_bottom": follows_bottom,

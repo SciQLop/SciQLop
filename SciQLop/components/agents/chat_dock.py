@@ -10,11 +10,13 @@ from typing import Dict, List, Optional
 
 import shiboken6
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QMenu,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -37,7 +39,7 @@ from .chat.web_view import WebTranscriptView
 from .chat.queue_view import QueueView
 from .chat.references import with_note, without_note
 from .chat.suggestion_menu import SuggestionMenu
-from .chat.suggestions import Suggestion, Suggestions
+from .chat.suggestions import Suggestion, Suggestions, file_suggestion, screen, screen_suggestions
 from .chat.request_card import RequestArea
 from .chat.requests import Answer, Permission, Questions, Requests
 from .chat.conversation import Conversation, Conversations, Message, TurnEnd, unsent_texts
@@ -49,17 +51,23 @@ from .chat.popup_placement import place_popup
 from .chat.session_panel import SessionListPanel
 from .chat.sessions_view import grouped_sessions, all_groups, all_tags, claimed_ids
 from .chat.side_list import SideList
+from .chat.starters import Starter, starters
+from .chat.to_notebook import add_code, notebooks
 from .chat.usage_refresh import UsageRefresher
 from .guidance import load_guidance, strip_legacy_alignment
 from .registry import AGENT_BACKENDS, AgentBackendEntry, available_backends, create_backend
 from .settings import AgentChatSettings, AgentSessionMeta, AgentWriteMode
 from .skills import AGENT_SKILLS, sync_skills
 from .tools import AGENT_TOOLS, build_sciqlop_tools
+from .tools._builder import _kernel_manager
+from .tools.notebooks import create_notebook
 from .workspace import current_workspace_dir
 from SciQLop.components.workspaces.backend.tools import ToolMissing
 from SciQLop.components.workspaces.ui.tool_install import offer_tool_install
 
 log = getLogger(__name__)
+
+_NOTEBOOKS_IN_MENU = 8
 
 
 def deletes_sessions(backend) -> bool:
@@ -164,6 +172,7 @@ class AgentChatDock(QWidget):
         self._sessions: Dict[str, _AgentSession] = {}
         self._current: Optional[str] = None
         self._write_mode = AgentChatSettings().write_mode
+        self._last_notebook: Optional[str] = None
         self._agents = Choices(parent=self)
         self._models = Choices(parent=self)
         self._efforts = Choices(parent=self)
@@ -342,7 +351,9 @@ class AgentChatDock(QWidget):
         pane = QWidget(self)
         column = QVBoxLayout(pane)
         column.setContentsMargins(0, 0, 0, 0)
-        self._transcript = WebTranscriptView(pane)
+        self._transcript = WebTranscriptView(pane, kernel=_kernel_manager)
+        self._transcript.notebook_requested.connect(self._offer_notebooks)
+        self._transcript.starter_picked.connect(self._on_starter_picked)
         self._transcript.link_refused.connect(self._set_status)
         self._transcript.retry_requested.connect(self._on_try_again)
         column.addWidget(self._transcript, 1)
@@ -612,6 +623,7 @@ class AgentChatDock(QWidget):
         self._populate_session_list(be)
         self._transcript.render_messages(session.messages)
         self._transcript.flush_now()
+        self._offer_starters()
         self._set_running(session.running)
         on_activated = getattr(be, "on_activated", None)
         if on_activated is not None:
@@ -788,6 +800,7 @@ class AgentChatDock(QWidget):
         session.conversation = self._conversations.of(session.agent, None)
         self._show_conversation(session.conversation)
         self._transcript.render_messages(session.messages)
+        self._offer_starters()
         self._refresh_title()
         return session
 
@@ -1073,6 +1086,54 @@ class AgentChatDock(QWidget):
     def _on_suggestion_picked(self, suggestion: Suggestion) -> None:
         mark = suggestion.mark
         self._input.replace_token(self._input.add_reference(mark, suggestion.meaning) if suggestion.meaning else mark)
+
+    def _on_starter_picked(self, starter: Starter) -> None:
+        about = starter.suggestion
+        self._input.add_line(starter.naming(self._input.add_reference(about.mark, about.meaning) if about else ""))
+
+    def _offer_starters(self) -> None:
+        session = self._sessions.get(self._current)
+        if session is not None and not session.messages:
+            newest = [file_suggestion(path)._replace(kind="notebook") for path in notebooks(self._last_notebook)[:1]]
+            self._transcript.set_starters(starters(screen_suggestions(screen(self._main_window)) + newest))
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self._offer_starters()  # panels may have come or gone since
+
+    def _offer_notebooks(self, code: str) -> None:
+        self._notebook_menu(code).popup(QCursor.pos())
+
+    def _notebook_menu(self, code: str) -> QMenu:
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        for path in notebooks(self._last_notebook)[:_NOTEBOOKS_IN_MENU]:
+            menu.addAction(path.replace("&", "&&"), lambda path=path: self._to_notebook(path, code))
+        menu.addSeparator()
+        menu.addAction("New notebook…", lambda: self._to_new_notebook(code))
+        return menu
+
+    def _to_new_notebook(self, code: str) -> None:
+        name, accepted = QInputDialog.getText(self, "New notebook", "Name of the notebook:")
+        name = name.strip().removesuffix(".ipynb")
+        if not (accepted and name):
+            return
+        made = create_notebook(f"{name}.ipynb")
+        if made["ok"]:
+            self._to_notebook(f"{name}.ipynb", code)
+        else:
+            self._set_status(f"Can't make the notebook {name}: {made['error']}")
+
+    def _to_notebook(self, rel_path: str, code: str) -> None:
+        def done(problem: str) -> None:
+            if problem:
+                self._set_status(problem)
+                return
+            self._last_notebook = rel_path
+            if self._main_window is not None:
+                self._main_window.open_in_jupyterlab(rel_path)
+
+        add_code(_kernel_manager(), rel_path, code, done)
 
     def _on_send(self) -> None:
         if self._current is None:

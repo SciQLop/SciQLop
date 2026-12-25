@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 from SciQLop.core.web_channel_page import WebChannelPage
 
+from .code_runs import CodeRuns, Run
 from .links import open_link
-from .render_model import message_text, transcript_model
 from .messages import DEFAULT_ROLE_LABELS, ChatMessage
+from .render_model import find_code, message_text, transcript_model
+from .starters import Starter
 
 _RENDER_INTERVAL_MS = 80
 
@@ -37,6 +39,22 @@ class TranscriptBridge(QObject):
     def copy_message(self, index: int) -> None:
         self._view._copy_message(index)
 
+    @Slot(str)
+    def copy_code(self, code_id: str) -> None:
+        self._view._copy_code(code_id)
+
+    @Slot(str)
+    def run_code(self, code_id: str) -> None:
+        self._view._run_code(code_id)
+
+    @Slot(str)
+    def code_to_notebook(self, code_id: str) -> None:
+        self._view._code_to_notebook(code_id)
+
+    @Slot(int)
+    def pick_starter(self, index: int) -> None:
+        self._view._pick_starter(index)
+
     @Slot()
     def try_again(self) -> None:
         self._view.retry_requested.emit()
@@ -55,6 +73,8 @@ class TranscriptBridge(QObject):
 class WebTranscriptView(WebChannelPage):
     link_refused = Signal(str)
     retry_requested = Signal()
+    notebook_requested = Signal(str)     # this code
+    starter_picked = Signal(object)      # a Starter
     resources_dir = os.path.join(os.path.dirname(__file__), "..", "resources", "web")
     template_name = "transcript.html.j2"
     allows_remote_content = False
@@ -62,12 +82,15 @@ class WebTranscriptView(WebChannelPage):
         "The conversation can't be shown: it needs the embedded browser, and SciQLop was started "
         "without it (--no-webengine).")
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, kernel: Callable[[], object] = lambda: None):
         self._role_labels: Dict[str, str] = dict(DEFAULT_ROLE_LABELS)
         self._last_messages: List[ChatMessage] = []
         self._pending_messages: Optional[List[ChatMessage]] = None
         self._opened: Dict[str, bool] = {}
+        self._starters: List[Starter] = []
         super().__init__("Agent Transcript", parent)
+        self._runs = CodeRuns(kernel, self)
+        self._runs.changed.connect(self._redraw)
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
         self._render_timer.setInterval(_RENDER_INTERVAL_MS)
@@ -99,12 +122,44 @@ class WebTranscriptView(WebChannelPage):
         if 0 <= index < len(self._last_messages):
             QGuiApplication.clipboard().setText(message_text(self._last_messages[index]))
 
+    def _copy_code(self, code_id: str) -> None:
+        block = find_code(self._last_messages, code_id)
+        if block is not None:
+            QGuiApplication.clipboard().setText(block.code)
+
+    def _run_code(self, code_id: str) -> None:
+        block = find_code(self._last_messages, code_id)
+        if block is not None and block.is_python:
+            self._runs.toggle(code_id, block.code)
+
+    def _code_to_notebook(self, code_id: str) -> None:
+        block = find_code(self._last_messages, code_id)
+        if block is not None and block.is_python:
+            self.notebook_requested.emit(block.code)
+
+    def set_starters(self, starters: List[Starter]) -> None:
+        if starters != self._starters:
+            self._starters = starters
+            self._redraw()
+
+    def _pick_starter(self, index: int) -> None:
+        if 0 <= index < len(self._starters):
+            self.starter_picked.emit(self._starters[index])
+
     def _set_open(self, part_id: str, is_open: bool) -> None:
         self._opened[part_id] = is_open
-        self.render_messages(self._last_messages)
+        self._redraw()
+
+    def _redraw(self) -> None:
+        if self._pending_messages is None:
+            self._pending_messages = self._last_messages
         self.flush_now()
 
     def _model_json(self) -> str:
-        model = transcript_model(
-            self._last_messages, opened=self._opened, role_labels=self._role_labels)
-        return json.dumps(model)
+        messages = transcript_model(
+            self._last_messages, opened=self._opened, role_labels=self._role_labels, run_of=self._run_of)
+        return json.dumps({"messages": messages,
+                           "starters": [] if messages else [starter.label for starter in self._starters]})
+
+    def _run_of(self, code_id: str) -> Optional[Run]:
+        return self._runs.of(code_id)

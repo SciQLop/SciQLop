@@ -109,6 +109,10 @@
 
 ### Agent chat
 
+- **Run the code of an answer where you read it.** Each block of code has Copy. Python code also has Run, which runs it in SciQLop's Python session and shows its output and figures under the block (press Stop to end it), and To notebook, which adds it to a notebook of the workspace. A notebook open in JupyterLab keeps the changes you didn't save.
+- An empty conversation offers up to four things to ask, from what is on screen. A click puts the text in the box, it isn't sent.
+- Fixed: Python code with `await` always failed when an agent ran it.
+- Fixed: interrupting the Python session while it had nothing to compute ended it for good.
 - **A new layout, close to the chats you know.** The top line has the conversation list (☰), the conversation's name (click to rename it), "New conversation" and a menu. The agent and its model, what it may do, and how full its context is are in the input box. It all fits in 400 pixels.
 - In a narrow chat, the conversation list opens over the chat and folds away once you pick a conversation. With room, it stays beside the chat.
 - **Enter sends the message**, Shift+Enter starts a new line. Ctrl+Enter still sends. The input box grows with its text, up to eight lines.

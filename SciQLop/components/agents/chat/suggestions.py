@@ -51,11 +51,15 @@ def _relative_files(root: str) -> Iterable[str]:
                     for name in sorted(names) if not name.startswith("."))
 
 
+def file_suggestion(path: str) -> Suggestion:
+    folder, _, name = path.rpartition("/")
+    return Suggestion(_mark("@", name), f"the file {quoted(path)} of the workspace", "file", folder)
+
+
 def workspace_files() -> List[Suggestion]:
     # simplify: stops at 5,000 files, in the order of their folders; index them in a worker if workspaces get larger.
     paths = [path for path, _ in zip(_relative_files(str(current_workspace_dir())), range(_MOST_FILES))]
-    return [Suggestion(_mark("@", path.rpartition("/")[2]), f"the file {quoted(path)} of the workspace", "file",
-                       path.rpartition("/")[0]) for path in paths]
+    return [file_suggestion(path) for path in paths]
 
 
 # ----------------------------------------------------- catalogues, products

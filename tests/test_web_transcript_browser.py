@@ -98,3 +98,19 @@ def test_a_killed_renderer_comes_back_with_the_transcript(report):
     until the user restarts SciQLop."""
     assert report["renderer_replaced"] is True
     assert report["text_after_crash"] is True
+
+
+def test_each_code_block_has_its_buttons_and_math_does_not_shift_them(report):
+    assert report["code_buttons"] == "python Run To notebook Copy|sh Copy|python Run To notebook Copy"
+    assert report["to_notebook"] == ["x = '$HOME $b$'\n"]
+
+
+def test_a_run_shows_its_output_under_the_block_as_text(report):
+    assert report["ran"] == ["1+1\n"]
+    assert report["output"].split() == ["<i>out</i>", "2"]
+    assert report["pictures"] == 1
+
+
+def test_the_starters_of_an_empty_conversation_can_be_picked(report):
+    assert report["starters_after_a_message"] == 0
+    assert report["picked"] == ["Two <b>"]

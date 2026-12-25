@@ -88,6 +88,14 @@ class ChatInput(QTextEdit):
         self.setFocus()
         self.typed.emit()
 
+    def add_line(self, text: str) -> None:
+        """At the end, under what is already written."""
+        cursor = self.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        cursor.insertText(f"\n{text}" if self.toPlainText().strip() else text)
+        self.setTextCursor(cursor)
+        self.setFocus()
+
     def replace_token(self, text: str) -> None:
         token, cursor = self.token(), self.textCursor()
         if token is not None:

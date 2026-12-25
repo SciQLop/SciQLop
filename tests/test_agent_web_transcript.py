@@ -131,7 +131,7 @@ def test_flush_now_emits_transcript_changed_matching_the_render_model(view, qtbo
     expected = transcript_model(
         messages, opened={},
         role_labels={"user": "You", "assistant": "Assistant", "error": "Error"})
-    assert json.loads(blocker.args[0]) == expected
+    assert json.loads(blocker.args[0]) == {"messages": expected, "starters": []}
 
 
 def test_opening_a_step_re_emits(view, qtbot):
@@ -142,7 +142,7 @@ def test_opening_a_step_re_emits(view, qtbot):
     for opened in (True, False):
         with qtbot.waitSignal(view.backend.transcript_changed, timeout=1000) as blocker:
             view.backend.set_open("g1", opened)
-        assert json.loads(blocker.args[0])[0]["parts"][0]["open"] is opened
+        assert json.loads(blocker.args[0])["messages"][0]["parts"][0]["open"] is opened
 
 
 def test_open_link_opens_http_and_https(view, monkeypatch):
@@ -177,7 +177,7 @@ def test_current_state_returns_the_last_json(view):
     expected = transcript_model(
         messages, opened={},
         role_labels={"user": "You", "assistant": "Assistant", "error": "Error"})
-    assert json.loads(view.backend.current_state()) == expected
+    assert json.loads(view.backend.current_state())["messages"] == expected
 
 
 def test_set_assistant_label_changes_the_assistant_role_label(view, qtbot):
@@ -188,7 +188,7 @@ def test_set_assistant_label_changes_the_assistant_role_label(view, qtbot):
     with qtbot.waitSignal(view.backend.transcript_changed, timeout=1000) as blocker:
         view.render_messages(messages)
         view.flush_now()
-    model = json.loads(blocker.args[0])
+    model = json.loads(blocker.args[0])["messages"]
     assert model[0]["label"] == "Claude"
 
 

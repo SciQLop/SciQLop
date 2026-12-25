@@ -17,6 +17,7 @@ class TextBlock:
     dock may merge with the next one."""
     text: str = ""
     complete: bool = False
+    id: str = field(default_factory=_new_id, compare=False)
 
 
 @dataclass
