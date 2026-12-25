@@ -63,3 +63,19 @@ def test_a_cell_runs_once_products_are_loaded(qtbot):
     finally:
         products_loading._reset_for_tests()
         km.shutdown()
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize("run", ["run_cell_capture", "submit_cell"])
+def test_a_cell_that_awaits_runs(qtbot, run):
+    km = KernelManager()
+    km.start(port=0)
+    try:
+        cell = getattr(km, run)
+        good = cell("import asyncio\nawait asyncio.sleep(0.01)\n6 * 7").result(timeout=10)
+        assert good["success"], good["error"]
+        assert good["result"] == "42"
+        bad = cell("await asyncio.sleep(0)\n%%nope").result(timeout=10)
+        assert not bad["success"]
+    finally:
+        km.shutdown()

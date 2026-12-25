@@ -1,16 +1,22 @@
 import asyncio
 import concurrent.futures
 import re as _re
+import sys
+import threading
 import traceback as _traceback
-from typing import Any, Dict
+from typing import Any, Awaitable, Callable, Dict, Optional, Set
 
 from jupyqt import EmbeddedJupyter
 from PySide6.QtCore import QObject
 from PySide6.QtGui import QColor
 from SciQLop.user_api.magics import register_all_magics
+from SciQLop.components.jupyter.kernel.lab_cells import add_cell_script
 from SciQLop.components.jupyter.kernel.namespace import follow_jupyter_namespace, kernel_poster
 from SciQLop.core import products_loading
 from SciQLop.user_api.threading import init_invoker, invoke_on_main_thread  # noqa: F401 — re-export
+
+
+_LOOP_ANSWERS_WITHIN_S = 0.1
 
 
 def _is_dark_palette() -> bool:
@@ -41,20 +47,26 @@ def _sync_theme_via_api(launcher):
         pass
 
 
-async def _run_and_capture(shell, code: str) -> Dict[str, Any]:
-    """Run a cell on the kernel thread, mirroring jupyqt's own execution path
-    (run_cell_async for top-level await, run_cell otherwise) under output capture."""
-    from IPython.utils.capture import capture_output
-
+async def _run_cell(shell, code: str):
+    """Mirrors jupyqt's own execution path: run_cell_async for top-level await, run_cell otherwise."""
+    transform_error = None
     try:
         transformed = shell.transform_cell(code)
     except Exception:
-        transformed = code
+        transformed, transform_error = code, sys.exc_info()
+    if not shell.should_run_async(code, transformed_cell=transformed):
+        return shell.run_cell(code, store_history=False)
+    # Since IPython 9.16 run_cell_async refuses a cell that isn't transformed.
+    return await shell.run_cell_async(code, store_history=False, transformed_cell=transformed,
+                                      preprocessing_exc_tuple=transform_error)
+
+
+async def _run_and_capture(shell, code: str) -> Dict[str, Any]:
+    """Run a cell on the kernel thread under output capture."""
+    from IPython.utils.capture import capture_output
+
     with capture_output() as cap:
-        if shell.should_run_async(code, transformed_cell=transformed):
-            result = await shell.run_cell_async(code, store_history=False)
-        else:
-            result = shell.run_cell(code, store_history=False)
+        result = await _run_cell(shell, code)
     error = None
     if not result.success:
         err = result.error_in_exec or result.error_before_exec
@@ -73,15 +85,8 @@ async def _run_and_capture_rich(shell, code: str, execution_count: int) -> Dict[
     and the execution_count, for notebook-style write-back."""
     from IPython.utils.capture import capture_output
 
-    try:
-        transformed = shell.transform_cell(code)
-    except Exception:
-        transformed = code
     with capture_output() as cap:
-        if shell.should_run_async(code, transformed_cell=transformed):
-            result = await shell.run_cell_async(code, store_history=False)
-        else:
-            result = shell.run_cell(code, store_history=False)
+        result = await _run_cell(shell, code)
     error = None
     tb: list = []
     if not result.success:
@@ -122,6 +127,7 @@ class KernelManager(QObject):
         super().__init__(parent)
         self._jupyter = EmbeddedJupyter()
         self._exec_count = 0
+        self._running_cells: Set[asyncio.Task] = set()  # touched on the kernel's thread only
         init_invoker(self._jupyter._invoker)
         register_all_magics(self._jupyter.shell, kernel_poster(self._jupyter.kernel_thread))
         follow_jupyter_namespace(self._jupyter)
@@ -142,8 +148,29 @@ class KernelManager(QObject):
         self._jupyter.push(variables)
 
     def interrupt(self) -> None:
-        """Raise KeyboardInterrupt in the kernel thread to stop a running cell."""
-        self._jupyter.interrupt()
+        """Stop the running cell. A KeyboardInterrupt reaches a cell that computes; while a cell awaits, or none
+        runs, it would end the kernel's own event loop, and the session with it."""
+        loop = self._jupyter.kernel_thread.loop
+        if loop is None:
+            return
+        loop_is_free = threading.Event()
+
+        def stop_awaiting() -> None:
+            loop_is_free.set()
+            for cell in self._running_cells:
+                cell.cancel()
+
+        loop.call_soon_threadsafe(stop_awaiting)
+        if not loop_is_free.wait(_LOOP_ANSWERS_WITHIN_S):
+            self._jupyter.interrupt()
+
+    async def _tracked(self, cell: Awaitable[Dict[str, Any]]) -> Dict[str, Any]:
+        task = asyncio.current_task()
+        self._running_cells.add(task)
+        try:
+            return await cell
+        finally:
+            self._running_cells.discard(task)
 
     def submit_cell(self, code: str) -> concurrent.futures.Future:
         """Schedule ``code`` on the kernel thread — where cells run — and return a
@@ -155,19 +182,25 @@ class KernelManager(QObject):
         loop = self._jupyter.kernel_thread.loop
         if loop is None:
             raise RuntimeError("kernel thread is not running")
-        return asyncio.run_coroutine_threadsafe(_run_and_capture(self.shell, code), loop)
+        return asyncio.run_coroutine_threadsafe(self._tracked(_run_and_capture(self.shell, code)), loop)
 
-    def run_cell_capture(self, code: str) -> concurrent.futures.Future:
+    def run_cell_capture(self, code: str, on_start: Optional[Callable[[], None]] = None) -> concurrent.futures.Future:
         """Schedule ``code`` on the kernel thread and return a Future resolving to
         a rich captured-output dict (stdout/stderr/result/displays/success/error/
-        traceback/execution_count). Await via ``asyncio.wrap_future``."""
+        traceback/execution_count). Await via ``asyncio.wrap_future``. ``on_start`` is
+        called on the kernel thread once the cells before it are done."""
         loop = self._jupyter.kernel_thread.loop
         if loop is None:
             raise RuntimeError("kernel thread is not running")
         self._exec_count += 1
-        return asyncio.run_coroutine_threadsafe(
-            _run_and_capture_rich(self.shell, code, self._exec_count), loop,
-        )
+        execution_count = self._exec_count
+
+        async def run():
+            if on_start is not None:
+                on_start()
+            return await _run_and_capture_rich(self.shell, code, execution_count)
+
+        return asyncio.run_coroutine_threadsafe(self._tracked(run()), loop)
 
     def wrap_qt(self, obj):
         return self._jupyter.wrap_qt(obj)
@@ -188,6 +221,15 @@ class KernelManager(QObject):
         w = self._jupyter.open_file(rel_path)
         self._push_theme()
         return w
+
+    def add_cell_in_lab(self, rel_path: str, code: str, answer: Callable[[bool], None]) -> None:
+        """Add a code cell at the end of a notebook open in the JupyterLab pane, with what isn't saved there.
+        *answer* gets False when the notebook isn't open."""
+        lab = self._jupyter._widget
+        if lab is None:
+            answer(False)
+        else:
+            lab._web_view.page().runJavaScript(add_cell_script(rel_path, code), 0, lambda added: answer(added is True))
 
     def open_in_browser(self):
         self._jupyter.open_in_browser()
