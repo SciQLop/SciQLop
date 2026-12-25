@@ -1,5 +1,5 @@
 import shiboken6
-from PySide6.QtCore import Slot, QModelIndex, Qt
+from PySide6.QtCore import Slot, QModelIndex, Qt, QTimer
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QLabel, QListView, QLineEdit,
     QHBoxLayout, QSplitter, QScrollArea, QSpacerItem, QSizePolicy, QFrame,
@@ -175,6 +175,7 @@ class SectionHeader(QWidget):
     def __init__(self, title: str, level: int = 0, parent=None):
         super().__init__(parent)
         self.setObjectName("SectionHeader")
+        self.title = title
         layout = QVBoxLayout(self)
         indent = Metrics.em(1.5 + level * 1.5)
         layout.setContentsMargins(indent, Metrics.em(1.5), Metrics.em(1.5), Metrics.spacing())
@@ -269,6 +270,12 @@ class CategoryView(QWidget):
         self._page_cache[category_name] = idx
         self._stack.setCurrentIndex(idx)
 
+    def scroll_to(self, section: str):
+        page = self._stack.currentWidget()
+        for header in page.findChildren(SectionHeader):
+            if header.title == section:
+                page.verticalScrollBar().setValue(header.y())
+
     def _build_category_page(self, category_name: str) -> QWidget:
         entries = [
             cls for cls in ConfigEntry.list_entries().values()
@@ -345,8 +352,21 @@ class SettingsPanel(QWidget):
     def showEvent(self, event: QShowEvent):
         super().showEvent(event)
         if not self._initialized:
-            self._initialized = True
-            self._refresh()
+            self._initialize()
+
+    def _initialize(self):
+        self._initialized = True
+        self._refresh()
+
+    def show_category(self, category: str, section: str):
+        """Select *category* and bring its *section* into view, whatever was filtered or selected."""
+        if not self._initialized:
+            self._initialize()
+        self._left_panel.filter.clear()
+        categories = self._left_panel.categories_list
+        categories.setCurrentIndex(categories.model().index(self._row_of(category), 0))
+        # Once laid out: a page just built has no positions yet
+        QTimer.singleShot(0, self._category_view, lambda: self._category_view.scroll_to(section))
 
     def _refresh(self, keep: str | None = None):
         """Rebuild the model from current ConfigEntry registry and select ``keep``, else the first item."""

@@ -482,8 +482,8 @@ class AgentChatDock(QWidget):
     def _open_chat_settings(self) -> None:
         panel = getattr(self._main_window, "settings_panel", None)
         if panel is not None:
-            panel.show_category(AgentChatSettings.category)
             _reveal_dock(self._main_window, panel.windowTitle())
+            panel.show_category(AgentChatSettings.category, AgentChatSettings.subcategory)
 
     def _on_title_rename(self) -> None:
         session_id = self._live_session_id(self._sessions.get(self._current))

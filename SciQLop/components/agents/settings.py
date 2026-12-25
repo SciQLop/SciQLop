@@ -25,7 +25,7 @@ class AgentChatSettings(ConfigEntry):
         json_schema_extra={"widget": "hidden"},
     )
     recent_sessions: int = Field(
-        default=30, ge=1, json_schema_extra={"advanced": True},
+        default=30, ge=1,
         description="How many recent agent sessions to list. Sessions you "
                     "renamed, pinned, grouped or tagged are always listed, "
                     "however old they are.",
@@ -54,8 +54,9 @@ class AdsCredentialsSettings(ConfigEntry):
     username: str = Field(default="ads_api_token", json_schema_extra={"widget": "hidden"})
     token: str = Field(
         default="",
-        description="NASA ADS API token (https://ui.adsabs.harvard.edu/user/settings/token)",
-        json_schema_extra={"widget": "password", "advanced": True},
+        description="NASA ADS token, for the agents to search papers there too. Yours is at "
+                    "https://ui.adsabs.harvard.edu/user/settings/token",
+        json_schema_extra={"widget": "password"},
     )
 
 
