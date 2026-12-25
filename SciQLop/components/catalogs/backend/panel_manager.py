@@ -189,7 +189,7 @@ class PanelCatalogManager(QObject):
             provider_menu.setToolTipsVisible(True)
             menu.addMenu(provider_menu)
             for catalog in provider.catalogs():
-                target_menu = self._get_or_create_submenu(provider_menu, catalog.path)
+                target_menu = self._get_or_create_submenu(provider_menu, provider, catalog.path)
                 action = target_menu.addAction(catalog.name)
                 action.setToolTip(rich_tooltip(
                     catalog.name,
@@ -256,21 +256,17 @@ class PanelCatalogManager(QObject):
         action.toggled.connect(lambda visible: setattr(overlay, "spans_visible", visible))
 
     @staticmethod
-    def _get_or_create_submenu(menu: QMenu, path: list[str]) -> QMenu:
+    def _get_or_create_submenu(menu: QMenu, provider, path: list[str]) -> QMenu:
         current = menu
-        for segment in path:
-            existing = None
-            for action in current.actions():
-                if action.menu() and action.text() == segment:
-                    existing = action.menu()
-                    break
-            if existing is not None:
-                current = existing
-            else:
-                submenu = QMenu(segment, current)
-                submenu.setToolTipsVisible(True)
-                current.addMenu(submenu)
-                current = submenu
+        for depth, segment in enumerate(path, start=1):
+            existing = next((action.menu() for action in current.actions()
+                             if action.menu() and action.data() == segment), None)
+            if existing is None:
+                existing = QMenu(provider.folder_display_name(path[:depth]) or segment, current)
+                existing.setToolTipsVisible(True)
+                existing.menuAction().setData(segment)
+                current.addMenu(existing)
+            current = existing
         return current
 
     def _editable_catalogs(self) -> list[Catalog]:

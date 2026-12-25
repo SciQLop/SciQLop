@@ -187,3 +187,19 @@ def test_tree_menu_offers_every_panel_when_more_than_one_is_connected(
     entries = {a.text(): a for a in panel_menu.actions()}
     assert entries[other_panel.windowTitle()].isChecked()
     assert not entries[panel.windowTitle()].isChecked()
+
+
+def test_the_panel_menu_names_folders_as_the_tree_does(panel):
+    """A provider may identify a folder with an id and give it a name: the menu showed the id."""
+    from PySide6.QtWidgets import QMenu
+    from SciQLop.components.catalogs.backend.dummy_provider import DummyProvider
+
+    class Named(DummyProvider):
+        def folder_display_name(self, path):
+            return "My catalogues" if path == ["0021bb64"] else None
+
+    provider = Named(num_catalogs=2, events_per_catalog=1, paths=[["0021bb64"], ["0021bb64", "Shocks"]], name="NamedProv")
+    root, menu = _catalogs_submenu(panel.catalog_manager)
+    titles = [m.title() for m in menu.findChildren(QMenu)]
+    assert "My catalogues" in titles and "Shocks" in titles
+    assert "0021bb64" not in titles and titles.count("My catalogues") == 1

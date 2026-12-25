@@ -299,6 +299,8 @@ class CatalogBrowser(QWidget):
         )
         self._event_model.modelReset.connect(self._fit_event_columns)
         self._event_table.selectionModel().currentChanged.connect(self._on_event_selected)
+        self._event_table.clicked.connect(self._on_event_clicked)
+        self._row_before_press = -1
         self._event_table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self._event_table.setSelectionMode(QTableView.SelectionMode.ExtendedSelection)
         self._event_table.setDragEnabled(True)
@@ -388,7 +390,7 @@ class CatalogBrowser(QWidget):
         self._splitter = QSplitter(Qt.Orientation.Horizontal)
         self._splitter.addWidget(self._catalog_tree)
         self._splitter.addWidget(event_panel)
-        self._splitter.setStretchFactor(0, 1)
+        self._splitter.setStretchFactor(0, 2)
         self._splitter.setStretchFactor(1, 3)
 
         # --- layout ---
@@ -484,6 +486,8 @@ class CatalogBrowser(QWidget):
             if url is not None:
                 self._open_url(url)
                 return True
+            if event.type() == QEvent.Type.MouseButtonPress:
+                self._row_before_press = self._event_table.currentIndex().row()
         return super().eventFilter(obj, event)
 
     def _ctrl_clicked_url(self, event) -> str | None:
@@ -561,11 +565,18 @@ class CatalogBrowser(QWidget):
         self._update_toolbar()
 
     def _on_event_selected(self, current: QModelIndex, previous: QModelIndex) -> None:
-        if self._highlighting:
-            return
-        if current.isValid():
-            source_index = self._sort_proxy.mapToSource(current)
-            event = self._event_model.event_at(source_index.row())
+        if not self._highlighting:
+            self._pick_event(current)
+
+    def _on_event_clicked(self, index: QModelIndex) -> None:
+        """An event that was selected already (just created, or picked on a plot) changes no
+        selection when clicked, yet the click means "go there"."""
+        if index.row() == self._row_before_press:
+            self._pick_event(index)
+
+    def _pick_event(self, index: QModelIndex) -> None:
+        if index.isValid():
+            event = self._event_model.event_at(self._sort_proxy.mapToSource(index).row())
             if event is not None:
                 self.event_selected.emit(event)
 

@@ -146,3 +146,53 @@ def test_event_filter_does_not_query_the_views_on_every_event(browser, monkeypat
         for _ in range(5):
             browser.eventFilter(viewport, QEvent(QEvent.Type.HoverMove))
     assert calls == []
+
+
+def test_the_catalogue_tree_shows_its_section_names_in_full(main_window, qtbot):
+    """With the pane at its default width the tree cut "My catalogues" and "New catalogue…"."""
+    from PySide6.QtCore import QModelIndex
+    from PySide6.QtWidgets import QTreeView
+
+    dock = main_window.dock_manager.findDockWidget("Catalogs")
+    dock.toggleView(True)
+    qtbot.waitUntil(dock.isVisible, timeout=2000)
+    tree = main_window.catalogs_browser.findChildren(QTreeView)[0]
+    model = tree.model()
+    mine = next(model.index(r, 0) for r in range(model.rowCount()) if model.index(r, 0).data() == "My catalogues")
+    creation = [model.index(r, 0, mine) for r in range(model.rowCount(mine))
+                if str(model.index(r, 0, mine).data()).startswith("New ")]
+    try:
+        tree.expand(mine)
+        for index in [mine] + creation:
+            needed = tree.sizeHintForIndex(index).width()
+            assert tree.visualRect(index).width() >= needed, index.data()
+    finally:
+        dock.autoHideDockContainer().collapseView(True)
+
+
+def test_clicking_the_event_already_selected_picks_it_again(qtbot, qapp, isolated_config):
+    """An event just created is selected already: in Jump mode, clicking it did not move the panel.
+    A click that changes the selection still picks the event once."""
+    from PySide6.QtCore import Qt
+    from SciQLop.components.catalogs.backend.dummy_provider import DummyProvider
+
+    from SciQLop.components.catalogs.ui.catalog_browser import CatalogBrowser
+    provider = DummyProvider(num_catalogs=1, events_per_catalog=3, name="Pick")
+    browser = CatalogBrowser()
+    qtbot.addWidget(browser)
+    table = browser._event_table
+    browser._catalog_tree.setCurrentIndex(browser._proxy_model.index(0, 0, _provider_proxy_index(browser, provider)))
+    qtbot.waitUntil(lambda: table.model().rowCount() == 3, timeout=2000)
+    browser.show()
+    picked = []
+    browser.event_selected.connect(picked.append)
+
+    def click(row):
+        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=table.visualRect(table.model().index(row, 0)).center())
+
+    click(1)
+    assert len(picked) == 1
+    click(1)
+    assert picked[1:] == picked[:1]
+    click(2)
+    assert len(picked) == 3
