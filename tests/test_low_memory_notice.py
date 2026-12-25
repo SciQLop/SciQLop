@@ -10,8 +10,9 @@ GB = 1024 ** 3
 
 
 def _notices(window):
+    # By its text: macOS ignores the title of a message box.
     return [box for box in window.findChildren(QMessageBox)
-            if box.windowTitle() == "Memory is running low" and box.isVisible()]
+            if "If memory runs out" in box.text() and box.isVisible()]
 
 
 def test_the_window_tells_once_when_memory_runs_low(main_window, qtbot, monkeypatch):
