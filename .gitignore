@@ -31,3 +31,7 @@ docs/screenshots/output/
 
 # Launcher build tree
 launcher/build/
+
+# Coverage of the tests
+.coverage*
+coverage.xml

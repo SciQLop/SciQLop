@@ -26,7 +26,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         python-version: ['3.13', '3.14']
         os: [ macos-26, ubuntu-latest ]
@@ -63,6 +62,8 @@ jobs:
           # under `xvfb-run pytest`; identical pass count (3081 tests
           # collected as of 2026-09-18) to a `--no-xvfb` run.
           QTWEBENGINE_DISABLE_SANDBOX: 1
+          # Python's own monitoring, from 3.12 on: 4 % slower tests instead of 38 %.
+          COVERAGE_CORE: sysmon
           QTWEBENGINE_CHROMIUM_FLAGS: "--disable-gpu --no-sandbox --disable-software-rasterizer --disable-dev-shm-usage"
         run: |
           pip install pytest pytest-cov
@@ -70,7 +71,10 @@ jobs:
           # main_window fixture; pytest-qt's _process_events teardown
           # segfaults under xvfb when stories swap modules. Devs run them
           # locally; CI skips the directory.
-          pytest --cov=./ --cov-report=xml --ignore=tests/fuzzing
+          # Peak memory of a group: 2.6 GB. The Linux machines have 16 GB, the Macs 7 GB.
+          python scripts/run_test_groups.py tests --ignore tests/fuzzing --groups 8 \
+            --at-once ${{ runner.os == 'macOS' && 1 || 3 }} \
+            ${{ matrix.python-version == '3.13' && matrix.os == 'ubuntu-latest' && '--coverage-xml coverage.xml' || '' }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -107,7 +107,7 @@ Each plugin's `load(main_window)` is called at startup. Enabled/disabled state i
 
 ### Testing
 
-Tests use `pytest-qt` for Qt widget testing and `pytest-xvfb` on Linux (auto-configured in `conftest.py` at 2560x1440). Test helpers and fixtures are in `tests/fixtures.py` and `tests/helpers.py`.
+Tests use `pytest-qt` for Qt widget testing and `pytest-xvfb` on Linux (auto-configured in `pyproject.toml` at 1600x900). Test helpers and fixtures are in `tests/fixtures.py` and `tests/helpers.py`.
 
 ### Qt/PySide6 lifetime rules
 

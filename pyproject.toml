@@ -162,8 +162,10 @@ markers = [
     "live: tests of the cocat-rs plugin that run a local cocat-server (need COCAT_SERVER; skipped unless -m live)",
 ]
 qt_api = "pyside6"
-xvfb_width = 2560
-xvfb_height = 1440
+# Without a graphics card, drawing the plots is most of the suite's work, and it grows with the screen:
+# 2560x1440 took twice the CPU time of this.
+xvfb_width = 1600
+xvfb_height = 900
 # The embedded browser crashes on a 16-bit screen, pytest-xvfb's default.
 xvfb_colordepth = 24
 xvfb_xauth = true
