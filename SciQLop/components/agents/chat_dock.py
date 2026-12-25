@@ -80,7 +80,11 @@ def deletes_sessions(backend) -> bool:
     if getattr(backend, "delete_session", None) is None:
         return False
     can_delete = getattr(backend, "can_delete_sessions", None)
-    return can_delete is None or bool(can_delete())
+    try:
+        return can_delete is None or bool(can_delete())
+    except Exception as error:  # an agent that is not installed raises here, and the dock must still load
+        log.debug("asking whether sessions can be deleted failed: %r", error)
+        return False
 
 
 def _as_the_user_wrote_them(messages: List[ChatMessage]) -> List[ChatMessage]:

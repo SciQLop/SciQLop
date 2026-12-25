@@ -182,3 +182,14 @@ def test_a_worker_that_never_returns_times_out_instead_of_hanging():
     release.set()
     assert not caller.is_alive(), "_run_async waited for a stuck worker past its timeout"
     assert "error" in outcome
+
+
+def test_an_agent_that_is_not_installed_offers_no_delete_and_does_not_stop_the_dock():
+    from SciQLop.components.agents.chat_dock import deletes_sessions
+
+    def missing():
+        raise RuntimeError("vibe-acp not found: install Mistral Vibe first")
+
+    backend = AcpAgentBackend.__new__(AcpAgentBackend)
+    backend.acp_command = missing
+    assert deletes_sessions(backend) is False
