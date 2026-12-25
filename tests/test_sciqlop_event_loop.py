@@ -48,6 +48,9 @@ def test_main_exits_with_code_1_when_startup_raises(qapp, monkeypatch):
         raise RuntimeError("startup exploded")
 
     monkeypatch.setattr(sciqlop_app_module, "start_sciqlop", _boom)
+    # main() would send crash traces to the stderr pytest captures now: a later crash of this
+    # process, in any test, then died without a word (CI, 2026-12-25).
+    monkeypatch.setattr("SciQLop.core.session_log.enable_crash_traces", lambda: None)
 
     loop = sciqlop_event_loop()
     # _SciQLopEventLoop.exec() runs `with self: ...`, and qasync's
