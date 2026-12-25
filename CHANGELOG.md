@@ -121,6 +121,7 @@
 - What an assistant asks shows as a card above the input box, no longer as a pop-up. It says in plain words what it wants to do, and shows the whole code, command or file change. "Allow for this conversation" stops it asking again about that tool of SciQLop. A double click can't answer two cards.
 - A conversation that waits for you while you look at another one says so above the input box, with a "Show" button. With the chat folded away, SciQLop's status bar says it.
 - Choosing "Read-only" refuses the permissions still waiting.
+- "Read-only" and "Ask before changes" hold for Mistral Vibe too. It used to change files without asking when its own settings accept edits.
 - Only the assistant SciQLop started can call SciQLop's tools. Before, any program on the same computer could.
 - What an assistant does reads in plain words, one line per step: "Plotted a product: FGM b_gse". Each line says whether it went well, failed (and why) or still runs. A click shows what it was given and what came back. Once the answer is there, more than three steps fold into one line: "7 steps, 1 failed".
 - An action refused in "Read-only", or that you didn't allow, says so in the conversation. Before, some assistants just stopped there without a word.

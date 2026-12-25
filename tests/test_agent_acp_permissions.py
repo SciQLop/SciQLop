@@ -434,3 +434,91 @@ def test_only_the_agent_can_call_the_tool_server():
 
 def test_two_tool_servers_have_different_secrets():
     assert _server([]).headers != _server([]).headers
+
+
+# ------------------------------------------------------ the agent must ask ---
+
+
+class _Sessions:
+    """What an agent answers when a session opens; it keeps what it is told."""
+
+    def __init__(self, *modes, current="accept-edits", refuses=False):
+        from acp.schema import NewSessionResponse, SessionConfigOptionSelect, SessionConfigSelectOption
+        options = [SessionConfigOptionSelect(id="mode", name="Mode", category="mode", type="select", current_value=current,
+                                             options=[SessionConfigSelectOption(value=m, name=m) for m in modes])]
+        self._answer = NewSessionResponse(session_id="s", config_options=options if modes else None)
+        self._refuses = refuses
+        self.told = []
+
+    async def new_session(self, **_):
+        return self._answer
+
+    resume_session = new_session
+
+    async def set_config_option(self, **told):
+        if self._refuses:
+            raise RuntimeError("no")
+        self.told.append(told)
+
+
+def _open(conn, resume=None):
+    backend = _backend([])
+    backend.display_name = "Vibe"
+    backend._conn, backend._resume, backend._session_id, backend._model = conn, resume, None, None
+    backend._mcp_servers, backend._lock = [], asyncio.Lock()
+    return backend
+
+
+@pytest.mark.parametrize("resume", [None, "s"])
+def test_an_agent_that_can_ask_is_told_to(resume, monkeypatch):
+    """Vibe starts in accept-edits: in Read-only it wrote files without asking anybody."""
+    conn = _Sessions("ask", "accept-edits", "auto-approve")
+    asyncio.run(_open(conn, resume)._ensure_session())
+    assert conn.told == [{"session_id": "s", "config_id": "mode", "value": "ask"}]
+
+
+def test_a_reset_conversation_asks_too():
+    conn = _Sessions("ask", "accept-edits")
+    asyncio.run(_open(conn).reset())
+    assert [t["value"] for t in conn.told] == ["ask"]
+
+
+@pytest.mark.parametrize("modes, current", [(("build", "plan"), "build"), (("ask", "auto-approve"), "ask"), ((), "")])
+def test_other_modes_are_left_alone(modes, current):
+    conn = _Sessions(*modes, current=current)
+    asyncio.run(_open(conn)._ensure_session())
+    assert conn.told == []
+
+
+def _with_groups():
+    from acp.schema import (NewSessionResponse, SessionConfigOptionSelect, SessionConfigSelectGroup,
+                            SessionConfigSelectOption)
+    options = [SessionConfigSelectOption(value=v, name=v) for v in ("ask", "auto-approve")]
+    group = SessionConfigSelectGroup(group="g", name="G", options=options)
+    return NewSessionResponse(session_id="s", config_options=[SessionConfigOptionSelect(
+        id="policy", name="Policy", category="mode", type="select", current_value="auto-approve", options=[group])])
+
+
+def _with_modes_only():
+    from acp.schema import NewSessionResponse, SessionMode, SessionModeState
+    modes = [SessionMode(id=m, name=m) for m in ("ask", "auto-approve")]
+    return NewSessionResponse(session_id="s", modes=SessionModeState(current_mode_id="auto-approve", available_modes=modes))
+
+
+@pytest.mark.parametrize("answer, told", [
+    (_with_groups, {"session_id": "s", "config_id": "policy", "value": "ask"}),
+    (_with_modes_only, {"session_id": "s", "mode_id": "ask"})])
+def test_the_mode_is_found_wherever_the_agent_puts_it(answer, told):
+    conn = _Sessions()
+    conn._answer = answer()
+    conn.set_session_mode = conn.set_config_option
+    asyncio.run(_open(conn)._ensure_session())
+    assert conn.told == [told]
+
+
+def test_an_agent_that_refuses_to_ask_does_not_start():
+    """Going on would break the promise of Read-only."""
+    backend = _open(_Sessions("ask", "accept-edits", refuses=True))
+    with pytest.raises(RuntimeError, match="ask before"):
+        asyncio.run(backend._ensure_session())
+    assert backend._session_id is None

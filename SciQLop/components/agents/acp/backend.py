@@ -23,7 +23,7 @@ import asyncio
 import base64
 import shutil
 from pathlib import Path
-from typing import AsyncIterator, List, Optional
+from typing import AsyncIterator, Awaitable, Callable, List, Optional
 
 from ..backend import BackendContext, Cost, SessionEntry, StreamBlock, UsageSnapshot
 from ..chat import ChatMessage, ToolActivityBlock
@@ -66,6 +66,14 @@ _CUT_SHORT = {
 
 def acp_available() -> tuple[bool, Optional[str]]:
     return _ACP_AVAILABLE, _ACP_IMPORT_ERROR
+
+
+_ASK = "ask"
+
+
+def _values(option) -> set:
+    choices = [c for choice in getattr(option, "options", None) or [] for c in getattr(choice, "options", [choice])]
+    return {getattr(choice, "value", None) for choice in choices}
 
 
 class AcpAgentBackend:
@@ -167,11 +175,12 @@ class AcpAgentBackend:
             return
         await self._ensure_connection()
         if self._resume:
-            await self._conn.resume_session(
+            resp = await self._conn.resume_session(
                 cwd=str(_acp_sessions.current_workspace_dir()),
                 session_id=self._resume,
                 mcp_servers=self._mcp_servers,
             )
+            await self._make_it_ask(self._resume, resp)
             self._session_id = self._resume
             self._resume = None
         else:
@@ -179,8 +188,32 @@ class AcpAgentBackend:
                 cwd=str(_acp_sessions.current_workspace_dir()),
                 mcp_servers=self._mcp_servers,
             )
+            await self._make_it_ask(resp.session_id, resp)
             self._session_id = resp.session_id
         await self._apply_model()
+
+    async def _make_it_ask(self, session_id: str, opened) -> None:
+        """SciQLop answers for the user, by the mode of the chat: an agent that approves its own edits (Vibe's
+        accept-edits) would write files in Read-only. For this session only: the agent's settings stay as they are."""
+        switch = self._switch_to_asking(session_id, opened)
+        if switch is None:
+            return
+        try:
+            await switch()
+        except Exception as error:
+            raise RuntimeError(f"{self.display_name} can't be made to ask before it changes files: {error}") from error
+
+    def _switch_to_asking(self, session_id: str, opened) -> Optional[Callable[[], Awaitable]]:
+        """None for an agent that asks already, or that has no such mode (opencode: its own rules say when it asks)."""
+        option = next((o for o in getattr(opened, "config_options", None) or []
+                       if o.category == "mode" and _ASK in _values(o)), None)
+        if option is not None:
+            return None if option.current_value == _ASK else lambda: self._conn.set_config_option(
+                session_id=session_id, config_id=option.id, value=_ASK)
+        modes = getattr(opened, "modes", None)
+        if modes is None or modes.current_mode_id == _ASK or _ASK not in {m.id for m in modes.available_modes}:
+            return None
+        return lambda: self._conn.set_session_mode(session_id=session_id, mode_id=_ASK)
 
     def _on_update(self, update) -> None:
         if isinstance(update, AvailableCommandsUpdate):
@@ -297,6 +330,7 @@ class AcpAgentBackend:
                     cwd=str(_acp_sessions.current_workspace_dir()),
                     mcp_servers=self._mcp_servers,
                 )
+                await self._make_it_ask(resp.session_id, resp)
                 self._session_id = resp.session_id
             self._resume = None
 
