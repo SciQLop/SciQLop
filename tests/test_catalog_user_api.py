@@ -744,3 +744,31 @@ def test_a_path_without_a_folder_means_the_provider_s_default_folder(qapp):
         assert len(service.get("In folders//home//x")) == 1
     finally:
         CatalogRegistry.instance()._forget_for_tests(provider)
+
+
+def test_listing_names_the_projects_once(qapp):
+    """Naming them again for each catalogue cost catalogues x projects: 1 s with 5000 in 50 projects."""
+    from SciQLop.components.catalogs.backend.provider import Catalog, CatalogProvider
+    from SciQLop.user_api.catalogs import catalogs
+    asked = []
+
+    class _Projects(CatalogProvider):
+        def __init__(self):
+            super().__init__(name="ManyProjects")
+            self._own = [Catalog(uuid=f"c{i}", name=f"cat{i}", provider=self, path=[f"p{i % 3}"]) for i in range(30)]
+
+        def catalogs(self):
+            return self._own
+
+        def folders(self):
+            return [["p0"], ["p1"], ["p2"]]
+
+        def folder_display_name(self, path):
+            asked.append(path[0])
+            return f"Project {path[0]}"
+
+    provider = _Projects()
+    paths = catalogs.list("ManyProjects")
+    assert paths[:2] == ["ManyProjects//Project p0//cat0", "ManyProjects//Project p1//cat1"]
+    assert len(paths) == 30
+    assert len(asked) <= 6

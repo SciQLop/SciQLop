@@ -90,14 +90,15 @@ def _to_ids(provider: CatalogProvider, segments: list[str]) -> list[str]:
     return [by_name.get(segments[0], segments[0]), *segments[1:]] if segments else segments
 
 
-def _to_names(provider: CatalogProvider, path: list[str]) -> list[str]:
+def _paths_of(provider: CatalogProvider, catalogs: list[Catalog]) -> list[str]:
+    """The paths that name them here, with their project named as the tree shows it."""
     names = _shown_names(provider)
-    return [names.get(path[0], path[0]), *path[1:]] if path else path
+    return [_build_path_string(provider.name, [names.get(p, p) for p in cat.path[:1]] + cat.path[1:], cat.name)
+            for cat in catalogs]
 
 
 def path_of(catalog) -> str:
-    """The path that names it here, with its project named as the tree shows it."""
-    return _build_path_string(catalog.provider.name, _to_names(catalog.provider, catalog.path), catalog.name)
+    return _paths_of(catalog.provider, [catalog])[0]
 
 
 def _event_to_speasy(event: CatalogEvent) -> SpeasyEvent:
@@ -266,7 +267,7 @@ class CatalogService:
 
     @staticmethod
     def _paths(provider: CatalogProvider, prefix: list[str]) -> list[str]:
-        return [path_of(cat) for cat in provider.catalogs() if cat.path[:len(prefix)] == prefix]
+        return _paths_of(provider, [cat for cat in provider.catalogs() if cat.path[:len(prefix)] == prefix])
 
     @_on_main_thread_once_loaded
     def get(self, path: str) -> SpeasyCatalog:
