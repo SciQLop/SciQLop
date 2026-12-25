@@ -12,7 +12,8 @@ def _meter(value):
     from SciQLop.core.ui.meter import Meter
     meter = Meter()
     # The roles Meter reads, set the way the application stylesheet sets them on a real one.
-    meter.setStyleSheet(f"QProgressBar {{ background: {EMPTY}; border: none; color: {ON_EMPTY};"
+    # Big and bold: small smoothed letters may not have one pixel of their full colour.
+    meter.setStyleSheet(f"QProgressBar {{ font: bold 20px; background: {EMPTY}; border: none; color: {ON_EMPTY};"
                         f" selection-color: {ON_FILL}; }}"
                         f"QProgressBar::chunk {{ background: {FILL}; }}")
     meter.setFormat("MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM")

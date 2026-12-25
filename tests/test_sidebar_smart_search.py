@@ -41,6 +41,14 @@ def _wait_until_visible(qtbot, view, name):
     qtbot.waitUntil(lambda: name in _visible_names(_list_view_model(view)), timeout=10000)
 
 
+def _wait_until_filtered(qtbot, view, shown, hidden):
+    """Before the filter is applied everything is listed, *shown* and *hidden* alike."""
+    def filtered():
+        names = _visible_names(_list_view_model(view))
+        return shown in names and hidden not in names
+    qtbot.waitUntil(filtered, timeout=10000)
+
+
 class TestSidebarSmartSearchWiring:
     def test_query_changed_dispatches_and_scores_surface_a_match(self, qtbot):
         token = uuid.uuid4().hex[:8]
@@ -103,10 +111,7 @@ class TestSidebarSmartSearchWiring:
             view.findChild(QTextEdit).setPlainText(f"{token} magnetic field spacecraft")
             _flush(qtbot)
 
-        _wait_until_visible(qtbot, view, "smart_target")
-        names = _visible_names(_list_view_model(view))
-        assert "smart_target" in names
-        assert "native_best" not in names
+        _wait_until_filtered(qtbot, view, shown="smart_target", hidden="native_best")
 
     def test_clearing_query_reverts_merge_strategy_to_max(self, qtbot):
         # Safety net for the Override fix above: Override + a disabled
@@ -222,10 +227,7 @@ class TestSidebarSmartSearchWiring:
             _flush(qtbot)
 
         assert queried_texts == ["a", "abc"]  # "ab" was superseded before ever being queried
-        _wait_until_visible(qtbot, view, "final_leaf")
-        names = _visible_names(_list_view_model(view))
-        assert "final_leaf" in names
-        assert "mid_leaf" not in names
+        _wait_until_filtered(qtbot, view, shown="final_leaf", hidden="mid_leaf")
 
     def test_clearing_query_while_in_flight_discards_the_stale_result(self, qtbot):
         # If the query is cleared (e.g. user deletes all text) while a
