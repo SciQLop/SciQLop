@@ -121,6 +121,7 @@
 - What an assistant asks shows as a card above the input box, no longer as a pop-up. It says in plain words what it wants to do, and shows the whole code, command or file change. "Allow for this conversation" stops it asking again about that tool of SciQLop. A double click can't answer two cards.
 - A conversation that waits for you while you look at another one says so above the input box, with a "Show" button. With the chat folded away, SciQLop's status bar says it.
 - Choosing "Read-only" refuses the permissions still waiting.
+- Only the assistant SciQLop started can call SciQLop's tools. Before, any program on the same computer could.
 - The conversation is always drawn as a web page; the plainer Qt version and its "Transcript renderer" setting are gone.
 - The conversation's scroll bar follows the theme. It was bright grey, also in the dark themes.
 

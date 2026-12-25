@@ -8,15 +8,20 @@ affinity and no subprocess IPC is needed.
 
 Write-gating lives in `_call_tool` and is authoritative: it holds even if the
 agent never asks ACP permission for MCP tools.
+
+Every program and user of this computer can reach a loopback port, so a call
+must carry the secret that only the agent was given.
 """
 from __future__ import annotations
 
 import asyncio
+import secrets
 from typing import Any, Callable, Dict, List, Optional
 
 import mcp.types as mt
 from mcp.server import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server.transport_security import TransportSecuritySettings
 
 
 class SciqlopToolServer:
@@ -36,6 +41,7 @@ class SciqlopToolServer:
         self._write_mode = write_mode
         self._confirm_cb = confirm_cb
         self.url: Optional[str] = None
+        self.headers = {"Authorization": f"Bearer {secrets.token_urlsafe(32)}"}
         self._manager: Optional[StreamableHTTPSessionManager] = None
         self._manager_cm = None
         self._uvicorn = None
@@ -87,6 +93,10 @@ class SciqlopToolServer:
             return [_text(f"{type(e).__name__}: {e}")]
         return _to_content(result)
 
+    def _is_the_agent(self, scope) -> bool:
+        given = dict(scope["headers"]).get(b"authorization", b"")
+        return secrets.compare_digest(given, self.headers["Authorization"].encode())
+
     async def start(self) -> str:
         """Serve on a random loopback port; returns the MCP endpoint URL."""
         import logging
@@ -94,6 +104,7 @@ class SciqlopToolServer:
 
         self._manager = StreamableHTTPSessionManager(
             app=self._server, json_response=True, stateless=True,
+            security_settings=TransportSecuritySettings(allowed_hosts=["127.0.0.1:*"]),
         )
         self._manager_cm = self._manager.run()
         await self._manager_cm.__aenter__()
@@ -102,7 +113,10 @@ class SciqlopToolServer:
 
         async def _asgi(scope, receive, send):
             if scope["type"] == "http":
-                await manager.handle_request(scope, receive, send)
+                if self._is_the_agent(scope):
+                    await manager.handle_request(scope, receive, send)
+                else:
+                    await _refuse(send)
             # lifespan is disabled in the uvicorn config; nothing else to do
 
         config = uvicorn.Config(
@@ -143,6 +157,11 @@ class SciqlopToolServer:
         self._uvicorn_task = None
         self._manager_cm = None
         self._manager = None
+
+
+async def _refuse(send) -> None:
+    await send({"type": "http.response.start", "status": 401, "headers": []})
+    await send({"type": "http.response.body", "body": b""})
 
 
 def _text(text: str) -> mt.TextContent:

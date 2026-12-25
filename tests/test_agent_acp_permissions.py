@@ -394,3 +394,43 @@ def test_confirm_mode_without_a_way_to_ask_refuses():
     tool = {**_tool(gated=True), "handler": lambda args: ran.append(args) or "ran"}
     asyncio.run(_server([tool], "confirm", None)._dispatch("sciqlop_dummy", {}))
     assert ran == []
+
+
+def _post(url, headers):
+    import json
+    import urllib.error
+    import urllib.request
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "sciqlop_dummy", "arguments": {}}}
+    request = urllib.request.Request(url, json.dumps(body).encode(), {
+        "Content-Type": "application/json", "Accept": "application/json, text/event-stream", **headers})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=5) as answer:
+            return answer.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def test_only_the_agent_can_call_the_tool_server():
+    """The port is open to every program and every user of this computer, and to web pages by DNS rebinding."""
+    called = []
+
+    async def scenario():
+        server = _server([{**_tool(), "handler": lambda _a: called.append(1) or "ok"}])
+        url = await server.start()
+        post = lambda headers: asyncio.to_thread(_post, url, headers)  # noqa: E731
+        try:
+            refused = [await post({}), await post({"Authorization": "Bearer wrong"}),
+                       await post({**server.headers, "Host": "evil.example"}),
+                       await post({**server.headers, "Origin": "https://evil.example"})]
+            calls_refused = len(called)
+            return refused, calls_refused, await post(server.headers)
+        finally:
+            await server.stop()
+
+    refused, calls_refused, accepted = asyncio.run(scenario())
+    assert all(400 <= status < 500 for status in refused) and calls_refused == 0
+    assert accepted == 200 and called == [1]
+
+
+def test_two_tool_servers_have_different_secrets():
+    assert _server([]).headers != _server([]).headers

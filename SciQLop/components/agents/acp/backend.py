@@ -40,6 +40,7 @@ try:
         AvailableCommandsUpdate,
         ClientCapabilities,
         FileSystemCapabilities,
+        HttpHeader,
         HttpMcpServer,
         ImageContentBlock,
         Implementation,
@@ -129,7 +130,7 @@ class AcpAgentBackend:
                 name="sciqlop",
                 url=mcp_url,
                 type="http",
-                headers=[],
+                headers=[HttpHeader(name=name, value=value) for name, value in self._mcp.headers.items()],
             )
         ]
         self._proc = await asyncio.create_subprocess_exec(
