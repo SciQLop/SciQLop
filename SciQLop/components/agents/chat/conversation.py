@@ -26,6 +26,7 @@ class Conversation:
     draft: Message = Message()
     queue: List[Message] = field(default_factory=list)
     paused: bool = False
+    allowed: Set[str] = field(default_factory=set)  # tools the user allowed for the whole conversation
 
 
 def unsent_texts(conversations: Iterable[Conversation]) -> List[str]:

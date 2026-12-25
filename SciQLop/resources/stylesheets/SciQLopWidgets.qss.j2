@@ -156,3 +156,11 @@ ColorDelegate
     border-radius: 0.4ex;
     height: 2.4ex;
 }
+
+/* --- Agent chat --- */
+
+#agentPermissionCard, #agentQuestionCard {
+    background-color: palette(base);
+    border: 1px solid {{ palette('Selection') | over(palette('base'), 150) }};
+    border-radius: {{ radius_large }};
+}

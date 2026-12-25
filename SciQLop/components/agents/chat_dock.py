@@ -2,14 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-import html
-import json
 import shutil
 import tempfile
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Dict, List, Optional
 
 import shiboken6
 from PySide6.QtCore import Qt, QTimer
@@ -44,6 +41,8 @@ from .chat import (
 )
 from .chat.web_view import WebTranscriptView
 from .chat.queue_view import QueueView
+from .chat.request_card import RequestArea
+from .chat.requests import Answer, Permission, Questions, Requests
 from .chat.conversation import Conversation, Conversations, Message, TurnEnd, unsent_texts
 from .chat.info_bar import ContextBreakdownPopup, SessionInfoBar
 from .chat.popup_placement import place_popup
@@ -95,7 +94,6 @@ class _AgentSession:
     load: Optional[asyncio.Task] = None  # opening a stored conversation; messages wait for its end
     left: Optional[tuple] = None  # (resume_id, conversation) the agent still has open during a load
     conversation: Conversation = field(default_factory=Conversation)
-    questions: List[Callable[[], None]] = field(default_factory=list)  # each dismisses one waiting question
 
     @property
     def running(self) -> bool:
@@ -113,6 +111,12 @@ def _memory_reminder(session: _AgentSession) -> str:
             "one without asking.\n")
 
 
+def _title(session: _AgentSession) -> str:
+    asked = next((block.text for message in session.messages if message.role == "user"
+                  for block in message.blocks if isinstance(block, TextBlock)), "")
+    return " ".join(asked.split()) or "New conversation"
+
+
 def _version_reminder(backend: AgentBackend, session_id: str) -> Optional[str]:
     started_with = AgentSessionMeta().get_sciqlop_version(backend.display_name, session_id)
     if not started_with or started_with == _SCIQLop_VERSION:
@@ -123,23 +127,7 @@ def _version_reminder(backend: AgentBackend, session_id: str) -> Optional[str]:
 
 
 NO_ASSISTANT_NOTICE = "No AI assistant is installed yet. The Plugin Store has several."
-_PREVIEW_LIMIT = 2000
 _STOP_GRACE_S = 3.0  # what an agent gets to end its answer before the dock ends it
-
-
-def tool_call_question(assistant: str, tool_name: str, tool_input: dict) -> tuple[str, str]:
-    """What the approval dialog asks, and what it shows under Details: the code as code when the tool
-    runs code, the arguments as JSON otherwise."""
-    tool_name = html.escape(tool_name)
-    code = tool_input.get("code") if isinstance(tool_input, dict) else None
-    if isinstance(code, str):
-        text = f"{assistant} wants to run code in your session with <b>{tool_name}</b>. Allow?"
-        preview = code
-    else:
-        text = f"{assistant} wants to use <b>{tool_name}</b>. Allow?"
-        preview = (json.dumps(tool_input, indent=2, default=str) if tool_input
-                   else "The agent gave no detail about this call.")
-    return text, preview if len(preview) <= _PREVIEW_LIMIT else preview[:_PREVIEW_LIMIT] + "…"
 
 
 class AgentChatDock(QWidget):
@@ -157,6 +145,8 @@ class AgentChatDock(QWidget):
         # Conversations off screen that are still answering; each is closed once its answer lands.
         self._background: List[_AgentSession] = []
         self._conversations = Conversations()
+        self._requests = Requests(self._show_requests)
+        self._outside_notice: Optional[QPushButton] = None
         self._conversation = Conversation()  # the one the input box belongs to
         self._bg_tasks: set[asyncio.Task] = set()
         self._pending_pane_width = 0
@@ -324,20 +314,9 @@ class AgentChatDock(QWidget):
         self._splitter = QSplitter(Qt.Orientation.Vertical, self)
         self._splitter.setChildrenCollapsible(False)
 
-        self._transcript = WebTranscriptView(self._splitter)
-        self._transcript.link_refused.connect(self._set_status)
-        self._splitter.addWidget(self._transcript)
-        self._init_tool_verbosity()
-
         input_panel = QWidget(self._splitter)
         input_column = QVBoxLayout(input_panel)
         input_column.setContentsMargins(0, 0, 0, 0)
-
-        self._queue_view = QueueView(input_panel)
-        self._queue_view.edit_requested.connect(self._on_edit_queued)
-        self._queue_view.remove_requested.connect(self._on_remove_queued)
-        self._queue_view.send_now_requested.connect(self._on_send_queue)
-        input_column.addWidget(self._queue_view)
 
         input_row_host = QWidget(input_panel)
         input_row = QHBoxLayout(input_row_host)
@@ -346,6 +325,8 @@ class AgentChatDock(QWidget):
         self._input = ChatInput(self._tempdir / "pasted", input_row_host)
         self._input.setMinimumHeight(60)
         input_row.addWidget(self._input, 1)
+        self._splitter.insertWidget(0, self._make_conversation_pane())
+        self._init_tool_verbosity()
 
         self._send_btn = QPushButton("Send", input_row_host)
         self._send_btn.clicked.connect(self._on_send)
@@ -400,6 +381,25 @@ class AgentChatDock(QWidget):
             self._sessions_toggle,
             self._writes_badge,
         )
+
+    def _make_conversation_pane(self) -> QWidget:
+        """The conversation, and under it what waits: it gets its room back once nothing waits."""
+        pane = QWidget(self._splitter)
+        column = QVBoxLayout(pane)
+        column.setContentsMargins(0, 0, 0, 0)
+        self._transcript = WebTranscriptView(pane)
+        self._transcript.link_refused.connect(self._set_status)
+        column.addWidget(self._transcript, 1)
+        self._request_area = RequestArea(self._input, pane)
+        self._request_area.answered.connect(self._requests.answer)
+        self._request_area.show_requested.connect(lambda request: self._bring_up(request.owner))
+        column.addWidget(self._request_area)
+        self._queue_view = QueueView(pane)
+        self._queue_view.edit_requested.connect(self._on_edit_queued)
+        self._queue_view.remove_requested.connect(self._on_remove_queued)
+        self._queue_view.send_now_requested.connect(self._on_send_queue)
+        column.addWidget(self._queue_view)
+        return pane
 
     def _set_writes_combo(self, mode: str) -> None:
         index = self._writes_combo.findData(mode)
@@ -593,8 +593,8 @@ class AgentChatDock(QWidget):
         be_tempdir.mkdir(parents=True, exist_ok=True)
         session: Optional[_AgentSession] = None  # bound below; the callbacks need to know who asks
 
-        async def confirm(tool_name: str, tool_input: dict) -> bool:
-            return await self._confirm_tool_call(session, tool_name, tool_input)
+        async def confirm(tool_name: str, tool_input: dict, *, sciqlop_tool: bool = False) -> bool:
+            return await self._confirm_tool_call(session, tool_name, tool_input, sciqlop_tool)
 
         async def ask_question(questions: list) -> dict:
             return await self._ask_question(session, questions)
@@ -630,6 +630,7 @@ class AgentChatDock(QWidget):
     def _bind_to_session(self, session: _AgentSession) -> None:
         be = session.backend
         self._show_conversation(session.conversation)
+        self._show_requests()
         self._clear_effort()
         self._transcript.set_assistant_label(be.display_name)
         self._populate_models(be)
@@ -740,7 +741,7 @@ class AgentChatDock(QWidget):
                                   recent_limit=AgentChatSettings().recent_sessions)
         self._session_panel.set_groups(groups, current_id, can_delete=deletes_sessions(backend),
                                        running_ids=self._running_ids(),
-                                       waiting_ids=self._conversations.on_hold(backend.display_name))
+                                       waiting_ids=self._waiting_ids())
 
     def _on_model_changed(self, index: int) -> None:
         if self._current is None:
@@ -763,6 +764,8 @@ class AgentChatDock(QWidget):
     def _on_write_mode_changed(self, index: int) -> None:
         mode = self._writes_combo.currentData() or AgentWriteMode.CONFIRM
         self._write_mode = mode
+        if mode == AgentWriteMode.NONE:
+            self._requests.dismiss_permissions()
         for session in [*self._sessions.values(), *self._background]:
             backend = session.backend
             if hasattr(backend, "set_write_mode"):
@@ -1239,7 +1242,7 @@ class AgentChatDock(QWidget):
             session_id = self._live_session_id(session)
             if session_id is not None:
                 self._conversations.identify(session.agent, session_id, session.conversation)
-            self._dismiss_questions(session)
+            self._requests.dismiss(session)
             self._turn_ended(session, end)
 
     def _turn_ended(self, session: _AgentSession, end: TurnEnd) -> None:
@@ -1286,7 +1289,7 @@ class AgentChatDock(QWidget):
 
     def _stop(self, session: _AgentSession) -> None:
         session.stopping = True
-        self._dismiss_questions(session)
+        self._requests.dismiss(session)
         self._spawn(session.backend.cancel())
         self._spawn(self._end_if_ignored(session, session.turn))
 
@@ -1332,11 +1335,6 @@ class AgentChatDock(QWidget):
         if session.conversation.queue and not session.conversation.paused:
             self._send_next(session)
 
-    @staticmethod
-    def _dismiss_questions(session: _AgentSession) -> None:
-        for dismiss in list(session.questions):
-            dismiss()
-
     def _set_running(self, running: bool) -> None:
         self._stop_btn.setVisible(running)
         self._offer_send()
@@ -1370,61 +1368,69 @@ class AgentChatDock(QWidget):
                     return
             message.blocks.append(block)
 
-    def _asker(self, session: _AgentSession) -> str:
-        return session.agent if self._is_current(session) else f"{session.agent} (in the background)"
-
-    async def _confirm_tool_call(self, session: _AgentSession, tool_name: str, tool_input: dict) -> bool:
-        box = QMessageBox(self)
-        box.setWindowTitle(f"{session.agent}: tool call")
-        box.setIcon(QMessageBox.Icon.Question)
-        text, preview = tool_call_question(self._asker(session), tool_name, tool_input)
-        box.setText(text)
-        box.setDetailedText(preview)
-        box.setStandardButtons(
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-        box.setDefaultButton(QMessageBox.StandardButton.No)
-        future: asyncio.Future = asyncio.Future()
-
-        def _on_finished(_btn):
-            if not future.done():
-                future.set_result(
-                    box.standardButton(box.clickedButton())
-                    == QMessageBox.StandardButton.Yes
-                )
-            box.deleteLater()
-
-        box.finished.connect(_on_finished)
-        box.open()
-        session.questions.append(box.reject)
-        try:
-            return await future
-        finally:
-            session.questions.remove(box.reject)
-            if future.cancelled():
-                box.reject()
+    async def _confirm_tool_call(
+            self, session: _AgentSession, tool_name: str, tool_input: dict, sciqlop_tool: bool) -> bool:
+        allowed = session.conversation.allowed
+        if sciqlop_tool and tool_name in allowed:
+            return True
+        answer = await self._requests.ask(session, Permission(tool_name, tool_input or {}, sciqlop_tool))
+        if answer is Answer.CONVERSATION:
+            allowed.add(tool_name)
+        return answer in (Answer.ONCE, Answer.CONVERSATION)
 
     async def _ask_question(self, session: _AgentSession, questions: list) -> dict:
-        """Render the model's AskUserQuestion inline and await the user's answers."""
-        from .chat.question_card import QuestionCard
+        return await self._requests.ask(session, Questions(questions)) or {}
 
-        card = QuestionCard(questions, self, heading=f"{self._asker(session)} asks:")
-        future: asyncio.Future = asyncio.Future()
+    def _show_requests(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        shown = self._sessions.get(self._current)
+        elsewhere = self._requests.others(shown)
+        self._request_area.set_requests(
+            self._requests.of(shown), elsewhere, _title(elsewhere[0].owner) if elsewhere else "")
+        self._session_panel.set_marks(self._running_ids(), self._waiting_ids())
+        self._notify_outside()
 
-        def _on_answered(answers: dict) -> None:
-            if not future.done():
-                future.set_result(answers)
+    def _notify_outside(self) -> None:
+        """While the chat is folded away, SciQLop's status bar says who waits."""
+        waiting = self._requests.waiting()
+        if self._main_window is None or not hasattr(self._main_window, "statusBar"):
+            return
+        if self._outside_notice is None:
+            if not waiting:
+                return
+            self._outside_notice = QPushButton(self._main_window)
+            self._outside_notice.setToolTip("Open the chat")
+            self._outside_notice.clicked.connect(self._on_outside_notice)
+            self._main_window.statusBar().addPermanentWidget(self._outside_notice)
+        if waiting:
+            self._outside_notice.setText(f"{waiting[0].owner.agent} is waiting for you")
+        self._outside_notice.setVisible(bool(waiting) and not self.isVisible())
 
-        card.answered.connect(_on_answered)
-        self.layout().addWidget(card)
-        dismiss = partial(_on_answered, {})
-        session.questions.append(dismiss)
-        try:
-            return await future
-        finally:
-            session.questions.remove(dismiss)
-            card.setParent(None)
-            card.deleteLater()
+    def _on_outside_notice(self) -> None:
+        waiting = self._requests.waiting()
+        _reveal_panel(self._main_window)
+        if waiting:
+            self._bring_up(waiting[0].owner)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._notify_outside()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._notify_outside()
+
+    def _waiting_ids(self) -> set:
+        """The conversations of the current agent that wait for the user."""
+        asking = {self._live_session_id(r.owner) for r in self._requests.waiting() if r.owner.agent == self._current}
+        return (asking - {None}) | self._conversations.on_hold(self._current)
+
+    def _bring_up(self, session: _AgentSession) -> None:
+        if session.agent != self._current:
+            self._backend_combo.setCurrentIndex(self._backend_combo.findData(session.agent))
+        if session in self._background:
+            self._show(session)
 
     def _on_export(self) -> None:
         if self._current is None:
@@ -1553,12 +1559,16 @@ def draft_agent_conversation(main_window, prompt: str, backend: Optional[str] = 
     dock = getattr(main_window, _DOCK_ATTR, None)
     if dock is None:
         return False
+    _reveal_panel(main_window)
+    dock.draft_conversation(prompt, backend)
+    return True
+
+
+def _reveal_panel(main_window) -> None:
     dock_manager = getattr(main_window, "dock_manager", None)
     dock_widget = dock_manager.findDockWidget(_DOCK_TITLE) if dock_manager else None
     if dock_widget is not None:
         dock_widget.toggleView(True)
-    dock.draft_conversation(prompt, backend)
-    return True
 
 
 def _register_agent_ui(main_window, dock) -> None:

@@ -233,7 +233,7 @@ class AcpAgentBackend:
             return permission_answer(options, allow=False)
         try:
             allowed = await self._confirm_cb(
-                call.name or call.title or "agent tool", call.raw_input or {}
+                call.name or (f"“{call.title}”" if call.title else "a tool"), call.raw_input or {}
             )
         except Exception:
             allowed = False

@@ -12,6 +12,7 @@ _ID_ROLE = Qt.ItemDataRole.UserRole          # session id (session items)
 _PIN_ROLE = Qt.ItemDataRole.UserRole + 1     # bool pinned (session items)
 _GROUP_ROLE = Qt.ItemDataRole.UserRole + 2   # raw group name (header items; "" for ungrouped)
 _KIND_ROLE = Qt.ItemDataRole.UserRole + 3    # "pinned" | "group" | "ungrouped" (header items)
+_NAME_ROLE = Qt.ItemDataRole.UserRole + 4    # name without marks (session items)
 
 
 def _resolve_drop_group(item):
@@ -99,8 +100,8 @@ class SessionListPanel(QWidget):
             header.setFlags((header.flags() & ~Qt.ItemFlag.ItemIsDragEnabled
                              & ~Qt.ItemFlag.ItemIsSelectable) | Qt.ItemFlag.ItemIsDropEnabled)
             for s in g.sessions:
-                marks = ("⏳ " if s.id in running_ids else "● " if s.id in waiting_ids else "") + ("📌 " if s.pinned else "")
-                child = QTreeWidgetItem(header, [marks + s.name])
+                child = QTreeWidgetItem(header)
+                child.setData(0, _NAME_ROLE, s.name)
                 child.setData(0, _ID_ROLE, s.id)
                 child.setData(0, _PIN_ROLE, bool(s.pinned))
                 child.setFlags((child.flags() | Qt.ItemFlag.ItemIsDragEnabled)
@@ -109,6 +110,21 @@ class SessionListPanel(QWidget):
                     child.setSelected(True)
             header.setExpanded(g.name not in self._collapsed)
         self._tree.blockSignals(False)
+        self.set_marks(running_ids, waiting_ids)
+
+    def set_marks(self, running_ids, waiting_ids) -> None:
+        """● waits for the user, ⏳ is answering."""
+        self._tree.blockSignals(True)
+        for item in self._session_items():
+            session_id = item.data(0, _ID_ROLE)
+            state = "● " if session_id in waiting_ids else "⏳ " if session_id in running_ids else ""
+            pin = "📌 " if item.data(0, _PIN_ROLE) else ""
+            item.setText(0, f"{state}{pin}{item.data(0, _NAME_ROLE)}")
+        self._tree.blockSignals(False)
+
+    def _session_items(self):
+        for header in map(self._tree.topLevelItem, range(self._tree.topLevelItemCount())):
+            yield from map(header.child, range(header.childCount()))
 
     def _on_activated(self, item) -> None:
         if item is not None and item.parent() is not None:

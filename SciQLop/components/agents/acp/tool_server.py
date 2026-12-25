@@ -70,7 +70,7 @@ class SciqlopToolServer:
                 if self._confirm_cb is None:
                     return [_text("no way to ask the user for approval")]
                 try:
-                    allowed = await self._confirm_cb(name, args)
+                    allowed = await self._confirm_cb(name, args, sciqlop_tool=True)
                 except Exception as e:
                     return [_text(f"approval callback failed: {e}")]
                 if not allowed:

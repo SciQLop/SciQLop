@@ -118,6 +118,9 @@
 - Permission questions show the assistant's words as plain text, and name the tool the assistant really uses instead of the title it gives to the action. Vibe's questions now say what is asked. One action is asked about once.
 - Albert and GitHub Copilot: no error message any more after each answer.
 - The prompt history can no longer be emptied when the disk is full while it is saved.
+- What an assistant asks shows as a card above the input box, no longer as a pop-up. It says in plain words what it wants to do, and shows the whole code, command or file change. "Allow for this conversation" stops it asking again about that tool of SciQLop. A double click can't answer two cards.
+- A conversation that waits for you while you look at another one says so above the input box, with a "Show" button. With the chat folded away, SciQLop's status bar says it.
+- Choosing "Read-only" refuses the permissions still waiting.
 - The conversation is always drawn as a web page; the plainer Qt version and its "Transcript renderer" setting are gone.
 - The conversation's scroll bar follows the theme. It was bright grey, also in the dark themes.
 

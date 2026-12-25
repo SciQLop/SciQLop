@@ -246,23 +246,6 @@ def test_another_agent_can_be_used_while_one_answers(dock, loop):
     assert "answer to question for A" in _texts(first)
 
 
-def test_a_tool_approval_names_the_agent_that_asks(dock, loop, qtbot):
-    from PySide6.QtWidgets import QMessageBox
-
-    first = _start_turn_in_a(dock, loop)
-    dock._backend_combo.setCurrentText(_OTHER)
-    _run(loop)
-
-    asking = asyncio.ensure_future(first.backend.ctx.confirm_cb("plot", {}))
-    _run(loop)
-    boxes = [b for b in dock.findChildren(QMessageBox) if b.isVisible()]
-    assert len(boxes) == 1
-    assert boxes[0].windowTitle().startswith(_AGENT)
-    boxes[0].button(QMessageBox.StandardButton.No).click()
-    _run(loop)
-    assert asking.result() is False
-
-
 def test_a_permission_change_reaches_background_answers(dock, loop):
     from SciQLop.components.agents.settings import AgentWriteMode
 
@@ -345,15 +328,13 @@ def test_a_stopped_answer_says_so(dock, loop):
 
 
 def test_stop_closes_the_permission_question(dock, loop):
-    from PySide6.QtWidgets import QMessageBox
-
     session = _start_turn_in_a(dock, loop)
     asking = asyncio.ensure_future(session.backend.ctx.confirm_cb("plot", {}))
     _run(loop)
     dock._on_stop()
     _run(loop)
     assert asking.done() and asking.result() is False
-    assert [b for b in dock.findChildren(QMessageBox) if b.isVisible()] == []
+    assert not dock._request_area.isVisibleTo(dock)
 
 
 def test_stop_closes_the_agents_question(dock, loop):
@@ -514,8 +495,6 @@ def test_an_agent_that_ignores_stop_is_replaced_off_screen_too(dock, loop, deaf)
 
 
 def test_stop_leaves_no_question_open_when_the_agent_asks_twice(dock, loop, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
-
     async def two_tools(self, prompt, image_paths=None):
         await self.ctx.confirm_cb("plot", {})
         await self.ctx.confirm_cb("remove", {})
@@ -531,4 +510,4 @@ def test_stop_leaves_no_question_open_when_the_agent_asks_twice(dock, loop, monk
     dock._on_stop()
     _run(loop)
     assert not session.running
-    assert [b for b in dock.findChildren(QMessageBox) if b.isVisible()] == []
+    assert not dock._request_area.isVisibleTo(dock)

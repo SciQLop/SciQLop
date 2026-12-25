@@ -989,16 +989,6 @@ def test_permission_modes_are_named_for_users(dock):
     assert [combo.itemText(i) for i in range(combo.count())] == ["Read-only", "Ask before changes", "Auto-approve"]
 
 
-def test_the_approval_question_shows_code_as_code():
-    from SciQLop.components.agents.chat_dock import tool_call_question
-    text, details = tool_call_question("Claude", "sciqlop_exec_python", {"code": "print(1)\nprint(2)"})
-    assert text == "Claude wants to run code in your session with <b>sciqlop_exec_python</b>. Allow?"
-    assert details == "print(1)\nprint(2)"
-    text, details = tool_call_question("Claude", "sciqlop_set_time_range", {"start": 1, "stop": 2})
-    assert text == "Claude wants to use <b>sciqlop_set_time_range</b>. Allow?"
-    assert '"start": 1' in details
-
-
 def test_the_next_prompt_says_memory_runs_low_once_per_time(dock, qtbot, monkeypatch):
     """An agent between turns hears it with the user's next message, then not again."""
     from SciQLop.components.agents.chat_dock import _AgentSession
@@ -1026,16 +1016,3 @@ def test_the_next_prompt_says_memory_runs_low_once_per_time(dock, qtbot, monkeyp
     assert captured[0].startswith("Note from SciQLop: memory is running low")
     assert "spectra" in captured[0] and captured[0].endswith("plot something")
     assert captured[1] == "and again"
-
-
-def test_a_permission_question_shows_the_agents_text_as_text():
-    from SciQLop.components.agents.chat_dock import tool_call_question
-
-    text, _ = tool_call_question("Vibe", "</b>harmless<br><b>", {"command": "rm x"})
-    assert "&lt;/b&gt;harmless&lt;br&gt;" in text
-
-
-def test_a_permission_question_says_when_the_agent_gave_no_detail():
-    from SciQLop.components.agents.chat_dock import tool_call_question
-
-    assert tool_call_question("Kimi", "shell", {})[1] == "The agent gave no detail about this call."

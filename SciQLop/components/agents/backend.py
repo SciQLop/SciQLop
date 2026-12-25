@@ -19,7 +19,17 @@ from typing import (
 from .chat import ChatMessage, ImageBlock, TextBlock, ThinkingBlock, ToolActivityBlock
 
 StreamBlock = TextBlock | ThinkingBlock | ImageBlock | ToolActivityBlock
-ConfirmCallback = Callable[[str, dict], Awaitable[bool]]
+
+
+class ConfirmCallback(Protocol):
+    """Asks the user whether a tool may run. ``sciqlop_tool=True`` says that SciQLop itself runs it, so that its name
+    is certain: only such a tool can be allowed for the whole conversation. Pass the name the agent's program gives;
+    a title written by the model goes in quotes."""
+
+    def __call__(self, tool_name: str, tool_input: dict, *, sciqlop_tool: bool = False) -> Awaitable[bool]:
+        ...
+
+
 # questions: list of {question, header, options:[{label, description}], multiSelect}
 # returns: {question_text: chosen_label | [chosen_labels]}
 AskQuestionCallback = Callable[[list], Awaitable[dict]]

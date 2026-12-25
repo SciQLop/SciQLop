@@ -96,7 +96,7 @@ def test_gated_tool_auto_approved_in_yolo_mode():
 def test_a_changing_tool_known_by_title_only_asks_with_that_title():
     seen = {}
 
-    async def confirm(name, args):
+    async def confirm(name, args, **_):
         seen.update(name=name, args=args)
         return True
 
@@ -107,12 +107,12 @@ def test_a_changing_tool_known_by_title_only_asks_with_that_title():
         )
     )
     assert _selected_option_id(resp) == "allow-once"
-    assert seen["name"] == "mcp__sciqlop__sciqlop_dummy"
+    assert seen["name"] == "“mcp__sciqlop__sciqlop_dummy”"
     assert seen["args"] == {"code": "1+1"}
 
 
 def test_gated_tool_denied_by_user_in_confirm_mode():
-    async def confirm(name, args):
+    async def confirm(name, args, **_):
         return False
 
     backend = _backend([_tool(gated=True)], write_mode="confirm", confirm_cb=confirm)
@@ -150,7 +150,7 @@ def test_builtin_descriptive_title_denied_in_none_mode():
 def test_builtin_descriptive_title_asks_in_confirm_mode():
     seen = {}
 
-    async def confirm(name, args):
+    async def confirm(name, args, **_):
         seen.update(name=name, args=args)
         return True
 
@@ -162,7 +162,7 @@ def test_builtin_descriptive_title_asks_in_confirm_mode():
         )
     )
     assert _selected_option_id(resp) == "allow-once"
-    assert seen["name"] == "echo hello-acp-probe"
+    assert seen["name"] == "“echo hello-acp-probe”"
     assert seen["args"] == {"command": "echo hello-acp-probe"}
 
 
@@ -172,7 +172,7 @@ def test_builtin_descriptive_title_asks_in_confirm_mode():
 def _asked(answer=False):
     calls = []
 
-    async def confirm(name, args):
+    async def confirm(name, args, **_):
         calls.append((name, args))
         return answer
 
@@ -201,7 +201,7 @@ def test_a_shell_command_titled_like_a_sciqlop_tool_is_not_one(kind):
     backend = _backend([_tool()], write_mode="confirm", confirm_cb=confirm)
     request = _request(title="sciqlop_dummy", kind=kind, raw_input={"command": "rm x"})
     assert _decide(backend, request) == "reject-once"
-    assert calls == [("sciqlop_dummy", {"command": "rm x"})]
+    assert calls == [("“sciqlop_dummy”", {"command": "rm x"})]
 
 
 def test_a_title_does_not_hide_the_real_name():
@@ -358,7 +358,7 @@ def test_dispatch_gated_tool_runs_in_yolo_mode():
 
 
 def test_dispatch_gated_tool_needs_confirmation_in_confirm_mode():
-    async def confirm(name, args):
+    async def confirm(name, args, **_):
         return True
 
     tool = {**_tool(gated=True), "handler": lambda args: "ran"}
