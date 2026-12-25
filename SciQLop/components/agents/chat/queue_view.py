@@ -8,7 +8,8 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVB
 
 from .conversation import Message
 
-_ON_HOLD = "Not sent: the last answer was stopped or failed."
+_ON_HOLD = "Not sent yet"
+_WHY_ON_HOLD = "The last answer was stopped or failed. These messages wait until you send them."
 
 
 def _summary(message: Message) -> str:
@@ -26,11 +27,11 @@ def _button(text: str, tooltip: str, on_click) -> QToolButton:
     return button
 
 
-def _label(text: str) -> QLabel:
+def _label(text: str, tooltip: str = "") -> QLabel:
     label = QLabel(text)
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # cut, never widens the dock
-    label.setToolTip(text)
+    label.setToolTip(tooltip or text)
     return label
 
 
@@ -54,7 +55,7 @@ class QueueView(QWidget):
                 _button("Edit", "Put this message back in the input box", lambda i=index: self.edit_requested.emit(i)),
                 _button("Remove", "Don't send this message", lambda i=index: self.remove_requested.emit(i)))
         if messages and on_hold:
-            self._add_row(_label(_ON_HOLD), _button(
+            self._add_row(_label(_ON_HOLD, _WHY_ON_HOLD), _button(
                 "Send now", "Send the waiting messages, one after the other", self.send_now_requested.emit))
         self.setVisible(bool(messages))
 

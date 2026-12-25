@@ -112,7 +112,8 @@
 - Messages can be sent while the assistant answers: they wait above the input box, in order, and can be edited or removed. After Stop or a failed answer they stay there until you press "Send now".
 - What you type stays with its conversation: open another one or another assistant, come back, and the text and images are still there. What was not sent when SciQLop quits is in the prompt history (↑).
 - A message sent with Ctrl+Enter during an answer was lost. It is not any more.
-- Stop always stops: an assistant that does not react within 3 seconds is replaced, and the conversation goes on. A permission question still open is closed with it.
+- A message sent while another conversation was still loading went to the previous one. It now waits, and goes to the one you opened. If that one can't be opened, you get the previous one back and the reason.
+- Stop always stops: an assistant that does not react within 3 seconds is replaced, and the conversation goes on with the same model. Permission questions still open are closed with it.
 - An answer cut short (refusal, output limit, too many steps) is shown as an error.
 - Permission questions show the assistant's words as plain text, and name the tool the assistant really uses instead of the title it gives to the action. Vibe's questions now say what is asked. One action is asked about once.
 - Albert and GitHub Copilot: no error message any more after each answer.

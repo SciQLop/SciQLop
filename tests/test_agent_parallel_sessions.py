@@ -459,13 +459,76 @@ def test_a_prepared_conversation_does_not_drop_what_was_typed(dock, loop):
 def test_a_dock_closed_while_the_models_are_fetched_is_left_alone(dock, loop, monkeypatch):
     import shiboken6
     from SciQLop.components.agents import model_capabilities
+    from SciQLop.components.agents.chat_dock import AgentChatDock
 
     fetched = asyncio.Event()
     monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", fetched.wait)
-    preparing = asyncio.ensure_future(dock._prepare_session(_shown(dock).backend), loop=loop)
+    closed = AgentChatDock(main_window=None)
+    preparing = asyncio.ensure_future(closed._prepare_session(closed._current_backend()), loop=loop)
     _run(loop)
-    shiboken6.delete(dock._settings_popup)  # what a destroyed dock leaves behind
-    monkeypatch.setattr(shiboken6, "isValid", lambda obj: obj is not dock)
+    shiboken6.delete(closed)
     fetched.set()
     _run(loop)
     assert preparing.done() and preparing.exception() is None
+
+
+@pytest.fixture
+def deaf(dock, loop, monkeypatch):
+    """An agent that ignores Stop, asked its first question: it has not named the conversation yet."""
+    from SciQLop.components.agents import chat_dock
+
+    monkeypatch.setattr(chat_dock, "_STOP_GRACE_S", 0.02)
+    dock._backend_combo.setCurrentText(_DEAF)
+    _run(loop)
+    dock._model_combo.setCurrentText("Smart")
+    _send(dock, loop, "question")
+    return _shown(dock).backend
+
+
+def test_an_agent_that_ignores_stop_is_replaced_during_its_first_answer(dock, loop, deaf):
+    dock._on_stop()
+    _run(loop)
+    _run(loop)
+    fresh = _shown(dock).backend
+    assert deaf.closed and fresh is not deaf
+    assert _texts(_shown(dock))[0] == "question"
+
+
+def test_the_agent_that_takes_over_uses_the_same_model(dock, loop, deaf):
+    dock._on_stop()
+    _run(loop)
+    _run(loop)
+    assert _shown(dock).backend.model == "smart"
+    assert dock._model_combo.currentText() == "Smart"
+
+
+def test_an_agent_that_ignores_stop_is_replaced_off_screen_too(dock, loop, deaf):
+    dock._on_stop()
+    dock._backend_combo.setCurrentText(_OTHER)
+    _run(loop)
+    _run(loop)
+    assert dock._current == _OTHER
+    dock._backend_combo.setCurrentText(_DEAF)
+    _run(loop)
+    assert deaf.closed and _shown(dock).backend is not deaf
+
+
+def test_stop_leaves_no_question_open_when_the_agent_asks_twice(dock, loop, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    async def two_tools(self, prompt, image_paths=None):
+        await self.ctx.confirm_cb("plot", {})
+        await self.ctx.confirm_cb("remove", {})
+        yield None
+
+    async def cancels_its_task(self):
+        await asyncio.sleep(0.01)
+        _shown(dock).turn.cancel()
+
+    monkeypatch.setattr(_GatedBackend, "ask", two_tools)
+    monkeypatch.setattr(_GatedBackend, "cancel", cancels_its_task)
+    session = _start_turn_in_a(dock, loop)
+    dock._on_stop()
+    _run(loop)
+    assert not session.running
+    assert [b for b in dock.findChildren(QMessageBox) if b.isVisible()] == []

@@ -630,7 +630,7 @@ def test_loading_a_session_does_not_block_the_gui(dock, qtbot):
     dock._on_session_selected("sess-block")
     # The handler must return instantly; the loading status is already visible.
     assert "Loading" in dock._status_label.text()
-    assert dock._load_task is not None and not dock._load_task.done()
+    assert dock._sessions[dock._current].load is not None and not dock._sessions[dock._current].load.done()
 
     qtbot.waitUntil(lambda: "Resumed" in dock._status_label.text(), timeout=3000)
     assert loaded == ["sess-block"]
@@ -659,7 +659,7 @@ def test_switching_session_supersedes_the_previous_load(dock, qtbot):
 
     dock._on_session_selected("first")
     _settle(qtbot)
-    first_task = dock._load_task
+    first_task = dock._sessions[dock._current].load
     assert not first_task.done()
 
     dock._on_session_selected("second")
@@ -698,7 +698,7 @@ def test_switching_session_again_supersedes_the_previous_load(dock, qtbot):
 
     dock._on_session_selected("first")
     _settle(qtbot)
-    first_task = dock._resume_task
+    first_task = dock._sessions[dock._current].load
     assert not first_task.done()
 
     dock._on_session_selected("second")

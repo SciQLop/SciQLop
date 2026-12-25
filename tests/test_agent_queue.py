@@ -1,6 +1,8 @@
 """Messages sent while the agent answers wait their turn."""
 from PySide6.QtWidgets import QToolButton
 
+from SciQLop.components.agents.chat.conversation import Conversation
+
 from .fixtures import qapp_cls, sciqlop_resources  # noqa: F401 — fixtures
 from .test_agent_parallel_sessions import (  # noqa: F401 — fixtures
     _SESSIONLESS, _GatedBackend, _attach, _open, _run, _send, _shown, _start_turn_in_a, _texts, dock, loop)
@@ -170,3 +172,54 @@ def test_send_is_offered_during_an_answer_only_with_something_to_send(dock, loop
     dock._input.setPlainText("next")
     assert dock._send_btn.isVisibleTo(dock)
     assert dock._stop_btn.isVisibleTo(dock)
+
+
+def test_stop_pressed_as_the_answer_ends_keeps_the_queue(dock, loop):
+    session = _start_turn_in_a(dock, loop)
+    _send(dock, loop, "second")
+    session.backend.gate.set()
+    dock._on_stop()
+    _run(loop)
+    assert _queued(dock) == ["second"] and not session.running
+
+
+def test_nothing_more_is_sent_while_sciqlop_quits(dock, loop, monkeypatch):
+    async def ends_the_answer(self):
+        self.gate.set()
+
+    monkeypatch.setattr(_GatedBackend, "aclose", ends_the_answer)
+    session = _start_turn_in_a(dock, loop)
+    _send(dock, loop, "second")
+    loop.run_until_complete(dock.close_backends())
+    _run(loop)
+    assert ("user", "second") not in _dialogue(session)
+
+
+def test_what_is_typed_when_no_agent_is_left_goes_to_the_history(dock, loop):
+    dock._show_conversation(Conversation())
+    dock._input.setPlainText("typed")
+    loop.run_until_complete(dock.close_backends())
+    assert dock._input._history.entries()[0] == "typed"
+
+
+def test_a_new_session_stops_an_answer_whose_agent_ignores_it(dock, loop, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from SciQLop.components.agents import chat_dock
+
+    async def deaf(self):
+        pass
+
+    monkeypatch.setattr(chat_dock, "_STOP_GRACE_S", 0.02)
+    monkeypatch.setattr(_GatedBackend, "cancel", deaf)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    dock._backend_combo.setCurrentText(_SESSIONLESS)
+    _run(loop)
+    _send(dock, loop, "question")
+    _send(dock, loop, "waiting")
+    left = _shown(dock)
+    dock._on_reset()
+    _run(loop)
+    _run(loop)
+    assert not left.running and left.backend.closed
+    assert ("user", "waiting") not in _dialogue(left)
+    assert "waiting" in dock._input._history.entries()

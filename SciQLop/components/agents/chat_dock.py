@@ -92,6 +92,9 @@ class _AgentSession:
     agent: str = ""
     turn: Optional[asyncio.Task] = None
     stopping: bool = False
+    model: Optional[str] = None  # the one the user chose
+    load: Optional[asyncio.Task] = None  # opening a stored conversation; messages wait for its end
+    left: Optional[tuple] = None  # (resume_id, conversation) the agent still has open during a load
     conversation: Conversation = field(default_factory=Conversation)
     questions: List[Callable[[], None]] = field(default_factory=list)  # each dismisses one waiting question
 
@@ -109,6 +112,15 @@ def _memory_reminder(session: _AgentSession) -> str:
     return (f"Note from SciQLop: memory is running low. {watch.message} Load no more data until "
             "memory is freed; propose which variables to delete or save to disk, and never delete "
             "one without asking.\n")
+
+
+def _version_reminder(backend: AgentBackend, session_id: str) -> Optional[str]:
+    started_with = AgentSessionMeta().get_sciqlop_version(backend.display_name, session_id)
+    if not started_with or started_with == _SCIQLop_VERSION:
+        return None
+    return (f"Note: SciQLop was updated from {started_with} to {_SCIQLop_VERSION} since this session started. "
+            "API capabilities may have changed; verify the current API with sciqlop_api_reference "
+            "before assuming limitations.\n")
 
 
 NO_ASSISTANT_NOTICE = "No AI assistant is installed yet. The Plugin Store has several."
@@ -154,8 +166,6 @@ class AgentChatDock(QWidget):
         self._pane_width_timer.setInterval(400)
         self._pane_width_timer.timeout.connect(self._persist_pane_width)
         self._breakdown_popup: Optional[ContextBreakdownPopup] = None
-        self._load_task: Optional[asyncio.Task] = None
-        self._resume_task: Optional[asyncio.Task] = None
         self._loop = asyncio.get_event_loop()
         self._usage_refresher = UsageRefresher(
             self._current_backend, self._apply_usage_snapshot)
@@ -201,6 +211,7 @@ class AgentChatDock(QWidget):
 
     def _retire(self, session: _AgentSession) -> None:
         """A conversation leaves the screen: one still answering finishes in the background."""
+        self._abandon_load(session)
         if session.running:
             self._background.append(session)
         else:
@@ -240,8 +251,11 @@ class AgentChatDock(QWidget):
         """At exit, awaited: an agent process must not outlive SciQLop, and a task spawned here would die
         with the event loop before it ran."""
         live = [*self._sessions.values(), *self._background]
+        for session in live:
+            session.stopping = True  # an answer that ends now must not send the next message
         self._conversation.draft = self._input.payload()
-        self._input.remember(unsent_texts({*self._conversations.all(), *(s.conversation for s in live)}))
+        self._input.remember(unsent_texts(
+            {self._conversation, *self._conversations.all(), *(s.conversation for s in live)}))
         await asyncio.gather(*(self._closed(session.backend) for session in live))
 
     def _build_ui(self) -> None:
@@ -621,6 +635,7 @@ class AgentChatDock(QWidget):
         self._clear_effort()
         self._transcript.set_assistant_label(be.display_name)
         self._populate_models(be)
+        self._show_model(session.model)
         self._spawn(self._prepare_session(be))
         self._populate_session_list(be)
         self._transcript.render_messages(session.messages)
@@ -660,8 +675,9 @@ class AgentChatDock(QWidget):
 
     def _on_send_queue(self) -> None:
         session = self._sessions.get(self._current)
-        if session is not None and not session.running:
-            self._send_next(session)
+        if session is not None:
+            self._send_waiting(session)
+            self._refresh_queue()
 
     async def _prepare_session(self, backend) -> None:
         """Settle effort, then connect, then read usage — strictly in order.
@@ -704,6 +720,13 @@ class AgentChatDock(QWidget):
             self._model_combo.addItem(label, value)
         self._model_combo.blockSignals(False)
 
+    def _show_model(self, model: Optional[str]) -> None:
+        index = self._model_combo.findData(model) if model is not None else -1
+        if index >= 0:
+            self._model_combo.blockSignals(True)
+            self._model_combo.setCurrentIndex(index)
+            self._model_combo.blockSignals(False)
+
     def _populate_session_list(self, backend: AgentBackend) -> None:
         self._session_panel.setVisible(
             backend.supports_sessions and self._sessions_toggle.isChecked())
@@ -725,8 +748,9 @@ class AgentChatDock(QWidget):
         if self._current is None:
             return
         value = self._model_combo.itemData(index)
-        backend = self._sessions[self._current].backend
-        self._spawn(self._apply_model(backend, value))
+        session = self._sessions[self._current]
+        session.model = value
+        self._spawn(self._apply_model(session.backend, value))
         self._set_status(f"Model → {self._model_combo.currentText()}")
 
     async def _apply_model(self, backend, value) -> None:
@@ -785,7 +809,7 @@ class AgentChatDock(QWidget):
                 "Stop it and start a new session?"
         ) != QMessageBox.StandardButton.Yes:
             return False
-        self._spawn(session.backend.cancel())
+        self._stop(session)
         return True
 
     def _needs_new_backend(self, session: _AgentSession) -> bool:
@@ -813,6 +837,7 @@ class AgentChatDock(QWidget):
 
     def _clear_session(self) -> _AgentSession:
         session = self._sessions[self._current]
+        self._abandon_load(session)
         session.messages = []
         session.resume_id = None
         session.conversation = self._conversations.of(session.agent, None)
@@ -832,13 +857,20 @@ class AgentChatDock(QWidget):
             self._show(answering)
             return
         session = self._sessions[self._current]
-        if not session.backend.supports_sessions or session_id in (
-                session.resume_id, self._live_session_id(session)):
+        if not session.backend.supports_sessions or session_id == session.resume_id:
+            return
+        if session.load is not None:
+            self._abandon_load(session)
+            if session_id == session.resume_id:
+                self._show_conversation(session.conversation)
+                self._set_status("Ready.")
+                return
+        if session_id == self._live_session_id(session):
             return
         if session.running:
             self._rebuild_current_session()
             session = self._sessions[self._current]
-        backend = session.backend
+        session.left = (session.resume_id, session.conversation)
         session.resume_id = session_id
         session.conversation = self._conversations.of(session.agent, session_id)
         self._show_conversation(session.conversation)
@@ -848,71 +880,56 @@ class AgentChatDock(QWidget):
         # Session replay can take seconds (it spawns an agent process). Keep it
         # off the Qt main thread so the GUI stays responsive and a later click
         # can supersede the still-running load.
-        if self._load_task is not None and not self._load_task.done():
-            self._load_task.cancel()
-        self._load_task = self._spawn(
-            self._load_session_then_render(backend, session_id, replay_dir, session))
+        session.load = self._spawn(self._load_session(session, session_id, replay_dir))
 
-    async def _load_session_then_render(
-        self,
-        backend: AgentBackend,
-        session_id: str,
-        replay_dir: Path,
-        session: _AgentSession,
-    ) -> None:
-        """Replay a session off the main thread, then render and resume."""
-        loader = getattr(backend, "async_load_session", None)
+    @staticmethod
+    def _abandon_load(session: _AgentSession) -> None:
+        if session.load is not None:
+            session.load.cancel()
+            AgentChatDock._give_back_previous(session)
+
+    @staticmethod
+    def _give_back_previous(session: _AgentSession) -> None:
+        """Back to the conversation the agent still has open; what waits for the other one stays there, on hold."""
+        session.load = None
+        session.conversation.paused = bool(session.conversation.queue)
+        session.resume_id, session.conversation = session.left
+
+    def _load_failed(self, session: _AgentSession, error: Exception) -> None:
+        self._give_back_previous(session)
+        if self._is_current(session):
+            self._show_conversation(session.conversation)
+            self._set_status(f"This conversation could not be opened: {error}")
+            self._populate_session_list(session.backend)
+            self._spawn(self._refresh_completions_then_usage())
+
+    async def _load_session(self, session: _AgentSession, session_id: str, replay_dir: Path) -> None:
+        """Replay a stored conversation off the main thread, have the agent resume it, then show it."""
         try:
-            if loader is not None:
-                messages = await loader(session_id, replay_dir)
-            else:
-                messages = await self._loop.run_in_executor(
-                    None, backend.load_session, session_id, replay_dir)
+            messages = await self._stored_messages(session.backend, session_id, replay_dir)
+            if self._is_current(session):
+                self._info_bar.set_snapshot(None)  # the old session's figures are gone
+            await session.backend.resume(session_id)
         except Exception as error:
-            log.error("loading session %s failed: %r", session_id, error)
+            log.error("opening session %s failed: %r", session_id, error)
+            self._load_failed(session, error)
             return
-        # Drop the result if the user switched away or clicked another session.
-        if session is not self._sessions.get(self._current):
-            return
-        if session.resume_id != session_id:
-            return
+        session.load = None
         session.messages = _without_legacy_alignment(messages)
-        stored_version = AgentSessionMeta().get_sciqlop_version(
-            backend.display_name, session_id)
-        if stored_version and stored_version != _SCIQLop_VERSION:
-            session.version_reminder = (
-                f"Note: SciQLop was updated from {stored_version} to "
-                f"{_SCIQLop_VERSION} since this session started. API capabilities "
-                "may have changed; verify the current API with sciqlop_api_reference "
-                "before assuming limitations.\n"
-            )
-        self._transcript.render_messages(session.messages)
-        self._transcript.flush_now()
-        self._set_status(
-            f"Resumed session {session_id[:8]} ({len(messages)} messages)")
-        # Now reconnect the live backend on the resumed session and refresh usage.
-        if self._resume_task is not None and not self._resume_task.done():
-            self._resume_task.cancel()
-        self._resume_task = self._spawn(
-            self._resume_then_refresh(backend, session_id))
+        session.version_reminder = _version_reminder(session.backend, session_id)
+        if self._is_current(session):
+            self._transcript.render_messages(session.messages)
+            self._transcript.flush_now()
+            self._set_status(f"Resumed session {session_id[:8]} ({len(messages)} messages)")
+            # `resume()` drops the client: without a refresh the strip would stay blank for good.
+            self._spawn(self._refresh_completions_then_usage())
+        self._send_unless_on_hold(session)
 
-    async def _resume_then_refresh(self, backend, session_id: str) -> None:
-        """Resume, then rebuild the strip for the session just loaded.
-
-        `resume()` drops the client so the next connect attaches to the resumed
-        session. Nothing reconnected or re-read usage afterwards, so the strip
-        kept whatever the previous session had left there — and if that was
-        nothing, opening a session left it blank for good.
-        """
-        self._info_bar.set_snapshot(None)     # the old session's figures are gone
-        try:
-            await backend.resume(session_id)
-        except Exception as error:
-            log.error("resuming %s failed: %r", session_id, error)
-            return
-        if backend is not self._current_backend():
-            return
-        await self._refresh_completions_then_usage()
+    async def _stored_messages(self, backend: AgentBackend, session_id: str, replay_dir: Path) -> list:
+        loader = getattr(backend, "async_load_session", None)
+        if loader is not None:
+            return await loader(session_id, replay_dir)
+        return await self._loop.run_in_executor(None, backend.load_session, session_id, replay_dir)
 
     def _on_session_rename(self, session_id: str) -> None:
         session = self._sessions.get(self._current)
@@ -1041,7 +1058,8 @@ class AgentChatDock(QWidget):
         if not deletes_sessions(be):
             self._set_status(f"{be.display_name} cannot delete sessions")
             return
-        if self._live_session_id(self._sessions.get(self._current)) == session_id:
+        session = self._sessions.get(self._current)
+        if session_id in (session.resume_id, self._live_session_id(session)):
             self._set_status("Cannot delete the session you are in")
             return
         if session_id in self._running_ids():
@@ -1139,11 +1157,18 @@ class AgentChatDock(QWidget):
         if not message:
             return
         session.conversation.queue.append(message)
-        if not session.running:
-            self._send_next(session)
+        self._send_waiting(session)
         self._refresh_queue()
 
+    def _send_waiting(self, session: _AgentSession) -> None:
+        if session.running:
+            return
+        session.conversation.paused = False
+        if session.load is None:
+            self._send_next(session)
+
     def _send_next(self, session: _AgentSession) -> None:
+        session.stopping = False
         session.conversation.paused = False
         message = session.conversation.queue.pop(0)
         self._conversations.started(session.agent, session.conversation)
@@ -1162,7 +1187,6 @@ class AgentChatDock(QWidget):
         self, session: _AgentSession, prompt: str, image_paths: list
     ) -> None:
         end = TurnEnd.FAILED
-        session.stopping = False
         self._set_turn_state(session, True, "Thinking…")
         if session.version_reminder:
             prompt = f"{session.version_reminder}{prompt}"
@@ -1260,32 +1284,55 @@ class AgentChatDock(QWidget):
     def _on_stop(self) -> None:
         session = self._sessions.get(self._current)
         if session is not None and session.running:
-            self._spawn(self._stop(session))
+            self._stop(session)
 
-    async def _stop(self, session: _AgentSession) -> None:
-        turn = session.turn
+    def _stop(self, session: _AgentSession) -> None:
         session.stopping = True
         self._dismiss_questions(session)
         self._spawn(session.backend.cancel())
+        self._spawn(self._end_if_ignored(session, session.turn))
+
+    async def _end_if_ignored(self, session: _AgentSession, turn: asyncio.Task) -> None:
         await asyncio.wait({turn}, timeout=_STOP_GRACE_S)
         if turn.done():
             return
         turn.cancel()
         await asyncio.wait({turn})
-        if self._is_current(session) and self._live_session_id(session) is not None:
+        if self._sessions.get(session.agent) is session and session.backend.supports_sessions:
             self._replace_backend(session)
 
     def _replace_backend(self, session: _AgentSession) -> None:
         """What a deaf agent still says would land in the next answer: another one takes the conversation over."""
+        shown = self._is_current(session)
         session_id = self._live_session_id(session)
         fresh = self._create_session(session.agent)
         fresh.messages = session.messages
         fresh.resume_id = session_id
         fresh.conversation = session.conversation
+        fresh.model = session.model
+        fresh.left = (session_id, session.conversation)
         self._close_backend(session.backend)
         self._sessions[session.agent] = fresh
-        self._bind_to_session(fresh)
-        self._spawn(fresh.backend.resume(session_id))
+        fresh.load = self._spawn(self._take_over(fresh, session_id))
+        if shown:
+            self._bind_to_session(fresh)
+
+    async def _take_over(self, session: _AgentSession, session_id: Optional[str]) -> None:
+        try:
+            if session.model is not None:
+                await session.backend.set_model(session.model)
+            if session_id is not None:
+                await session.backend.resume(session_id)
+        except Exception as error:
+            log.error("taking over conversation %s failed: %r", session_id, error)
+            self._load_failed(session, error)
+            return
+        session.load = None
+        self._send_unless_on_hold(session)
+
+    def _send_unless_on_hold(self, session: _AgentSession) -> None:
+        if session.conversation.queue and not session.conversation.paused:
+            self._send_next(session)
 
     @staticmethod
     def _dismiss_questions(session: _AgentSession) -> None:
@@ -1356,6 +1403,8 @@ class AgentChatDock(QWidget):
             return await future
         finally:
             session.questions.remove(box.reject)
+            if future.cancelled():
+                box.reject()
 
     async def _ask_question(self, session: _AgentSession, questions: list) -> dict:
         """Render the model's AskUserQuestion inline and await the user's answers."""

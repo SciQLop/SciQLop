@@ -1,8 +1,6 @@
 """The prompts typed in the agent chat: where they are kept, and that a failed save loses none."""
 import json
 
-import pytest
-
 from SciQLop.components.agents.chat import history
 from SciQLop.components.agents.chat.history import PromptHistory
 
@@ -14,7 +12,6 @@ def test_it_lives_with_the_settings_so_tests_never_touch_the_users_file():
 
 
 def test_a_save_that_fails_leaves_the_file_as_it_was(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "_OLD_PATH", tmp_path / "none.json")
     path = tmp_path / "history.json"
     PromptHistory(path).add("kept")
 
@@ -22,8 +19,9 @@ def test_a_save_that_fails_leaves_the_file_as_it_was(tmp_path, monkeypatch):
         raise OSError(122, "Disk quota exceeded")
 
     monkeypatch.setattr(history.os, "replace", full_disk)
-    with pytest.raises(OSError):
-        PromptHistory(path).add("new")
+    prompts = PromptHistory(path)
+    prompts.add("new")  # must not stop the message from being sent, nor the agents from being closed at exit
+    assert prompts.entries() == ["new", "kept"]
     assert json.loads(path.read_text()) == ["kept"]
 
 
@@ -32,6 +30,6 @@ def test_prompts_kept_at_the_old_place_are_found(tmp_path, monkeypatch):
     old = tmp_path / "old.json"
     old.write_text('["from before"]')
     monkeypatch.setattr(history, "_OLD_PATH", old)
-    prompts = PromptHistory(tmp_path / "new.json")
-    prompts.add("new")
-    assert PromptHistory(tmp_path / "new.json").entries() == ["new", "from before"]
+    monkeypatch.setattr(history, "_DEFAULT_PATH", tmp_path / "new.json")
+    PromptHistory().add("new")
+    assert PromptHistory().entries() == ["new", "from before"]

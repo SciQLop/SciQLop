@@ -492,6 +492,8 @@ class ChatInput(QTextEdit):
 
     def set_payload(self, message: Message) -> None:
         self._pending_images = list(message.images)
+        self._history_index = -1
+        self._draft = ""
         self.setPlainText(" ".join([message.text, *map(self._image_mark, message.images)]).strip())
         self.moveCursor(QTextCursor.MoveOperation.End)
 

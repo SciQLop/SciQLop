@@ -7,7 +7,10 @@ from pathlib import Path
 from typing import List
 
 from SciQLop.components.command_palette.backend.fuzzy import fuzzy_score
+from SciQLop.components.sciqlop_logging import getLogger
 from SciQLop.components.settings.backend.entry import SCIQLOP_CONFIG_DIR
+
+log = getLogger(__name__)
 
 _DEFAULT_PATH = Path(SCIQLOP_CONFIG_DIR) / "agent_prompt_history.json"
 _OLD_PATH = Path("~/.config/sciqlop/agent_prompt_history.json").expanduser()  # not the settings folder on macOS
@@ -15,8 +18,9 @@ _MAX_ENTRIES = 200
 
 
 class PromptHistory:
-    def __init__(self, path: Path = _DEFAULT_PATH, max_size: int = _MAX_ENTRIES):
-        self._path = path
+    def __init__(self, path: Path | None = None, max_size: int = _MAX_ENTRIES):
+        self._path = path or _DEFAULT_PATH
+        self._older = _OLD_PATH if path is None else self._path
         self._max_size = max_size
         self._entries: list[str] | None = None
 
@@ -28,7 +32,7 @@ class PromptHistory:
         if self._entries is not None:
             return self._entries
         self._entries = []
-        saved = self._path if self._path.exists() else _OLD_PATH
+        saved = self._path if self._path.exists() else self._older
         if saved.exists():
             try:
                 with open(saved) as f:
@@ -40,10 +44,13 @@ class PromptHistory:
         return self._entries
 
     def _save(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
         fresh = self._path.with_suffix(".tmp")
-        fresh.write_text(json.dumps(self._load()))
-        os.replace(fresh, self._path)
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            fresh.write_text(json.dumps(self._load()))
+            os.replace(fresh, self._path)
+        except OSError as error:
+            log.warning("the prompt history could not be saved: %r", error)
 
     def add(self, prompt: str) -> None:
         prompt = prompt.strip()
