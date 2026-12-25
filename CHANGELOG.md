@@ -49,6 +49,8 @@
 
 ### Fixes before the release
 
+- Drop-down lists with many entries open at once. Filling one of 1000 entries froze the window for 2 s, 5000 for a minute. A very long entry, such as a catalogue's path, now widens the list that opens and no longer the whole panel.
+- `catalogs.list()` stays fast with many projects.
 - **The guided tour is redone.** It now goes from a first plot to a first event: search a product and plot it, move through time, add a second one from the tree, change the look and export, create an event, go from event to event. Next always leads somewhere: it creates the panel or plots the example for you when you only want to read. The card no longer covers what it talks about, and the tour closes the side panels it opened. "Take a tour" starts it directly.
 - Side panels open again when the mouse rests on their icon, and close when it leaves. This also applies to a panel opened with a click: use its pin to keep it open.
 - Guides: two new ones, "Search a product and plot it" (also behind "Show me how" on an empty panel) and "Save a panel as an image or as code". The others show the products, menus and icons SciQLop really has, and the list shows its titles in full.

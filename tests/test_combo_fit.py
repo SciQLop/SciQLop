@@ -21,7 +21,7 @@ def test_fit_combo_refits_when_items_change_later(qtbot):
     fit_combo_to_content(combo)
     combo.clear()
     combo.addItems(["a much much much longer item text than before"])
-    assert _fits(combo)
+    qtbot.waitUntil(lambda: _fits(combo))
 
 
 def test_add_attribute_dialog_type_combo_fits(qtbot, qapp):
@@ -53,4 +53,49 @@ def test_every_combobox_fits_without_calling_the_helper(qtbot):
     qtbot.waitUntil(lambda: _fits(combo))
     combo.clear()
     combo.addItems(["an even longer item, added after the combo was shown and polished"])
-    assert _fits(combo)
+    qtbot.waitUntil(lambda: _fits(combo))
+
+
+def _shown_combo(qtbot):
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    host = QWidget()
+    qtbot.addWidget(host)
+    combo = QComboBox()
+    QVBoxLayout(host).addWidget(combo)
+    host.show()
+    return host, combo
+
+
+def test_filling_a_shown_combo_measures_its_items_once(qtbot, monkeypatch):
+    """Item by item, a list of 1000 froze the window for 2 s: every new item measured all the others."""
+    import SciQLop.core.ui as ui
+    _host, combo = _shown_combo(qtbot)
+    refits = []
+    measure = ui._refit_combo
+    monkeypatch.setattr(ui, "_refit_combo", lambda c: (refits.append(c), measure(c)))
+    for i in range(50):
+        combo.addItem(f"a fairly long item {i}")
+    qtbot.waitUntil(lambda: _fits(combo))
+    assert len(refits) == 1
+
+
+def test_a_very_long_item_widens_the_popup_not_the_form(qtbot):
+    from SciQLop.core.ui import Metrics
+    _host, combo = _shown_combo(qtbot)
+    combo.addItem("a long path " * 12)
+    needed = _widest_text(combo)
+    qtbot.waitUntil(lambda: combo.view().minimumWidth() >= needed)
+    assert combo.minimumWidth() <= Metrics.em(40) < needed
+    combo.clear()
+    combo.addItem("short")
+    qtbot.waitUntil(lambda: combo.view().minimumWidth() == 0)
+    assert combo.minimumWidth() < Metrics.em(20)
+
+
+def test_a_combo_told_to_stay_small_does(qtbot):
+    _host, combo = _shown_combo(qtbot)
+    combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    combo.setMinimumWidth(0)
+    combo.addItem("an item much longer than what the widget may take")
+    qtbot.waitUntil(lambda: combo.view().minimumWidth() > _widest_text(combo))
+    assert combo.minimumWidth() == 0

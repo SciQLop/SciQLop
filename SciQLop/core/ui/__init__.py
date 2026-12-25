@@ -1,5 +1,6 @@
+import shiboken6
 from PySide6.QtWidgets import QFrame, QWidget, QSizePolicy, QLabel, QVBoxLayout, QApplication, QComboBox, QProxyStyle
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, QTimer
 from PySide6.QtGui import QFontMetrics
 
 from .tree_view import TreeView
@@ -102,6 +103,8 @@ def expand_size(size: QSize, horizontal: int, vertical: int) -> QSize:
 
 
 _FITTED = "sciqlop_fitted_to_content"
+_WIDE_POPUP = "sciqlop_wide_popup"
+_MAX_COMBO_EM = 40  # a longer item (a catalogue's path) widens the popup only, not the form
 
 
 def fit_combo_to_content(combo: QComboBox) -> None:
@@ -114,9 +117,16 @@ def fit_combo_to_content(combo: QComboBox) -> None:
     if combo.property(_FITTED):
         return
     combo.setProperty(_FITTED, True)
+    _refit_after_changes(combo)
+
+
+def _refit_after_changes(combo: QComboBox) -> None:
+    """Once per burst of changes: measuring at each added item froze long lists."""
+    refit = QTimer(combo, singleShot=True, interval=0)
+    refit.timeout.connect(lambda: _refit_combo(combo))
     model = combo.model()
     for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset, model.dataChanged):
-        signal.connect(lambda *_, c=combo: _refit_combo(c))
+        signal.connect(lambda *_: shiboken6.isValid(refit) and refit.start())
 
 
 class ComboFitStyle(QProxyStyle):
@@ -133,8 +143,20 @@ def _refit_combo(combo: QComboBox) -> None:
     widest = max((fm.horizontalAdvance(combo.itemText(i))
                   for i in range(combo.count())), default=0)
     # account for icon, dropdown arrow, and frame margins
-    padding = combo.iconSize().width() + Metrics.em(3)
-    combo.setMinimumWidth(widest + padding)
+    needed = widest + combo.iconSize().width() + Metrics.em(3)
+    if combo.sizeAdjustPolicy() == QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon:
+        _fit_popup(combo, needed)
+        return
+    ceiling = Metrics.em(_MAX_COMBO_EM)
+    combo.setMinimumWidth(min(needed, ceiling))
+    _fit_popup(combo, needed if needed > ceiling else 0)
+
+
+def _fit_popup(combo: QComboBox, width: int) -> None:
+    if not width and not combo.property(_WIDE_POPUP):
+        return  # combo.view() would create a popup nobody opened yet
+    combo.setProperty(_WIDE_POPUP, bool(width))
+    combo.view().setMinimumWidth(min(width, combo.screen().availableGeometry().width()))
 
 
 def increase_font_size(label: QLabel, factor: float = 1.2) -> QLabel:
