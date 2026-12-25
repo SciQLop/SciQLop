@@ -8,7 +8,7 @@ from SciQLopPlots import ProductsModelNodeType
 
 
 def _visible_names(overlay):
-    model = overlay._filter_model
+    model = overlay._search._filter_model
     return [model.data(model.index(i, 0)) for i in range(model.rowCount())]
 
 
@@ -141,41 +141,41 @@ class TestTimeSyncPanelOverlay:
 class TestProductSearchOverlaySmartSearch:
     def test_smart_search_scores_applied_when_enabled(self, qtbot):
         from SciQLop.components.plotting.ui.product_search_overlay import ProductSearchOverlay
-        import SciQLop.components.plotting.ui.product_search_overlay as overlay_mod
+        import SciQLop.components.products.search as search_mod
 
         overlay = ProductSearchOverlay()
         qtbot.addWidget(overlay)
-        overlay._filter_model = MagicMock()
+        overlay._search._filter_model = MagicMock()
 
-        with patch.object(overlay_mod.smart_search, "is_enabled", return_value=True), \
-             patch.object(overlay_mod.smart_search, "query", return_value={"a": 99.0}) as mock_query:
+        with patch.object(search_mod.smart_search, "is_enabled", return_value=True), \
+             patch.object(search_mod.smart_search, "query", return_value={"a": 99.0}) as mock_query:
             overlay._search_box.setText("mms fgm")
-            qtbot.wait(overlay._debounce.interval() + 50)
+            qtbot.wait(overlay._search._debounce.interval() + 50)
             # Wait on the *final* observable effect (set_external_scores), not on
             # mock_query.called -- Mock sets .called synchronously the instant
             # query() is invoked, before the worker thread has even reached the
             # emit_ready() line, so waiting on .called alone would race the
             # queued cross-thread signal delivery.
-            qtbot.waitUntil(lambda: overlay._filter_model.set_external_scores.called, timeout=2000)
+            qtbot.waitUntil(lambda: overlay._search._filter_model.set_external_scores.called, timeout=2000)
 
         mock_query.assert_called_once_with("products", "mms fgm")
-        overlay._filter_model.set_external_scores.assert_called_once_with("smart_search", {"a": 99.0})
+        overlay._search._filter_model.set_external_scores.assert_called_once_with("smart_search", {"a": 99.0})
 
     def test_smart_search_not_queried_when_disabled(self, qtbot):
         from SciQLop.components.plotting.ui.product_search_overlay import ProductSearchOverlay
-        import SciQLop.components.plotting.ui.product_search_overlay as overlay_mod
+        import SciQLop.components.products.search as search_mod
 
         overlay = ProductSearchOverlay()
         qtbot.addWidget(overlay)
-        overlay._filter_model = MagicMock()
+        overlay._search._filter_model = MagicMock()
 
-        with patch.object(overlay_mod.smart_search, "is_enabled", return_value=False), \
-             patch.object(overlay_mod.smart_search, "query") as mock_query:
+        with patch.object(search_mod.smart_search, "is_enabled", return_value=False), \
+             patch.object(search_mod.smart_search, "query") as mock_query:
             overlay._search_box.setText("mms fgm")
-            qtbot.wait(overlay._debounce.interval() + 50)
+            qtbot.wait(overlay._search._debounce.interval() + 50)
 
         mock_query.assert_not_called()
-        overlay._filter_model.set_external_scores.assert_not_called()
+        overlay._search._filter_model.set_external_scores.assert_not_called()
 
     def test_apply_smart_search_scores_calls_real_binding_signature(self, qtbot):
         # Regression test: SciQLopPlots 0.31.0 generalized set_external_scores()
@@ -188,7 +188,7 @@ class TestProductSearchOverlaySmartSearch:
         overlay = ProductSearchOverlay()
         qtbot.addWidget(overlay)
 
-        overlay._apply_smart_search_scores(0, {})
+        overlay._search._apply_smart_search_scores(0, {})
 
     def test_smart_search_scores_actually_surface_matches(self, qtbot):
         # Regression: SciQLopPlots 0.31.0 defaults every named external
@@ -216,8 +216,8 @@ class TestProductSearchOverlaySmartSearch:
 
         overlay = ProductSearchOverlay()
         qtbot.addWidget(overlay)
-        overlay._apply_smart_search_scores(0, {path_key: 100.0})
-        overlay._filter_model.set_query(QueryParser.parse("magnetic field"))
+        overlay._search._apply_smart_search_scores(0, {path_key: 100.0})
+        overlay._search._filter_model.set_query(QueryParser.parse("magnetic field"))
         _wait_until_visible(qtbot, overlay, "acronym_only")
         assert "acronym_only" in _visible_names(overlay)
 
@@ -235,7 +235,6 @@ class TestProductSearchOverlaySmartSearch:
         # (smart_search as the sole authority once it has an opinion) fixes
         # this: a leaf with NO smart_search score is excluded outright
         # instead of competing via its native score.
-        import SciQLop.components.plotting.ui.product_search_overlay as overlay_mod
         from SciQLop.components.plotting.ui.product_search_overlay import ProductSearchOverlay
         from SciQLopPlots import (
             ProductsModel, ProductsModelNode, ProductsModelNodeType,
@@ -262,8 +261,8 @@ class TestProductSearchOverlaySmartSearch:
 
         overlay = ProductSearchOverlay()
         qtbot.addWidget(overlay)
-        overlay._apply_smart_search_scores(0, {target_key: 100.0})
-        overlay._filter_model.set_query(QueryParser.parse(f"{token} magnetic field spacecraft"))
+        overlay._search._apply_smart_search_scores(0, {target_key: 100.0})
+        overlay._search._filter_model.set_query(QueryParser.parse(f"{token} magnetic field spacecraft"))
         _wait_until_visible(qtbot, overlay, "smart_target")
         names = _visible_names(overlay)
         assert "smart_target" in names
@@ -272,11 +271,11 @@ class TestProductSearchOverlaySmartSearch:
     def test_smart_search_scores_not_applied_when_overlay_destroyed(self, qtbot):
         from PySide6.QtCore import QThreadPool
         from SciQLop.components.plotting.ui.product_search_overlay import ProductSearchOverlay
-        import SciQLop.components.plotting.ui.product_search_overlay as overlay_mod
+        import SciQLop.components.products.search as search_mod
 
         overlay = ProductSearchOverlay()
         qtbot.addWidget(overlay)
-        overlay._filter_model = MagicMock()
+        overlay._search._filter_model = MagicMock()
 
         # Run the QRunnable synchronously on this thread instead of a real
         # worker thread, so we can assert directly that its run() body never
@@ -292,16 +291,16 @@ class TestProductSearchOverlaySmartSearch:
             except Exception as exc:
                 errors.append(exc)
 
-        with patch.object(overlay_mod.smart_search, "is_enabled", return_value=True), \
-             patch.object(overlay_mod.smart_search, "query", return_value={"a": 99.0}) as mock_query, \
-             patch.object(overlay_mod.shiboken6, "isValid", return_value=False), \
+        with patch.object(search_mod.smart_search, "is_enabled", return_value=True), \
+             patch.object(search_mod.smart_search, "query", return_value={"a": 99.0}) as mock_query, \
+             patch.object(search_mod.shiboken6, "isValid", return_value=False), \
              patch.object(QThreadPool.globalInstance(), "start", side_effect=run_inline):
             overlay._search_box.setText("mms fgm")
-            qtbot.wait(overlay._debounce.interval() + 50)
+            qtbot.wait(overlay._search._debounce.interval() + 50)
 
         assert errors == []
         mock_query.assert_called_once_with("products", "mms fgm")
-        overlay._filter_model.set_external_scores.assert_not_called()
+        overlay._search._filter_model.set_external_scores.assert_not_called()
 
     def test_rapid_edits_while_busy_coalesce_to_only_the_latest(self, qtbot):
         # Real bug report: editing a query quickly enough to space edits
@@ -321,7 +320,7 @@ class TestProductSearchOverlaySmartSearch:
         # (both files shared the identical bug).
         from PySide6.QtCore import QThreadPool, QCoreApplication
         from SciQLop.components.plotting.ui.product_search_overlay import ProductSearchOverlay
-        import SciQLop.components.plotting.ui.product_search_overlay as overlay_mod
+        import SciQLop.components.products.search as search_mod
         from SciQLopPlots import ProductsModel, ProductsModelNode, ProductsModelNodeType, ParameterType
 
         token = uuid.uuid4().hex[:8]
@@ -350,17 +349,17 @@ class TestProductSearchOverlaySmartSearch:
             queried_texts.append(text)
             return responses[text]
 
-        with patch.object(overlay_mod.smart_search, "is_enabled", return_value=True), \
-             patch.object(overlay_mod.smart_search, "query", side_effect=fake_query), \
+        with patch.object(search_mod.smart_search, "is_enabled", return_value=True), \
+             patch.object(search_mod.smart_search, "query", side_effect=fake_query), \
              patch.object(QThreadPool.globalInstance(), "start", side_effect=lambda r: queued.append(r)):
             overlay._search_box.setText("aa")
-            qtbot.wait(overlay._debounce.interval() + 50)
+            qtbot.wait(overlay._search._debounce.interval() + 50)
             assert len(queued) == 1  # first dispatch goes out immediately
 
             overlay._search_box.setText("aab")
-            qtbot.wait(overlay._debounce.interval() + 50)
+            qtbot.wait(overlay._search._debounce.interval() + 50)
             overlay._search_box.setText("aabc")
-            qtbot.wait(overlay._debounce.interval() + 50)
+            qtbot.wait(overlay._search._debounce.interval() + 50)
             assert len(queued) == 1  # "aab"/"aabc" coalesced into pending, no new dispatch yet
 
             queued[0].run()  # the in-flight "aa" query finishes
@@ -380,22 +379,22 @@ class TestProductSearchOverlaySmartSearch:
         # active.
         from PySide6.QtCore import QThreadPool
         from SciQLop.components.plotting.ui.product_search_overlay import ProductSearchOverlay
-        import SciQLop.components.plotting.ui.product_search_overlay as overlay_mod
+        import SciQLop.components.products.search as search_mod
 
         overlay = ProductSearchOverlay()
         qtbot.addWidget(overlay)
-        overlay._filter_model = MagicMock()
+        overlay._search._filter_model = MagicMock()
 
         queued = []
-        with patch.object(overlay_mod.smart_search, "is_enabled", return_value=True), \
-             patch.object(overlay_mod.smart_search, "query", return_value={"a": 99.0}), \
+        with patch.object(search_mod.smart_search, "is_enabled", return_value=True), \
+             patch.object(search_mod.smart_search, "query", return_value={"a": 99.0}), \
              patch.object(QThreadPool.globalInstance(), "start", side_effect=lambda r: queued.append(r)):
             overlay._search_box.setText("magnetic field")
-            qtbot.wait(overlay._debounce.interval() + 50)
+            qtbot.wait(overlay._search._debounce.interval() + 50)
             assert len(queued) == 1
 
             overlay._search_box.setText("")
 
             queued[0].run()  # the now-superseded (cleared) query finishes late
 
-        overlay._filter_model.set_external_scores.assert_not_called()
+        overlay._search._filter_model.set_external_scores.assert_not_called()
