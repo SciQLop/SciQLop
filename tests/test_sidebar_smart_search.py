@@ -229,6 +229,37 @@ class TestSidebarSmartSearchWiring:
         assert queried_texts == ["a", "abc"]  # "ab" was superseded before ever being queried
         _wait_until_filtered(qtbot, view, shown="final_leaf", hidden="mid_leaf")
 
+    def test_scores_arriving_while_the_list_fills_still_filter_it(self, qtbot):
+        # SciQLopPlots 0.53.1 kept what was listed before the scores came, matching or not.
+        def leaf(name):
+            return ProductsModelNode(name, "test", {"description": "unrelated"},
+                                     ProductsModelNodeType.PARAMETER, ParameterType.Scalar)
+        model = ProductsModel.instance()
+        root = ProductsModelNode(f"LateScoresRoot_{uuid.uuid4().hex[:8]}")
+        good = leaf("abc_good")
+        for node in (*(leaf(f"abc_{i}") for i in range(30000)), good):
+            root.add_child(node)
+        model.add_node([], root)
+        good_key = " ".join(good.path())
+
+        view = ProductsView()
+        qtbot.addWidget(view)
+        mod.setup_sidebar_smart_search(view)
+        queued = []
+        with patch.object(mod.smart_search, "is_enabled", return_value=True), \
+             patch.object(mod.smart_search, "query", return_value={good_key: 100.0}), \
+             patch.object(QThreadPool.globalInstance(), "start", side_effect=queued.append):
+            view.findChild(QTextEdit).setPlainText("abc")
+            listed = _list_view_model(view)
+            while not (queued and listed.rowCount()):
+                QCoreApplication.processEvents()
+            assert "abc_good" not in _visible_names(listed)  # still filling
+            queued[0].run()
+        try:
+            qtbot.waitUntil(lambda: _visible_names(listed) == ["abc_good"], timeout=10000)
+        finally:
+            model.remove_node(root.path())
+
     def test_clearing_query_while_in_flight_discards_the_stale_result(self, qtbot):
         # If the query is cleared (e.g. user deletes all text) while a
         # smart search request is still in flight, the eventually-arriving
