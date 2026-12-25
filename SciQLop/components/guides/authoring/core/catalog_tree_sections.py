@@ -108,9 +108,9 @@ def section_block(i):
 ROWS = "".join(section_block(i) for i in range(3))
 
 BODY = f"""{kit.window(P, active="catalogue", tab_class="tabhot a")}
-{kit.panel_frame(x=252, title_x=258)}
-{kit.static_plot(268, 104, 400, {"bx": "c1", "by": "c2", "bz": "c3"})}
-{kit.static_plot(268, 214, 400, {"density": "c3"})}
+{kit.panel_frame()}
+{kit.static_plot(76, 104, 592, {"bx": "c1", "by": "c2", "bz": "c3"})}
+{kit.static_plot(76, 214, 592, {"density": "c3"})}
 {kit.time_pill(474)}
 {kit.pane(kit.ui("Catalogs"), ROWS, hot_y=None, pane_class="pane a")}
 {kit.strip("catalogue", "tabhot a")}

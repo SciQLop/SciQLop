@@ -65,8 +65,7 @@ BODY = f"""{kit.window(P)}
   <line x1="124" y1="84" x2="170" y2="84" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></g>
 <rect x="60" y="96" width="624" height="226" rx="10" fill="none" stroke="var(--line)"/>
 <g class="old a">{kit.static_plot(76, 104, 592, {"bx": "c1", "by": "c2", "bz": "c3"})}{kit.static_plot(76, 214, 592, {"density": "c3"})}</g>
-<g class="new a"><rect x="76" y="112" width="592" height="194" rx="8" fill="none" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="5 5"/>
-  <text x="372" y="214" text-anchor="middle" class="dim" style="font-size:13px">{kit.ui("Add a product to this panel")}</text></g>
+<g class="new a">{kit.empty_panel(372)}</g>
 {kit.time_pill(474)}
 {PALETTE}
 <g transform="translate({X + W - 8} {Y - 14})">{kit.keycap("Ctrl+K", cls="ctrlk a")}</g>

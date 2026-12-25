@@ -90,8 +90,9 @@ CORE_GUIDES = (
           "Each event on the plots takes the colour of its value.",
           ("catalog", "event", "color", "colour", "attribute", "rating", "colormap")),
     _core("write-a-virtual-product", "Write a virtual product",
-          "In a notebook, run a cell that starts with %%vp and defines a function of start and stop. The function "
-          "becomes a product in the Products pane, under its own name: drag it onto a panel to plot it.",
+          "Tools → Open JupyterLab opens notebooks in a tab beside your panels. Run a cell that starts with %%vp and "
+          "defines a function of start and stop: it becomes a product in the Products pane, under its own name. Go back "
+          "to a panel and drag it there to plot it.",
           ("virtual", "product", "vp", "%%vp", "notebook", "function", "magic")),
     _core("tune-a-virtual-product", "Change a virtual product's inputs",
           "Open the Properties pane with its icon on the left edge and pick the curve. Each keyword argument with a "

@@ -168,6 +168,27 @@ PRODUCT_TREE = ("speasy", "amda", "Parameters", "ACE", "MFI", "final / prelim")
 PRODUCTS = ("|b|", "b_gse", "b_gsm")
 
 
+# The virtual product of the two guides about them. tests/test_guides.py runs this cell.
+VP_NAME, VP_CYCLES = "tunable_sine", 6      # waves over the 3 h the guides show
+VP_CELL = """%%vp
+import numpy as np
+
+def tunable_sine(start: float, stop: float, period: float = 1800.0,
+                 amplitude: float = 1.0) -> Scalar["signal"]:
+    t = np.arange(start, stop, 10.0)
+    return t, amplitude * np.sin(2 * np.pi * t / period)"""
+
+
+def wave_plot(cycles: int, cls: str = "") -> str:
+    """The curve of VP_CELL alone in a panel, `cycles` waves from edge to edge."""
+    points = " ".join(f"{76 + i / 240 * 592:.1f},{209 - 74 * math.sin(i / 240 * cycles * math.tau):.1f}" for i in range(241))
+    return f'<g class="{cls}">{trace(points, "c1", "solid")}</g>'
+
+
+WAVE_FRAME = ('<rect x="76" y="109" width="592" height="200" rx="3" fill="none" stroke="var(--line)"/>'
+              '<line x1="84" y1="209" x2="660" y2="209" stroke="var(--line)" stroke-dasharray="2 4"/>')
+
+
 def product_tree(dragged: str) -> tuple[str, float]:
     """The tree open down to the example products, and the row (y) of the one the guide drags."""
     row_y = lambda i: 106 + 26 * i

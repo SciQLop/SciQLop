@@ -1,6 +1,7 @@
 """Gesture guides: every guide plays in Qt's SVG renderer with the theme's colours, is reachable from
 Help, the palette and a "?" button, and a plugin can add its own."""
 from .fixtures import *
+import html
 import re
 from pathlib import Path
 
@@ -190,3 +191,26 @@ def get_guide_file(name: str) -> str:
 
 def test_an_empty_panel_answers_with_its_search_box(guides):
     assert guide_for("panel.empty").id == "sciqlop.search-and-plot"
+
+
+def test_the_cell_a_guide_shows_can_be_run_and_draws_the_curve_shown():
+    """The cell once drawn used numpy without importing it: copied from the guide, it plotted an error."""
+    import numpy as np
+    from SciQLop.components.guides.authoring.kit import VP_CELL, VP_CYCLES, VP_NAME
+    from SciQLop.user_api.virtual_products.types import Scalar
+    svg = get_guide_file("write-a-virtual-product")
+    assert all(f">{html.escape(line.strip(), quote=False)}</text>" in svg for line in VP_CELL.splitlines() if line.strip())
+    magic, code = VP_CELL.split("\n", 1)
+    assert magic == "%%vp"
+    namespace = {"Scalar": Scalar}
+    exec(code, namespace)
+    times, values = namespace[VP_NAME](0.0, 3 * 3600.0)
+    assert int(np.sum(np.diff(np.signbit(values[1:])) != 0)) in (2 * VP_CYCLES - 1, 2 * VP_CYCLES)
+
+
+@pytest.mark.parametrize("guide", CORE_GUIDES, ids=lambda g: g.id)
+def test_a_pane_slides_over_the_panel_and_never_fills_a_blank(guide):
+    """A closed pane leaves no empty column beside the panel: the panel starts at the icon strip."""
+    svg = guide.path.read_text(encoding="utf-8")
+    if 'class="pane a"' in svg:
+        assert '<rect x="60" y="96" width="624"' in svg, "draw the panel with kit.panel_frame()"

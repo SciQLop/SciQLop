@@ -13,7 +13,7 @@ Short looping animations that each teach one SciQLop manipulation, drawn as a si
 | `jump-to-an-event.svg` | Catalog mode Jump: pick an event in the list, the panel goes to it. |
 | `edit-an-event.svg` | In Edit mode: drag an edge to resize, the middle to move, right-click to delete. |
 | `color-events-by-attribute.svg` | Right-click a catalog, Color by…, pick an attribute: each event takes the colour of its value. |
-| `write-a-virtual-product.svg` | Run a `%%vp` cell, then drag the new product from the Products pane onto a panel. |
+| `write-a-virtual-product.svg` | Run a `%%vp` cell in the JupyterLab tab, go back to a panel, then drag the new product from the Products pane onto it. |
 | `tune-a-virtual-product.svg` | Properties pane, pick the curve, change one of its Adjustable inputs: the curve follows. |
 | `command-palette.svg` | Ctrl+K, type a few letters, Enter: here New plot panel. |
 | `plot-keys-and-wheel.svg` | Wheel moves in time, Ctrl+wheel zooms, the wheel on an axis zooms it; click, then M fits. |
