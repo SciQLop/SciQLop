@@ -34,17 +34,25 @@ def _visible_names(model):
     return [model.data(model.index(i, 0)) for i in range(model.rowCount())]
 
 
+def _listed(view):
+    """The names listed once the scores apply: before that the list can hold every product of the
+    shared main window, too many to read at each turn of a wait."""
+    model = _list_view_model(view)
+    return _visible_names(model) if model.rowCount() < 100 else []
+
+
 def _wait_until_visible(qtbot, view, name):
     """The flat filter model rebuilds incrementally; with the shared main
     window's real product inventory loaded, a fixed number of event-loop
-    pumps is not enough for a synthetic leaf to show up."""
-    qtbot.waitUntil(lambda: name in _visible_names(_list_view_model(view)), timeout=10000)
+    pumps is not enough for a synthetic leaf to show up. Search for a rare word:
+    a common one takes over 10 s on a busy CI machine."""
+    qtbot.waitUntil(lambda: name in _listed(view), timeout=10000)
 
 
 def _wait_until_filtered(qtbot, view, shown, hidden):
     """Before the filter is applied everything is listed, *shown* and *hidden* alike."""
     def filtered():
-        names = _visible_names(_list_view_model(view))
+        names = _listed(view)
         return shown in names and hidden not in names
     qtbot.waitUntil(filtered, timeout=10000)
 
@@ -68,12 +76,11 @@ class TestSidebarSmartSearchWiring:
         with patch.object(mod.smart_search, "is_enabled", return_value=True), \
              patch.object(mod.smart_search, "query",
                            return_value={path_key: 100.0}) as mock_query:
-            view.findChild(QTextEdit).setPlainText("magnetic field")
+            view.findChild(QTextEdit).setPlainText(token)
             _flush(qtbot)
 
-        mock_query.assert_called_once_with("products", "magnetic field")
+        mock_query.assert_called_once_with("products", token)
         _wait_until_visible(qtbot, view, "acronym_only")
-        assert "acronym_only" in _visible_names(_list_view_model(view))
 
     def test_scores_use_override_not_max(self, qtbot):
         # Regression, found live 2026-07-21: "MMS spacecraft 1 magnetic
@@ -92,10 +99,10 @@ class TestSidebarSmartSearchWiring:
         model = ProductsModel.instance()
         root = ProductsModelNode(f"SidebarOverrideRoot_{token}")
         native_best = ProductsModelNode(
-            "native_best", "test", {"description": f"{token} magnetic field spacecraft"},
+            "native_best", "test", {"description": token},
             ProductsModelNodeType.PARAMETER, ParameterType.Scalar)
         target = ProductsModelNode(
-            "smart_target", "test", {"description": f"{token} totally unrelated text"},
+            "smart_target", "test", {"description": "totally unrelated text"},
             ProductsModelNodeType.PARAMETER, ParameterType.Scalar)
         root.add_child(native_best)
         root.add_child(target)
@@ -108,7 +115,7 @@ class TestSidebarSmartSearchWiring:
 
         with patch.object(mod.smart_search, "is_enabled", return_value=True), \
              patch.object(mod.smart_search, "query", return_value={target_key: 100.0}):
-            view.findChild(QTextEdit).setPlainText(f"{token} magnetic field spacecraft")
+            view.findChild(QTextEdit).setPlainText(token)
             _flush(qtbot)
 
         _wait_until_filtered(qtbot, view, shown="smart_target", hidden="native_best")
