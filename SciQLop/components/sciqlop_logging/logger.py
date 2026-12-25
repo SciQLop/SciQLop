@@ -2,8 +2,7 @@ from PySide6.QtCore import QObject, Signal, Slot, Qt
 import logging
 import os
 import sys
-from typing import AnyStr, Union
-from inspect import getframeinfo, stack
+from typing import AnyStr, Tuple, Union
 
 from .formatter import SciQlopFormatter
 
@@ -57,6 +56,15 @@ def _to_session_log(line: str) -> None:
             pass
 
 
+def _caller() -> Tuple[str, int]:
+    """File and line of the code that logged. From the frames: inspect.stack() reads the source of every
+    function on the stack, which took 7 ms for each line logged."""
+    frame = sys._getframe(1)
+    while frame.f_code.co_filename == __file__ and frame.f_back is not None:
+        frame = frame.f_back
+    return frame.f_code.co_filename, frame.f_lineno
+
+
 def listen_sciqlop_logger(callback):
     _stdout.new_line.connect(callback)
 
@@ -106,12 +114,7 @@ class SciQLopLogger(QObject):
             self.log(logging.CRITICAL, msg, *args, **kwargs)
 
     def log(self, level, msg, *args, **kwargs):
-        for i in range(3):
-            caller = getframeinfo(stack()[i][0])
-            if caller.filename != __file__:
-                break
-        lineno = caller.lineno
-        filename = caller.filename
+        filename, lineno = _caller()
         line = self._formater.format(
             logging.makeLogRecord(
                 {

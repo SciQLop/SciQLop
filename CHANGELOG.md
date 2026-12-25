@@ -106,6 +106,7 @@
 - The Logs pane takes its background and text colour from the theme; it was white with yellow text. Lines no longer repeat the level, and the source file and line number show only in debug mode. The session log file is unchanged.
 - Guides: seven short animations that each show one manipulation in a simplified window (add a panel and set its time range, plot a product, choose where a dropped product goes, show a catalog, create an event, go from event to event, resize or delete an event). They are under Help › Guides and in the command palette as "Guide: …". The welcome page has a "Watch the guides" card. An empty panel offers "Show me how", and a "?" next to a panel's Catalog mode box opens the guide for the current mode. They take the colours of the current theme and need no web view.
 - Plugins can add guides: `register_guide(Guide(id, title, caption, path, keywords, contexts))` from `SciQLop.components.guides.registry` (extension point `sciqlop.guides`), and place a `GuideButton(context)` in their own widgets. The drawing kit is `SciQLop.components.guides.authoring`, and the bundled agent skill `sciqlop-gesture-guides` explains how to make one. Provisional, like the rest of the plugin API.
+- Each line SciQLop writes to its log no longer holds the window up for about 7 ms: opening and closing panels, and anything else that logs several lines, is a little quicker.
 
 ### Agent chat
 
