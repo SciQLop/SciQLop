@@ -100,7 +100,7 @@ def test_session_menu_offers_delete_and_emits_the_id(qtbot):
     p.session_delete_requested.connect(deleted.append)
     menu = p.session_menu(p._tree.topLevelItem(1).child(1))  # "Plain", id b
     labels = [a.text() for a in menu.actions() if a.text()]
-    assert labels[-1] == "Delete session…"
+    assert labels[-1] == "Delete…"
     menu.actions()[-1].trigger()
     assert deleted == ["b"]
 
@@ -110,7 +110,7 @@ def test_session_menu_omits_delete_when_backend_cannot_delete(qtbot):
     p.set_groups(_groups(), can_delete=False)
     menu = p.session_menu(p._tree.topLevelItem(1).child(1))  # "Plain", id b
     labels = [a.text() for a in menu.actions() if a.text()]
-    assert "Delete session…" not in labels
+    assert "Delete…" not in labels
 
 
 def test_session_menu_restores_delete_when_can_delete_flips_back(qtbot):
@@ -121,7 +121,7 @@ def test_session_menu_restores_delete_when_can_delete_flips_back(qtbot):
     p.set_groups(_groups(), can_delete=True)
     menu = p.session_menu(p._tree.topLevelItem(1).child(1))
     labels = [a.text() for a in menu.actions() if a.text()]
-    assert "Delete session…" in labels
+    assert "Delete…" in labels
 
 
 def test_synthetic_group_collapse_preserved(qtbot):

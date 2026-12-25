@@ -543,14 +543,14 @@ def activate(ctx):
   plugin loaded after it.
 - Read API keys at request time, not in `__init__`.
 - Implement `async aclose()` if your backend holds a process, a server or a connection: SciQLop calls it when it
-  drops the backend (New session after a tool or skill change, a replaced or withdrawn backend). `AcpAgentBackend`
+  drops the backend (New conversation after a tool or skill change, a replaced or withdrawn backend). `AcpAgentBackend`
   already does. Errors are logged, never raised.
 - `register_agent_backend` contributes an `AgentBackendEntry(name, factory)` to `sciqlop.agent_backends`, owned
   by your plugin; withdrawing the plugin removes it. Any thread may call it. The legacy
   `register_agent_backend("Name", factory)` form still works.
 - Registering a name again replaces the backend. A name another plugin registered is taken over with a warning.
   A replacement takes effect for new sessions: the conversation open on that backend keeps its instance until
-  New session.
+  New conversation.
 - The dock follows the extension point: a backend installed later appears in its list without disturbing the
   open conversation. Withdrawing the backend in use cancels its running turn, drops its session and falls back to the first
   available.
@@ -575,7 +575,7 @@ def activate(ctx):
 - `thread=True` runs `call` in a worker thread: only for Qt-free code. Otherwise it runs on the GUI thread.
 - A name already used by a core tool or an earlier contribution is ignored and logged: core tools always win.
 - Sessions get a snapshot. The dock picks up new or withdrawn tools once all plugins have loaded: a chat with no
-  messages yet is rebuilt with them at once, a chat with messages gets them when the user clicks New session. A
+  messages yet is rebuilt with them at once, a chat with messages gets them when the user clicks New conversation. A
   running session calling a withdrawn tool is told it was withdrawn.
 
 ### Skills (`sciqlop.agent_skills`)

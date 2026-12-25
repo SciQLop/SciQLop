@@ -131,3 +131,13 @@ def test_end_to_end_against_consumer_contract(tmp_path):
     for block in [b for delta in ("Hello", " world", ", plotting now.") for b in _feed(stream, _text_chunk(delta))]:
         append_block(message, block)
     assert [b.text for b in message.blocks] == ["Hello world, plotting now."]
+
+
+def test_a_chunk_without_text_is_skipped():
+    from pathlib import Path
+    from acp.schema import AgentMessageChunk, ImageContentBlock
+    from SciQLop.components.agents.acp.stream import AcpStreamTranslator
+    chunk = AgentMessageChunk(session_update="agent_message_chunk",
+                              content=ImageContentBlock(type="image", data="", mime_type="image/png"))
+    blocks = AcpStreamTranslator(Path(".")).feed(chunk)
+    assert not any(getattr(b, "text", "") for b in blocks if b is not None)

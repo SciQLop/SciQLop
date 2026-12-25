@@ -4,7 +4,7 @@ import re as _re
 import sys
 import threading
 import traceback as _traceback
-from typing import Any, Awaitable, Callable, Dict, Optional, Set
+from typing import Any, Awaitable, Callable, Dict, Optional
 
 from jupyqt import EmbeddedJupyter
 from PySide6.QtCore import QObject
@@ -127,7 +127,7 @@ class KernelManager(QObject):
         super().__init__(parent)
         self._jupyter = EmbeddedJupyter()
         self._exec_count = 0
-        self._running_cells: Set[asyncio.Task] = set()  # touched on the kernel's thread only
+        self._running_cells: Dict[asyncio.Task, list] = {}  # with its future; changed on the kernel's thread only
         init_invoker(self._jupyter._invoker)
         register_all_magics(self._jupyter.shell, kernel_poster(self._jupyter.kernel_thread))
         follow_jupyter_namespace(self._jupyter)
@@ -147,30 +147,39 @@ class KernelManager(QObject):
     def push_variables(self, variables: dict):
         self._jupyter.push(variables)
 
-    def interrupt(self) -> None:
-        """Stop the running cell. A KeyboardInterrupt reaches a cell that computes; while a cell awaits, or none
+    def interrupt(self, cell: Optional[concurrent.futures.Future] = None) -> None:
+        """Stop the running cell; of those that await, only *cell* if given. A KeyboardInterrupt reaches a cell that computes; while a cell awaits, or none
         runs, it would end the kernel's own event loop, and the session with it."""
         loop = self._jupyter.kernel_thread.loop
         if loop is None:
             return
-        loop_is_free = threading.Event()
+        loop_is_free, computes = threading.Event(), threading.Event()
 
         def stop_awaiting() -> None:
             loop_is_free.set()
-            for cell in self._running_cells:
-                cell.cancel()
+            if not computes.is_set():
+                for task, future in self._running_cells.items():
+                    if cell is None or cell in future:
+                        task.cancel()  # not the future: what the cell printed so far would be lost
 
         loop.call_soon_threadsafe(stop_awaiting)
         if not loop_is_free.wait(_LOOP_ANSWERS_WITHIN_S):
+            computes.set()
             self._jupyter.interrupt()
 
-    async def _tracked(self, cell: Awaitable[Dict[str, Any]]) -> Dict[str, Any]:
-        task = asyncio.current_task()
-        self._running_cells.add(task)
-        try:
-            return await cell
-        finally:
-            self._running_cells.discard(task)
+    def _schedule(self, cell: Awaitable[Dict[str, Any]], loop) -> concurrent.futures.Future:
+        future: list = []
+
+        async def tracked() -> Dict[str, Any]:
+            task = asyncio.current_task()
+            self._running_cells[task] = future
+            try:
+                return await cell
+            finally:
+                del self._running_cells[task]
+
+        future.append(asyncio.run_coroutine_threadsafe(tracked(), loop))
+        return future[0]
 
     def submit_cell(self, code: str) -> concurrent.futures.Future:
         """Schedule ``code`` on the kernel thread — where cells run — and return a
@@ -182,7 +191,7 @@ class KernelManager(QObject):
         loop = self._jupyter.kernel_thread.loop
         if loop is None:
             raise RuntimeError("kernel thread is not running")
-        return asyncio.run_coroutine_threadsafe(self._tracked(_run_and_capture(self.shell, code)), loop)
+        return self._schedule(_run_and_capture(self.shell, code), loop)
 
     def run_cell_capture(self, code: str, on_start: Optional[Callable[[], None]] = None) -> concurrent.futures.Future:
         """Schedule ``code`` on the kernel thread and return a Future resolving to
@@ -200,7 +209,7 @@ class KernelManager(QObject):
                 on_start()
             return await _run_and_capture_rich(self.shell, code, execution_count)
 
-        return asyncio.run_coroutine_threadsafe(self._tracked(run()), loop)
+        return self._schedule(run(), loop)
 
     def wrap_qt(self, obj):
         return self._jupyter.wrap_qt(obj)

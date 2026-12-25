@@ -74,6 +74,7 @@ class ChatMessage:
     references: tuple = ()  # what the names in a question stand for
     changes: Optional[PanelChanges] = None  # what the answer did to the panels
     undone: str = ""  # its summary, once taken back
+    not_undone: str = ""  # what could not be
 
 
 DEFAULT_ROLE_LABELS = {"user": "You", "assistant": "Assistant", "error": "Error"}

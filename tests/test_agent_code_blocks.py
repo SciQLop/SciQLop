@@ -86,7 +86,7 @@ class _Kernel:
         self.cells.append((code, future, on_start))
         return future
 
-    def interrupt(self):
+    def interrupt(self, _cell):
         self.interrupted += 1
 
 

@@ -71,10 +71,10 @@ class AcpStreamTranslator:
     def feed(self, update) -> List[StreamBlock]:
         if isinstance(update, AgentMessageChunk):
             return [self._switch(TextBlock),
-                    TextBlock(text=update.content.text, complete=False)]
+                    TextBlock(text=getattr(update.content, "text", ""), complete=False)]
         if isinstance(update, AgentThoughtChunk):
             return [self._switch(ThinkingBlock),
-                    ThinkingBlock(text=update.content.text, complete=False)]
+                    ThinkingBlock(text=getattr(update.content, "text", ""), complete=False)]
         if isinstance(update, ToolActivityBlock):  # SciQLop's own word on a call: refused
             return [self._close(), update]
         if isinstance(update, AgentPlanUpdate):

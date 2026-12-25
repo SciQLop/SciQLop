@@ -392,16 +392,20 @@ def _timeseries_model(plot) -> Optional[PlotModel]:
     )
 
 
-def saved_plot(plot) -> Optional[PlotModel]:
+def saved_plot(plot, tell=log.warning) -> Optional[PlotModel]:
+    """None for a plot that can't be made again from what a template holds."""
     from SciQLop.components.plotting.placeholder import placeholder_model
     kept = placeholder_model(plot)
     if kept is not None:
         return kept
     kind = plot_kind_of(plot)
     if kind.id == TIMESERIES:
+        if plot.y_axis() is None:  # a projection made from Python: no plot kind claims it
+            tell("a projection plot is not saved: no plot kind can make it again")
+            return None
         return _timeseries_model(plot)
     if kind.to_config is None:
-        log.warning(f"a {kind.id} plot is not saved: its plot kind has no to_config")
+        tell(f"a {kind.id} plot is not saved: its plot kind has no to_config")
         return None
     try:
         return PlotModel(kind=kind.id, config=kind.to_config(plot))

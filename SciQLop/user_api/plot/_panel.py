@@ -782,16 +782,9 @@ class PlotPanel(GuardedImpl):
         plot). Note that remaining plots slide down: removing index 0 twice
         removes the first *two* plots.
         """
-        from SciQLopPlots import SciQLopPlot
         impl = self._get_impl_or_raise()
         plots = impl.plots()
-        plot_index = _normalize_plot_index(plot_index, len(plots))
-        target_name = plots[plot_index].objectName()
-        for child in impl.findChildren(SciQLopPlot):
-            if child.objectName() == target_name:
-                impl.remove_plot(child)
-                return
-        raise RuntimeError(f"plot at index {plot_index} not found among children")
+        impl.remove_plot(plots[_normalize_plot_index(plot_index, len(plots))])
 
     @property
     @on_main_thread

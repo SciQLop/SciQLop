@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 _PRUNED_DIRS = {
     ".venv", ".venv-b", "venv", ".ipynb_checkpoints", "__pycache__", ".git",
@@ -125,6 +125,71 @@ def _render_outputs(outputs) -> List[str]:
     return lines
 
 
+APPROVED_CODE = "approved_code"  # SciQLop adds it to a call: the tool works on this code or not at all
+_NOT_ALLOWED = "the user did not allow this cell as it is now: it may have changed. Ask again."
+_CELL_BY_NUMBER = ("sciqlop_run_notebook_cell", "sciqlop_delete_notebook_cell")
+
+
+def with_cell_code(tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    """For the user who allows a call: a cell's number says nothing, its code does."""
+    from ..chat.tool_words import bare_name
+    if bare_name(tool) not in _CELL_BY_NUMBER:
+        return arguments
+    given = {name: value for name, value in arguments.items() if name != "code"}  # the agent's word on it is no proof
+    import nbformat
+    try:
+        notebook = nbformat.read(str(_resolve_notebook(str(given["path"]))), as_version=4)
+        index = int(given["index"])
+        return {"code": notebook.cells[index]["source"], **given} if index >= 0 else given
+    except Exception:  # the tool will say what is wrong
+        return given
+
+
+def _refuse_other_code(cell, approved: Optional[str]) -> None:
+    """In the same read as the one it is used from: the file can change at any time."""
+    if approved is not None and cell["source"] != approved:
+        raise RuntimeError(_NOT_ALLOWED)
+
+
+class ApprovedCells:
+    """The user allows the code a question shows. A file can change before the tool reads it again."""
+
+    def __init__(self, allowed_unseen: Callable[[str], bool]):
+        """*allowed_unseen*: whether this tool may run without a question."""
+        self._allowed_unseen = allowed_unseen
+        self._shown: Dict[tuple, list] = {}
+
+    @staticmethod
+    def _key(tool: str, arguments: Dict[str, Any]) -> tuple:
+        from ..chat.tool_words import bare_name
+        return bare_name(tool), str(arguments.get("path")), str(arguments.get("index"))
+
+    def add(self, tool: str, arguments: Dict[str, Any], shown: Dict[str, Any]) -> None:
+        key = self._key(tool, arguments)
+        if key[0] in _CELL_BY_NUMBER:
+            self._shown.setdefault(key, []).append(shown.get("code"))
+
+    def _approved(self, tool: str, arguments: Dict[str, Any]) -> str:
+        shown = self._shown.get(self._key(tool, arguments), [])
+        code = with_cell_code(tool, arguments).get("code")
+        if code is None or code not in shown:
+            raise RuntimeError(_NOT_ALLOWED)
+        shown.remove(code)  # one approval, one run
+        return code
+
+    def guarded(self, tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return [{**tool, "handler": self._guard(tool["name"], tool["handler"])}
+                if tool["name"] in _CELL_BY_NUMBER else tool for tool in tools]
+
+    def _guard(self, name: str, handler):
+        def run(arguments: Dict[str, Any]):
+            given = {key: value for key, value in arguments.items() if key != APPROVED_CODE}
+            if self._allowed_unseen(name):
+                return handler(given)
+            return handler({**given, APPROVED_CODE: self._approved(name, arguments)})
+        return run
+
+
 def write_cell(rel_path: str, index: int, source: str, cell_type: Optional[str]) -> Dict[str, Any]:
     import nbformat
     nb_path = _resolve_notebook(rel_path)
@@ -153,12 +218,13 @@ def insert_cell(rel_path: str, index: int, source: str, cell_type: str) -> Dict[
     return {"ok": True, "path": str(nb_path), "index": index}
 
 
-def delete_cell(rel_path: str, index: int) -> Dict[str, Any]:
+def delete_cell(rel_path: str, index: int, approved: Optional[str] = None) -> Dict[str, Any]:
     import nbformat
     nb_path = _resolve_notebook(rel_path)
     nb = nbformat.read(str(nb_path), as_version=4)
     if index < 0 or index >= len(nb.cells):
         return {"ok": False, "error": f"index {index} out of range (0..{len(nb.cells) - 1})"}
+    _refuse_other_code(nb.cells[index], approved)
     del nb.cells[index]
     nbformat.write(nb, str(nb_path))
     return {"ok": True, "path": str(nb_path)}
@@ -195,7 +261,7 @@ def _new_cell(cell_type: str, source: str):
     raise ValueError(f"unknown cell_type: {cell_type!r}")
 
 
-def run_cell(km, rel_path: str, index: int, sink=None):
+def run_cell(km, rel_path: str, index: int, sink=None, approved: Optional[str] = None):
     """Run a code cell on the embedded kernel, write its outputs back via the
     sink, and return a concurrent.futures.Future[str] summary. ``km`` is the
     KernelManager; ``sink`` defaults to DiskNotebookSink."""
@@ -218,6 +284,7 @@ def run_cell(km, rel_path: str, index: int, sink=None):
     source = cell.get("source", "")
     if isinstance(source, list):
         source = "".join(source)
+    _refuse_other_code(cell, approved)
     the_sink = sink or DiskNotebookSink()
 
     cap_future = km.run_cell_capture(source)

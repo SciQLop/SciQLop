@@ -18,7 +18,7 @@ _TIME_RE = re.compile(
     rf"[T ](?P<clock>{_CLOCK})(?:{_TO}(?:(?P<last_day>{_DATE})[T ])?(?P<last_clock>{_CLOCK}))?"
     rf"|{_TO}(?P<last_date>{_DATE}))(?![\w+]|[.:]\d|[T ]\d\d:)")
 _CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
-_BARE_PATH_RE = re.compile(r"[^\s`\"'()<>\[\],;]+//[^\s`\"'()<>\[\],;]+")
+_AROUND_PATHS_RE = re.compile(r"[\s`\"'()<>\[\],;]+")
 
 
 class Place(NamedTuple):
@@ -56,7 +56,7 @@ def _named(markdown: str) -> Tuple[Tuple[Place, ...], Tuple[str, ...]]:
     """Its times, and what may be the path of a product."""
     times = {found[0]: _time_href(found) for found in _TIME_RE.finditer(markdown)}
     spans = [span.strip() for span in _CODE_SPAN_RE.findall(markdown)]
-    bare = [path.rstrip(".:!?") for path in _BARE_PATH_RE.findall(markdown)]
+    bare = [word.rstrip(".:!?") for word in _AROUND_PATHS_RE.split(markdown) if "//" in word]
     return (tuple(Place(text, href, "Show this time in the plots") for text, href in times.items() if href),
             tuple(dict.fromkeys(path for path in [*spans, *bare] if "//" in path and "://" not in path)))
 

@@ -325,6 +325,7 @@ class AcpAgentBackend:
 
     async def reset(self) -> None:
         async with self._lock:
+            self._session_id = None  # if the new one can't be had, the next message must not go on with this one
             if self._conn is not None:
                 resp = await self._conn.new_session(
                     cwd=str(_acp_sessions.current_workspace_dir()),
@@ -332,6 +333,7 @@ class AcpAgentBackend:
                 )
                 await self._make_it_ask(resp.session_id, resp)
                 self._session_id = resp.session_id
+                await self._apply_model()
             self._resume = None
 
     async def cancel(self) -> None:

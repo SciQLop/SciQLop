@@ -60,8 +60,8 @@ TOOL_WORDS = {
     "sciqlop_create_notebook": Words("create a notebook", "Created a notebook", "path"),
     "sciqlop_run_notebook_cell": Words("run a notebook cell", "Ran a notebook cell", "path", "notebook cell"),
     "sciqlop_interrupt_kernel": Words("interrupt the running code", "Interrupted the running code"),
-    "sciqlop_compare_events": Words("compare events", "Compared events"),
-    "sciqlop_comparison_set_view": Words("change the comparison view", "Changed the comparison view"),
+    "sciqlop_compare": Words("compare events", "Compared events"),
+    "sciqlop_set_comparison_view": Words("change the comparison view", "Changed the comparison view"),
 }
 
 _SHELL = Words("run a shell command", "Ran a command", "command")
@@ -81,6 +81,7 @@ _AGENT_WORDS = {
     "grep": _SEARCH, "glob": Words("look for files", "Looked for files", "pattern"),
     "execute": Words("use its tools", "Used its tools"),
     "search_tool_functions": Words("look for tools", "Looked for tools"),
+    "toolsearch": Words("look for tools", "Looked for tools"),
     "vibe.todo": _PLAN, "todowrite": _PLAN,
     "webfetch": _FETCH, "web_fetch": _FETCH, "websearch": _WEB, "web_search": _WEB,
 }

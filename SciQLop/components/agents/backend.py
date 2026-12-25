@@ -221,7 +221,7 @@ class ClosableBackend(Protocol):
 
     async def aclose(self) -> None:
         """Release processes and servers. Called once, on the event loop, when the dock drops the backend
-        (New session after a tool or skill change, a replaced or withdrawn backend). Errors are logged."""
+        (New conversation after a tool or skill change, a replaced or withdrawn backend). Errors are logged."""
         ...
 
 

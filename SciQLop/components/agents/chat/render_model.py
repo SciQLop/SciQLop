@@ -167,9 +167,9 @@ def last_change(messages: List[ChatMessage]) -> Optional[ChatMessage]:
 
 def _changes_part(message: ChatMessage, last: Optional[ChatMessage]) -> Optional[dict]:
     if message.undone:
-        return {"text": message.undone, "undo": "done"}
+        return {"text": message.undone, "undo": "done", "except": message.not_undone}
     summary = message.changes.summary() if message.done and message.changes is not None else ""
-    return {"text": summary, "undo": "possible" if message is last else ""} if summary else None
+    return {"text": summary, "undo": "possible" if message is last else "", "except": ""} if summary else None
 
 
 def transcript_model(messages: List[ChatMessage], *, opened: Dict[str, bool],

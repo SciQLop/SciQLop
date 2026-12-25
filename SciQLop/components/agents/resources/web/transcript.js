@@ -311,7 +311,7 @@
         if (!changes) return "";
         return '<p class="changes">' + escapeHtml(changes.text) +
             (changes.undo === "possible" ? '<button class="undo" title="Put these plots back as they were">Undo</button>' : "") +
-            (changes.undo === "done" ? "<span>Undone</span>" : "") + "</p>";
+            (changes.undo === "done" ? "<span>Undone" + (changes.except ? ", except this: " + escapeHtml(changes.except) : "") + "</span>" : "") + "</p>";
     }
 
     function messageIndex(button) {

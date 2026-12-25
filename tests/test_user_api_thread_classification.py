@@ -31,6 +31,8 @@ QT_FREE_MODULES = {
 }
 
 NOT_MARSHALED_ON_PURPOSE = {
+    # Reads the names of Python objects, for the chat, on the GUI thread.
+    "catalogs/_service.py": {"path_of"},
     # Plain Python state, set once by a GUI-thread constructor.
     "catalogs/_overlay.py": {"CatalogOverlay.catalog_path", "CatalogOverlay.override_color"},
     "layers/_provider.py": {"LayerProvider.callback", "LayerProvider.get_knobs", "LayerProvider.path",

@@ -1346,7 +1346,7 @@ def _notebook_write_tools() -> List[Dict[str, Any]]:
         )
 
     def _delete(p):
-        return notebooks.delete_cell(str(p["path"]), int(p["index"]))
+        return notebooks.delete_cell(str(p["path"]), int(p["index"]), p.get(notebooks.APPROVED_CODE))
 
     def _create(p):
         return notebooks.create_notebook(str(p["path"]))
@@ -1414,7 +1414,8 @@ def _run_notebook_cell_tool() -> Dict[str, Any]:
         from . import notebooks
         try:
             summary = await asyncio.wrap_future(
-                notebooks.run_cell(km, str(payload["path"]), int(payload["index"])),
+                notebooks.run_cell(km, str(payload["path"]), int(payload["index"]),
+                                   approved=payload.get(notebooks.APPROVED_CODE)),
             )
         except Exception as e:  # noqa: BLE001
             return _error_content(f"{type(e).__name__}: {e}")

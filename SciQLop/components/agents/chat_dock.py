@@ -54,8 +54,10 @@ from .chat.sessions_view import grouped_sessions, all_groups, all_tags, claimed_
 from .chat.side_list import SideList
 from .chat.starters import Starter, starters
 from .chat.to_notebook import add_code, notebooks
+from .chat.tool_words import bare_name
 from .chat.usage_refresh import UsageRefresher
 from .panel_changes import PanelChanges, recorded
+from .tools.notebooks import ApprovedCells, with_cell_code
 from .guidance import load_guidance, strip_legacy_alignment
 from .registry import AGENT_BACKENDS, AgentBackendEntry, available_backends, create_backend
 from .settings import AgentChatSettings, AgentSessionMeta, AgentWriteMode
@@ -102,6 +104,7 @@ class _AgentSession:
     stopping: bool = False
     model: Optional[str] = None  # the one the user chose
     load: Optional[asyncio.Task] = None  # opening a stored conversation; messages wait for its end
+    approved_cells: ApprovedCells = field(default_factory=lambda: ApprovedCells(lambda _tool: False))
     changes: Optional[PanelChanges] = None  # what the answer in progress does to the panels
     left: Optional[tuple] = None  # (resume_id, conversation) the agent still has open during a load
     conversation: Conversation = field(default_factory=Conversation)
@@ -216,7 +219,7 @@ class AgentChatDock(QWidget):
         QTimer.singleShot(0, self._refresh_contributions)
 
     def _refresh_contributions(self) -> None:
-        """simplify: a session with messages keeps its tools until New session; no live
+        """simplify: a session with messages keeps its tools until New conversation; no live
         tools/list_changed notification to a running session. Add it when a backend supports it."""
         if not shiboken6.isValid(self):
             return
@@ -582,6 +585,8 @@ class AgentChatDock(QWidget):
         be_tempdir = self._tempdir / name / "tool_images"
         be_tempdir.mkdir(parents=True, exist_ok=True)
         session: Optional[_AgentSession] = None  # bound below; the callbacks need to know who asks
+        approved_cells = ApprovedCells(lambda tool: self._write_mode == AgentWriteMode.YOLO or (
+            session is not None and tool in map(bare_name, session.conversation.allowed)))
 
         async def confirm(tool_name: str, tool_input: dict, *, sciqlop_tool: bool = False) -> bool:
             return await self._confirm_tool_call(session, tool_name, tool_input, sciqlop_tool)
@@ -594,7 +599,8 @@ class AgentChatDock(QWidget):
         guidance = load_guidance(current_workspace_dir())
         ctx = BackendContext(
             main_window=self._main_window,
-            tools=recorded(build_sciqlop_tools(self._main_window), lambda: session.changes if session else None),
+            tools=recorded(approved_cells.guarded(build_sciqlop_tools(self._main_window)),
+                           lambda: session.changes if session else None),
             tempdir=be_tempdir,
             confirm_cb=confirm,
             write_mode=self._write_mode,
@@ -604,7 +610,8 @@ class AgentChatDock(QWidget):
         backend = create_backend(name, ctx)
         source = AGENT_BACKENDS.get(name) if name in AGENT_BACKENDS else None
         session = _AgentSession(
-            backend=backend, source=source, agent=name, conversation=self._conversations.of(name, None))
+            backend=backend, source=source, agent=name, conversation=self._conversations.of(name, None),
+            approved_cells=approved_cells)
         return session
 
     def _clear_effort(self) -> None:
@@ -1250,16 +1257,19 @@ class AgentChatDock(QWidget):
         self._answer(session, _sent_message(messages[-1]), changes)
 
     def _on_undo(self, answer: ChatMessage) -> None:
-        told = answer.changes.summary()
-        try:
-            problems = answer.changes.undo()
-        except Exception as error:
-            log.error("undo of what %s changed failed", self._current, exc_info=True)
-            problems = [_error_text(error)]
+        told, doubtful = answer.changes.summary(), answer.changes.maybe_the_users()
+        if doubtful and not self._removes_anyway(doubtful):
+            return
+        answer.not_undone = "; ".join(answer.changes.undo())
         answer.undone = told
-        self._set_status(f"Undone, except this: {'; '.join(problems)}." if problems else "")
         self._transcript.render_messages(self._sessions[self._current].messages)
         self._transcript.flush_now()
+
+    def _removes_anyway(self, doubtful: str) -> bool:
+        return QMessageBox.question(
+            self, "Undo",
+            f"Undo also removes {doubtful}. This came while the agent's code was running, so it may be yours. Remove it?"
+        ) == QMessageBox.StandardButton.Yes
 
     def _turn_ended(self, session: _AgentSession, end: TurnEnd) -> None:
         conversation = session.conversation
@@ -1362,9 +1372,14 @@ class AgentChatDock(QWidget):
     async def _confirm_tool_call(
             self, session: _AgentSession, tool_name: str, tool_input: dict, sciqlop_tool: bool) -> bool:
         allowed = session.conversation.allowed
+        if session.stopping:
+            return False
         if sciqlop_tool and tool_name in allowed:
             return True
-        answer = await self._requests.ask(session, Permission(tool_name, tool_input or {}, sciqlop_tool))
+        shown = with_cell_code(tool_name, tool_input or {})
+        answer = await self._requests.ask(session, Permission(tool_name, shown, sciqlop_tool))
+        if answer is Answer.ONCE:
+            session.approved_cells.add(tool_name, tool_input or {}, shown)
         if answer is Answer.CONVERSATION:
             allowed.add(tool_name)
         return answer in (Answer.ONCE, Answer.CONVERSATION)

@@ -122,6 +122,10 @@ SciQLop ships an agent chat dock with pluggable AI backends — Claude Code, Git
 Albert — installable from the App Store. The assistant has access to dedicated tools: it can plot products,
 fetch and describe data, run notebook cells, and inspect your workspace, all under your control.
 
+- Name things with `@` (products, catalogs, files), `#` (what is on screen) and `/` (commands), or drag them into the chat.
+- It asks before it changes anything, and what it did to your plots can be undone.
+- The times and products it mentions are links to your plots, and its Python code runs where you read it.
+
 ## Command Palette
 
 Press **Ctrl+K** (**Cmd+K** on macOS) to open the command palette. It fuzzy-searches all available actions and supports multi-step argument

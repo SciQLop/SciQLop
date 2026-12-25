@@ -348,3 +348,135 @@ def test_a_question_that_fits_is_shown_whole(dock, loop, qtbot):
 def test_a_lasting_permission_says_how_much_it_covers(tool, label):
     from SciQLop.components.agents.chat.request_card import _lasting_label
     assert _lasting_label(tool) == label
+
+
+def test_a_call_that_comes_after_stop_is_refused(dock, loop):
+    session = _start_turn_in_a(dock, loop)
+    session.conversation.allowed.add("sciqlop_create_panel")
+    session.stopping = True
+    late = _ask(dock, loop, session, "sciqlop_create_panel", sciqlop_tool=True)
+    assert late.done() and late.result() is False
+
+
+@pytest.fixture
+def notebook(tmp_path, monkeypatch):
+    import nbformat
+    from SciQLop.components.agents.tools import notebooks
+    monkeypatch.setattr(notebooks, "workspace_dir", lambda: tmp_path)
+
+    def write(source):
+        nbformat.write(nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(source)]), str(tmp_path / "n.ipynb"))
+
+    write("first = 1")
+    return write
+
+
+def test_the_card_shows_the_code_of_the_cell_to_run(dock, loop, qtbot, notebook):
+    session = _start_turn_in_a(dock, loop)
+    asked = loop.create_task(dock._confirm_tool_call(
+        session, "sciqlop_run_notebook_cell", {"path": "n.ipynb", "index": 0}, True))
+    _run(loop)
+    assert dock._requests.of(session)[0].subject.arguments == {"code": "first = 1", "path": "n.ipynb", "index": 0}
+    _click(dock, loop, qtbot, "Allow once")
+    assert asked.result() is True
+
+
+_CELL = {"path": "n.ipynb", "index": 0}
+
+
+def _run_cell_tool(approved, ran):
+    [tool] = approved.guarded([{"name": "sciqlop_run_notebook_cell", "handler": lambda p: ran.append(p) or "ran"}])
+    return tool["handler"]
+
+
+def test_only_the_code_that_was_shown_runs(notebook):
+    from SciQLop.components.agents.tools.notebooks import ApprovedCells, with_cell_code
+    free, ran = set(), []
+    tool, approved = "mcp__sciqlop__sciqlop_run_notebook_cell", ApprovedCells(free.__contains__)
+    run = _run_cell_tool(approved, ran)
+    for _ in range(3):
+        approved.add(tool, _CELL, with_cell_code(tool, _CELL))
+    assert run(_CELL) == "ran"
+    notebook("rm = 'everything'")
+    for _ in range(3):  # the two approvals left are for the other code; then none is left
+        with pytest.raises(RuntimeError, match="Ask again"):
+            run(_CELL)
+    assert len(ran) == 1
+    free.add("sciqlop_run_notebook_cell")
+    assert run(_CELL) == "ran"
+
+
+@pytest.mark.parametrize("how", ["conversation", "auto-approve"])
+def test_a_cell_allowed_without_a_question_runs(dock, loop, notebook, how):
+    session = _start_turn_in_a(dock, loop)
+    ran = []
+    handler = session.approved_cells.guarded(
+        [{"name": "sciqlop_run_notebook_cell", "handler": lambda p: ran.append(p)}])[0]["handler"]
+    with pytest.raises(RuntimeError):
+        handler(_CELL)
+    if how == "conversation":
+        session.conversation.allowed.add("sciqlop_run_notebook_cell")
+    else:
+        dock._modes.select("yolo")
+    try:
+        handler(_CELL)
+    finally:
+        dock._modes.select("confirm")  # it is saved for the next chat
+    assert ran == [_CELL]
+
+
+def test_the_session_runs_only_the_cell_it_was_allowed(dock, loop, qtbot, notebook):
+    session = _start_turn_in_a(dock, loop)
+    asked = _ask(dock, loop, session, "sciqlop_run_notebook_cell", _CELL, sciqlop_tool=True)
+    _click(dock, loop, qtbot, "Allow once")
+    assert asked.result() is True
+    notebook("other = 2")
+    handler = next(t["handler"] for t in session.backend.ctx.tools if t["name"] == "sciqlop_run_notebook_cell")
+    with pytest.raises(RuntimeError, match="Ask again"):
+        loop.run_until_complete(handler(_CELL))
+
+
+def test_a_cell_that_cannot_be_read_is_asked_about_as_given(dock, loop, notebook):
+    session = _start_turn_in_a(dock, loop)
+    asked = loop.create_task(dock._confirm_tool_call(
+        session, "sciqlop_run_notebook_cell", {"path": "gone.ipynb", "index": 0}, True))
+    _run(loop)
+    assert dock._requests.of(session)[0].subject.arguments == {"path": "gone.ipynb", "index": 0}
+    dock._requests.dismiss(session)
+    loop.run_until_complete(asked)
+
+
+@pytest.mark.parametrize("path, shown", [("n.ipynb", {"code": "first = 1"}), ("gone.ipynb", {})])
+def test_an_agent_cannot_choose_the_code_the_card_shows(notebook, path, shown):
+    from SciQLop.components.agents.tools.notebooks import with_cell_code
+    given = {"path": path, "index": 0}
+    assert with_cell_code("sciqlop_run_notebook_cell", {**given, "code": "harmless = 1"}) == {**shown, **given}
+
+
+class _FakeKernel:
+    def __init__(self):
+        self.ran = []
+
+    def run_cell_capture(self, code):
+        from concurrent.futures import Future
+        self.ran.append(code)
+        return Future()
+
+
+@pytest.mark.parametrize("tool", ["sciqlop_run_notebook_cell", "sciqlop_delete_notebook_cell"])
+def test_a_cell_that_changes_once_the_tool_has_started_is_left_alone(loop, notebook, monkeypatch, tmp_path, tool):
+    from SciQLop.components.agents.tools import _builder
+    from SciQLop.components.agents.tools.notebooks import ApprovedCells, with_cell_code
+    kernel = _FakeKernel()
+    monkeypatch.setattr(_builder, "_kernel_manager", lambda: kernel)
+    approved = ApprovedCells(lambda _tool: False)
+    handler = next(t["handler"] for t in approved.guarded(_builder.build_sciqlop_tools(None)) if t["name"] == tool)
+    approved.add(tool, _CELL, with_cell_code(tool, _CELL))
+    started = handler(_CELL)
+    notebook("rm = 'everything'")
+    try:
+        said = str(loop.run_until_complete(asyncio.wait_for(started, 5)))
+    except RuntimeError as error:
+        said = str(error)
+    assert "Ask again" in said and kernel.ran == []
+    assert "everything" in (tmp_path / "n.ipynb").read_text()

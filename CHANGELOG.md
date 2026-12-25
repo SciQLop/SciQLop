@@ -113,6 +113,8 @@
 - **Drag things into the chat**: products or folders of the products tree, events, catalogues, files. Each becomes a name such as `@b_gse`, and the agent is told exactly what it is. A text or an image can also be dropped on the conversation, not only in the box.
 - **Times and products in an answer are links.** A click on "2015-10-16 13:00–13:10" shows it in the plot panel you used last. A click on a product offers where to plot it.
 - **"Ask the assistant…"** in the right-click menu of a plot, an event, a catalogue or a product names it in the chat. You write the question. The command palette has it too.
+- The question before an agent runs or deletes a notebook cell shows the code of that cell, not only its number.
+- Fixed: "New conversation" could go back to an agent's default model (opencode, Vibe, Kimi, Antigravity) while the button still named yours.
 - **Run the code of an answer where you read it.** Each block of code has Copy. Python code also has Run, which runs it in SciQLop's Python session and shows its output and figures under the block (press Stop to end it), and To notebook, which adds it to a notebook of the workspace. A notebook open in JupyterLab keeps the changes you didn't save.
 - An empty conversation offers up to four things to ask, from what is on screen. A click puts the text in the box, it isn't sent.
 - Fixed: Python code with `await` always failed when an agent ran it.
@@ -164,6 +166,8 @@
 
 ### Plotting
 
+- `panel.remove_plot(index)` removes a projection plot too. It raised `RuntimeError`.
+- Saving a template of a panel with a projection made from Python no longer fails: that plot is left out, with a warning in the log.
 - Right-click a plot to edit it without the inspector. "Properties" lists the plot and its visible axes, then one submenu per curve with its components (B ▸ Bx, By, Bz); a curve of one component, or a spectrogram, is one entry. "Inputs" lists the curves that have adjustable inputs. Each entry opens the inspector's own editor in a small window at the mouse. Escape closes it, and it closes by itself when what it edits is removed. A value typed in an inputs box just before closing it is no longer lost; this also fixes the inspector's box.
 - Catalogue events whose start is their stop show as a clear line on plots. A span's edges used to be as see-through as its fill, so such an event was hard to see on an empty plot. Settings › Catalogs › Spans › "solid edges" picks which events get solid edges: events without duration (the default), all events, or none. Open panels follow the change at once.
 - Copy Python code › "as a notebook (matplotlib)": the catalogue events the panel shows are drawn too, on every plot, in their colours on the panel (per catalogue, or per attribute). They come as a small table at the end of the snippet, one line per event in the panel's time range. An instant event is a line. A catalogue whose events are hidden is left out.

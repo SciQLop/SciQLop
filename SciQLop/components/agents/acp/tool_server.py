@@ -68,8 +68,7 @@ class SciqlopToolServer:
         if name in self._gated_names:
             mode = self._write_mode()
             if mode == "none":
-                return _error("write actions are disabled — select a write mode in the "
-                    "SciQLop chat dock settings")
+                return _error("refused: the user chose \"Read-only\" at the bottom of the chat")
             if mode != "yolo":
                 if self._confirm_cb is None:
                     return _error("no way to ask the user for approval")

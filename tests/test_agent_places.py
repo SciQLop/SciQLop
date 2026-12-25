@@ -109,3 +109,12 @@ def test_a_product_offers_where_to_plot_it(panel, monkeypatch):
     monkeypatch.setattr(QMenu, "popup", lambda menu, _pos: shown.append([a.text() for a in menu.actions()]))
     assert _open("sciqlop:product?path=a%2F%2Fb") is None
     assert panel.name in shown[0] and "+ New plot panel" in shown[0]
+
+
+def test_a_long_word_is_read_at_once():
+    import time
+    from SciQLop.components.agents.chat.places import places
+    start = time.perf_counter()
+    assert places("A" * 200_000 + " then speasy//amda//b_gse.", lambda p: p == "speasy//amda//b_gse")[0].text \
+        == "speasy//amda//b_gse"
+    assert time.perf_counter() - start < 1

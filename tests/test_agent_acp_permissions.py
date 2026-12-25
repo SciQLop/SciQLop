@@ -346,7 +346,7 @@ def test_dispatch_blocks_gated_tool_in_none_mode():
     tool = {**_tool(gated=True), "handler": lambda args: called.append(args) or "ok"}
     server = _server([tool], write_mode="none")
     out = asyncio.run(server._dispatch("sciqlop_dummy", {}))
-    assert "disabled" in _texts(out)[0]
+    assert "Read-only" in _texts(out)[0]
     assert called == []
 
 
@@ -486,6 +486,28 @@ def test_an_agent_that_can_ask_is_told_to(resume, monkeypatch):
     conn = _Sessions("ask", "accept-edits", "auto-approve")
     asyncio.run(_open(conn, resume)._ensure_session())
     assert conn.told == [{"session_id": "s", "config_id": "mode", "value": "ask"}]
+
+
+def test_a_reset_conversation_keeps_the_model():
+    conn = _Sessions("build", "plan", current="build")
+    backend = _open(conn)
+    backend._model = "big"
+    asyncio.run(backend.reset())
+    assert [(t["config_id"], t["value"]) for t in conn.told] == [("model", "big")]
+
+
+def test_a_reset_that_fails_does_not_leave_the_old_conversation():
+    conn = _Sessions("ask", "accept-edits")
+    backend = _open(conn)
+    backend._session_id = "old"
+
+    async def refuses(**_):
+        raise RuntimeError("no")
+
+    conn.set_config_option = refuses
+    with pytest.raises(RuntimeError):
+        asyncio.run(backend.reset())
+    assert backend._session_id is None
 
 
 def test_a_reset_conversation_asks_too():

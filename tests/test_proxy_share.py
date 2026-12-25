@@ -282,7 +282,7 @@ def test_overlay_emits_config_when_a_proxy_url_is_pasted(qtbot):
     overlay.proxy_config_pasted.connect(received.append)
     overlay._search_box.setText("https://x/cache/plot?config=" + _encode(_CONFIG))
     assert received == [_CONFIG]
-    assert not overlay._debounce.isActive()
+    assert not overlay._search._debounce.isActive()
 
 
 # --- colormaps are SciQLopPlottableInterface, not SciQLopGraphInterface -----

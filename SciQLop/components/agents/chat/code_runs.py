@@ -78,6 +78,6 @@ class CodeRuns(QObject):
     def _stop(self, run: Run) -> None:
         run.stopped = True
         if run.started:
-            self._kernel().interrupt()
+            self._kernel().interrupt(run.future)
         else:
             run.future.cancel()
