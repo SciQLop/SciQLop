@@ -1,4 +1,4 @@
-from SciQLop.user_api.knobs import IntKnob, ChoiceKnob
+from SciQLop.user_api.knobs import IntKnob, ChoiceKnob, FloatKnob
 from SciQLop.components.plotting.backend.graph_knobs import GraphKnobState
 from SciQLop.components.plotting.ui.knob_inspector.section import KnobsSection
 
@@ -55,3 +55,18 @@ def test_manual_apply_knob_skips_debouncer(qtbot):
     assert state.values["fft"] == 256
     sec.apply_manual()
     assert state.values["fft"] == 1024
+
+
+def test_the_names_of_the_inputs_stay_readable_in_a_narrow_pane(qtbot):
+    """At the Properties pane's usual width the boxes took all the room: two numbers, no names."""
+    from PySide6.QtWidgets import QLabel
+    state = GraphKnobState([FloatKnob(name="period", default=1800.0), FloatKnob(name="amplitude", default=1.0)])
+    sec = KnobsSection(state)
+    qtbot.addWidget(sec)
+    sec.setFixedSize(200, 200)
+    sec.show()
+    labels = {w.text(): w for w in sec.findChildren(QLabel)}
+    for name in ("period", "amplitude"):
+        assert labels[name].width() >= labels[name].fontMetrics().horizontalAdvance(name), name
+    # The pane gives the section this height: asking for too little squeezed the text above it.
+    assert sec.minimumSizeHint().height() >= sec.layout().minimumHeightForWidth(200)

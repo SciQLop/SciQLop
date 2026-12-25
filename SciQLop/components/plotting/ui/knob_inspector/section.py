@@ -28,6 +28,9 @@ class KnobsSection(QWidget):
 
         form = QFormLayout()
         form.setContentsMargins(0, 0, 0, 0)
+        # Side by side, a narrow pane squeezes the names to nothing. Not WrapLongRows: its height
+        # depends on the width, which the pane ignores, so it squeezes the section above instead.
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
         outer.addLayout(form)
 
         fallback_tooltip = (
