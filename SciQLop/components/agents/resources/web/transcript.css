@@ -46,14 +46,48 @@ body {
     color: var(--HighlightedText);
 }
 
+/* Who speaks is told by the side: the user's bubbles on the right, the agent over the whole width. The names are
+   there for screen readers. */
 h4.role {
-    margin: 14px 0 4px;
-    font-size: 1em;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
 }
 
-h4.role.role-user { color: #3d6ab0; }
-h4.role.role-assistant { color: #2a7a3c; }
-h4.role.role-error { color: var(--Failure); }
+.message {
+    position: relative;
+    margin: 10px 0;
+}
+
+.message-user {
+    width: fit-content;
+    max-width: 85%;
+    margin-left: auto;
+    padding: 4px 12px;
+    background: var(--AlternateBase);
+    border: 1px solid color-mix(in srgb, var(--Borders) 50%, var(--AlternateBase));
+    border-radius: 12px 12px 2px 12px;
+}
+
+.message-error {
+    padding: 4px 12px;
+    border-left: 3px solid var(--Failure);
+}
+
+/* A wide table scrolls alone, the page never sideways. */
+.text table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+}
+
+.text th, .text td {
+    padding: 3px 8px;
+    border: 1px solid var(--Borders);
+}
 
 .text {
     margin: 4px 0;
@@ -229,7 +263,10 @@ button:hover {
 }
 
 button.copy {
-    font-weight: normal;
+    position: absolute;
+    right: 0;
+    bottom: -1.2em;
+    z-index: 1;
     font-size: 0.85em;
     padding: 0 6px;
     opacity: 0;

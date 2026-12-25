@@ -84,7 +84,7 @@ class _SuggestionDelegate(QStyledItemDelegate):
 class SuggestionMenu(QListView):
     picked = Signal(object)
 
-    def __init__(self, box: ChatInput, suggestions: Suggestions, parent: QWidget):
+    def __init__(self, box: ChatInput, anchor: QWidget, suggestions: Suggestions, parent: QWidget):
         super().__init__(parent)
         self.setObjectName("agentSuggestionMenu")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -94,6 +94,7 @@ class SuggestionMenu(QListView):
         self.setItemDelegate(_SuggestionDelegate(self))
         self.hide()
         self._box = box
+        self._anchor = anchor
         self._suggestions = suggestions
         self._token: Optional[Token] = None      # the word the list answers
         self._refused: Optional[Token] = None    # the word Esc was pressed on
@@ -103,6 +104,7 @@ class SuggestionMenu(QListView):
         box.cursorPositionChanged.connect(self._on_cursor_moved)
         self.clicked.connect(self._pick)
         box.installEventFilter(self)
+        anchor.installEventFilter(self)
 
     def _on_typed(self) -> None:
         token = self._box.token()
@@ -139,10 +141,10 @@ class SuggestionMenu(QListView):
 
     def _place(self) -> None:
         """Over the conversation, its bottom on the top of the input box."""
-        corner = self._box.mapTo(self.parentWidget(), QPoint(0, 0))
+        corner = self._anchor.mapTo(self.parentWidget(), QPoint(0, 0))
         rows = min(self.model().rowCount(), _MOST_ROWS)
         height = min(rows * self.sizeHintForRow(0) + 2 * self.frameWidth(), corner.y())
-        self.setGeometry(corner.x(), corner.y() - height, self._box.width(), height)
+        self.setGeometry(corner.x(), corner.y() - height, self._anchor.width(), height)
 
     def _pick(self, index: QModelIndex) -> None:
         suggestion = index.data(Qt.ItemDataRole.UserRole)
@@ -175,13 +177,15 @@ class SuggestionMenu(QListView):
 
     def eventFilter(self, watched, event) -> bool:
         if self.isVisible():
-            if event.type() == QEvent.Type.KeyPress and event.modifiers() in (
+            if event.type() == QEvent.Type.Resize:
+                self._place()
+            elif watched is not self._box:
+                return False
+            elif event.type() == QEvent.Type.KeyPress and event.modifiers() in (
                     Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
                 return self._take_key(event.key())
-            if event.type() == QEvent.Type.FocusOut:
+            elif event.type() == QEvent.Type.FocusOut:
                 self.close_menu()
-            elif event.type() == QEvent.Type.Resize:
-                self._place()
         return False
 
 

@@ -221,7 +221,7 @@ def test_a_short_word_says_that_products_can_be_searched(dock, typing):
 
 def test_a_menu_goes_with_the_focus(dock, typing):
     typing("#")
-    dock._backend_combo.setFocus()
+    dock._header.list_button.setFocus()
     assert not dock._menu.isVisible()
 
 

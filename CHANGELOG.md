@@ -109,6 +109,12 @@
 
 ### Agent chat
 
+- **A new layout, close to the chats you know.** The top line has the conversation list (☰), the conversation's name (click to rename it), "New conversation" and a menu. The agent and its model, what it may do, and how full its context is are in the input box. It all fits in 400 pixels.
+- In a narrow chat, the conversation list opens over the chat and folds away once you pick a conversation. With room, it stays beside the chat.
+- **Enter sends the message**, Shift+Enter starts a new line. Ctrl+Enter still sends. The input box grows with its text, up to eight lines.
+- Images show as small pictures above the text, each with ✕, instead of `[image:…]` in the text.
+- Your messages are bubbles on the right. Wide tables and code scroll alone.
+- The price of a conversation shows only when it is billed. Agents can mark it as an estimate, for a subscription: the details then say what it would have cost at API prices (#155).
 - **Name things instead of describing them.** In the input box, `@` lists products (with the same search as an empty panel), catalogues and files of the workspace. `#` lists what is on screen: the current panel, its time range, the selected event, the other panels, your variables. `/` lists the agent's commands with what they do. Pick with ↑ ↓ and Enter, Tab or the mouse; Esc closes the list. The text keeps a short name such as `@b_gse`, and the agent is told the exact path or times.
 - "This panel" is now the last panel you worked in. Before, with several panels open, the agent could not tell which one you meant as soon as you clicked in the chat.
 - Messages can be sent while the assistant answers: they wait above the input box, in order, and can be edited or removed. After Stop or a failed answer they stay there until you press "Send now".

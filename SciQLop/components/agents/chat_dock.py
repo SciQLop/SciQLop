@@ -10,16 +10,13 @@ from typing import Dict, List, Optional
 
 import shiboken6
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -28,11 +25,9 @@ from SciQLop import __version__ as _SCIQLop_VERSION
 from SciQLop.components.sciqlop_logging import getLogger
 from SciQLop.components.theming import get_icon
 from SciQLop.core import memory_watch
-from SciQLop.core.ui import fit_combo_to_content
 
 from .backend import AgentBackend, BackendContext
 from .chat import (
-    ChatInput,
     ChatMessage,
     ImageBlock,
     TextBlock,
@@ -46,11 +41,14 @@ from .chat.suggestions import Suggestion, Suggestions
 from .chat.request_card import RequestArea
 from .chat.requests import Answer, Permission, Questions, Requests
 from .chat.conversation import Conversation, Conversations, Message, TurnEnd, unsent_texts
-from .chat.info_bar import ContextBreakdownPopup, SessionInfoBar
+from .chat.choices import Choices
+from .chat.composer import MODES, Composer
+from .chat.header import NEW_CONVERSATION, ConversationHeader
+from .chat.info_bar import ContextBreakdownPopup
 from .chat.popup_placement import place_popup
 from .chat.session_panel import SessionListPanel
 from .chat.sessions_view import grouped_sessions, all_groups, all_tags, claimed_ids
-from .chat.settings_popup import AgentSettingsPopup
+from .chat.side_list import SideList
 from .chat.usage_refresh import UsageRefresher
 from .guidance import load_guidance, strip_legacy_alignment
 from .registry import AGENT_BACKENDS, AgentBackendEntry, available_backends, create_backend
@@ -113,10 +111,16 @@ def _memory_reminder(session: _AgentSession) -> str:
             "one without asking.\n")
 
 
+def _keep(**settings) -> None:
+    with AgentChatSettings() as cfg:
+        for name, value in settings.items():
+            setattr(cfg, name, value)
+
+
 def _title(session: _AgentSession) -> str:
     asked = next((block.text for message in session.messages if message.role == "user"
                   for block in message.blocks if isinstance(block, TextBlock)), "")
-    return " ".join(asked.split()) or "New conversation"
+    return " ".join(asked.split()) or NEW_CONVERSATION
 
 
 def _finish(answer: ChatMessage, stopped: bool) -> None:
@@ -160,6 +164,16 @@ class AgentChatDock(QWidget):
         self._sessions: Dict[str, _AgentSession] = {}
         self._current: Optional[str] = None
         self._write_mode = AgentChatSettings().write_mode
+        self._agents = Choices(parent=self)
+        self._models = Choices(parent=self)
+        self._efforts = Choices(parent=self)
+        self._modes = Choices(MODES, parent=self)
+        self._modes.show(self._write_mode)
+        self._write_mode = self._modes.value  # the settings file may hold anything: what is shown is what counts
+        self._agents.changed.connect(self._use_agent)
+        self._models.changed.connect(self._on_model_changed)
+        self._efforts.changed.connect(self._on_effort_changed)
+        self._modes.changed.connect(self._on_write_mode_changed)
         self._session_filter = ""
         # Conversations off screen that are still answering; each is closed once its answer lands.
         self._background: List[_AgentSession] = []
@@ -168,19 +182,12 @@ class AgentChatDock(QWidget):
         self._outside_notice: Optional[QPushButton] = None
         self._conversation = Conversation()  # the one the input box belongs to
         self._bg_tasks: set[asyncio.Task] = set()
-        self._pending_pane_width = 0
-        self._pane_width_timer = QTimer(self)
-        self._pane_width_timer.setSingleShot(True)
-        self._pane_width_timer.setInterval(400)
-        self._pane_width_timer.timeout.connect(self._persist_pane_width)
         self._breakdown_popup: Optional[ContextBreakdownPopup] = None
         self._loop = asyncio.get_event_loop()
         self._usage_refresher = UsageRefresher(
             self._current_backend, self._apply_usage_snapshot)
 
         self._build_ui()
-        self._set_writes_combo(self._write_mode)
-        self._on_write_mode_changed(0)  # ensure badge text/style is set
         self.refresh_backends()
         AGENT_BACKENDS.signals.added.connect(self._follow_backends)
         AGENT_BACKENDS.signals.removed.connect(self._follow_backends)
@@ -211,7 +218,7 @@ class AgentChatDock(QWidget):
 
     def _rebuild_current_session(self) -> None:
         self._forget_session(self._current)
-        self._on_backend_changed(self._backend_combo.findData(self._current))
+        self._use_agent(self._current)
 
     def _forget_session(self, name: str) -> None:
         self._retire(self._sessions.pop(name))
@@ -268,52 +275,12 @@ class AgentChatDock(QWidget):
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
 
-        header = QHBoxLayout()
-        self._reset_btn = QPushButton("New session")
-        self._reset_btn.clicked.connect(self._on_reset)
-        header.addWidget(self._reset_btn)
-
-        self._interactive: tuple = ()
-
-        self._backend_combo = QComboBox()
-        fit_combo_to_content(self._backend_combo)
-        self._backend_combo.setToolTip("Select which agent backend to chat with.")
-        self._backend_combo.currentIndexChanged.connect(self._on_backend_changed)
-        header.addWidget(self._backend_combo)
-
-        self._sessions_toggle = QPushButton("☰ Sessions")
-        self._sessions_toggle.setCheckable(True)
-        self._sessions_toggle.setToolTip("Show or hide the session list.")
-        self._sessions_toggle.toggled.connect(self._on_sessions_toggled)
-        header.addWidget(self._sessions_toggle)
-
-        self._settings_popup = AgentSettingsPopup(self)
-        self._settings_btn = QPushButton(get_icon("settings"), "")
-        self._settings_btn.setToolTip("Model, effort and export options.")
-        self._settings_btn.clicked.connect(self._show_settings_popup)
-        header.addWidget(self._settings_btn)
-
-        # Aliases so the pre-existing wiring and `_interactive` keep working
-        # unchanged now that the popup owns construction.
-        self._model_combo = self._settings_popup.model_combo
-        self._writes_combo = self._settings_popup.writes_combo
-        self._model_combo.currentIndexChanged.connect(self._on_model_changed)
-        self._writes_combo.currentIndexChanged.connect(self._on_write_mode_changed)
-        self._settings_popup.export_requested.connect(self._on_export)
-        self._settings_popup.effort_changed.connect(self._on_effort_changed)
-
-        self._writes_badge = QPushButton(self)
-        self._writes_badge.setFlat(True)
-        self._writes_badge.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._writes_badge.setToolTip(
-            "What the assistant may change without asking. Click to open settings.")
-        self._writes_badge.clicked.connect(self._show_settings_popup)
-        header.addWidget(self._writes_badge)
-
-        self._status_label = QLabel("")
-        self._status_label.setStyleSheet("color: gray;")
-        header.addWidget(self._status_label, 1)
-        layout.addLayout(header)
+        self._header = ConversationHeader(self)
+        self._header.new_requested.connect(self._on_reset)
+        self._header.rename_requested.connect(self._on_title_rename)
+        self._header.export_requested.connect(self._on_export)
+        self._header.settings_requested.connect(self._open_chat_settings)
+        layout.addWidget(self._header)
 
         self._notice = QWidget(self)
         notice_row = QHBoxLayout(self._notice)
@@ -328,46 +295,18 @@ class AgentChatDock(QWidget):
         self._notice.hide()
         layout.addWidget(self._notice)
 
-        self._splitter = QSplitter(Qt.Orientation.Vertical, self)
-        self._splitter.setChildrenCollapsible(False)
-
-        input_panel = QWidget(self._splitter)
-        input_column = QVBoxLayout(input_panel)
-        input_column.setContentsMargins(0, 0, 0, 0)
-
-        input_row_host = QWidget(input_panel)
-        input_row = QHBoxLayout(input_row_host)
-        input_row.setContentsMargins(0, 0, 0, 0)
-
-        self._input = ChatInput(self._tempdir / "pasted", input_row_host)
-        self._input.setMinimumHeight(60)
-        input_row.addWidget(self._input, 1)
-        self._splitter.insertWidget(0, self._make_conversation_pane())
+        self._composer = Composer(
+            self._tempdir / "pasted", self._agents, self._models, self._efforts, self._modes, self)
+        self._name_composer_parts()
+        self._composer.send_requested.connect(self._on_send)
+        self._composer.stop_requested.connect(self._on_stop)
+        self._input.textChanged.connect(self._offer_send)
+        self._info_bar.details_requested.connect(self._show_context_breakdown)
+        chat = self._make_conversation_pane()
         self._suggestions = Suggestions(self._main_window, self)
-        self._menu = SuggestionMenu(self._input, self._suggestions, self)
+        self._menu = SuggestionMenu(self._input, self._composer, self._suggestions, self)
         self._menu.picked.connect(self._on_suggestion_picked)
 
-        self._send_btn = QPushButton("Send", input_row_host)
-        self._send_btn.clicked.connect(self._on_send)
-        input_row.addWidget(self._send_btn)
-
-        self._stop_btn = QPushButton("Stop", input_row_host)
-        self._stop_btn.setVisible(False)
-        self._input.textChanged.connect(self._offer_send)
-        self._stop_btn.clicked.connect(self._on_stop)
-        input_row.addWidget(self._stop_btn)
-
-        input_column.addWidget(input_row_host)
-
-        self._info_bar = SessionInfoBar(input_panel)
-        self._info_bar.details_requested.connect(self._show_context_breakdown)
-        input_column.addWidget(self._info_bar)
-
-        self._splitter.addWidget(input_panel)
-
-        self._splitter.setStretchFactor(0, 1)
-        self._splitter.setStretchFactor(1, 0)
-        self._splitter.setSizes([400, 90])
         self._session_panel = SessionListPanel()
         self._session_panel.session_selected.connect(self._on_session_selected)
         self._session_panel.rename_requested.connect(self._on_session_rename)
@@ -379,31 +318,28 @@ class AgentChatDock(QWidget):
         self._session_panel.session_moved.connect(self._on_session_dropped)
         self._session_panel.group_rename_requested.connect(self._on_group_rename)
         self._session_panel.group_delete_requested.connect(self._on_group_delete)
-        self._h_splitter = QSplitter(Qt.Orientation.Horizontal)
-        self._h_splitter.addWidget(self._session_panel)
-        self._h_splitter.addWidget(self._splitter)
-        self._h_splitter.setCollapsible(0, True)
-        self._h_splitter.setStretchFactor(1, 1)
-        self._h_splitter.splitterMoved.connect(self._on_splitter_moved)
-        layout.addWidget(self._h_splitter, 1)
-        self._restore_pane_state()
+        cfg = AgentChatSettings()
+        self._side_list = SideList(self._session_panel, chat, cfg.sessions_pane_visible, cfg.sessions_pane_width, self)
+        self._side_list.open_changed.connect(lambda is_open: _keep(sessions_pane_visible=is_open))
+        self._side_list.width_changed.connect(lambda width: _keep(sessions_pane_width=width))
+        self._header.list_requested.connect(self._side_list.toggle)
+        self._session_panel.session_selected.connect(lambda _id: self._side_list.fold())
+        layout.addWidget(self._side_list, 1)
 
-        QShortcut(QKeySequence("Ctrl+Return"), self._input, activated=self._on_send)
-        QShortcut(QKeySequence("Ctrl+Enter"), self._input, activated=self._on_send)
-
-        self._interactive = (
-            self._input,
-            self._send_btn,
-            self._reset_btn,
-            self._writes_combo,
-            self._model_combo,
-            self._sessions_toggle,
-            self._writes_badge,
-        )
+    def _name_composer_parts(self) -> None:
+        self._input = self._composer.input
+        self._image_strip = self._composer.images
+        self._send_btn = self._composer.send_button
+        self._stop_btn = self._composer.stop_button
+        self._attach_btn = self._composer.attach_button
+        self._agent_btn = self._composer.agent_button
+        self._mode_btn = self._composer.mode_button
+        self._agent_menu = self._composer.agent_menu
+        self._info_bar = self._composer.usage
 
     def _make_conversation_pane(self) -> QWidget:
-        """The conversation, and under it what waits: it gets its room back once nothing waits."""
-        pane = QWidget(self._splitter)
+        """The conversation, then what waits for the user or the agent, then the message being written."""
+        pane = QWidget(self)
         column = QVBoxLayout(pane)
         column.setContentsMargins(0, 0, 0, 0)
         self._transcript = WebTranscriptView(pane)
@@ -419,16 +355,18 @@ class AgentChatDock(QWidget):
         self._queue_view.remove_requested.connect(self._on_remove_queued)
         self._queue_view.send_now_requested.connect(self._on_send_queue)
         column.addWidget(self._queue_view)
+        self._status_label = QLabel("", pane)
+        self._status_label.setTextFormat(Qt.TextFormat.PlainText)
+        self._status_label.setWordWrap(True)
+        self._status_label.setStyleSheet("color: palette(placeholder-text);")
+        self._status_label.hide()
+        column.addWidget(self._status_label)
+        column.addWidget(self._composer)
         return pane
 
-    def _set_writes_combo(self, mode: str) -> None:
-        index = self._writes_combo.findData(mode)
-        if index >= 0:
-            self._writes_combo.setCurrentIndex(index)
-
     def refresh_backends(self) -> None:
-        if self._rebuild_backend_combo():
-            self._on_backend_changed(self._backend_combo.currentIndex())
+        if self._list_agents():
+            self._use_agent(self._agents.value)
 
     def _follow_backends(self, _entry) -> None:
         """A backend was installed or withdrawn: list it, and rebind only when
@@ -437,13 +375,13 @@ class AgentChatDock(QWidget):
         if not shiboken6.isValid(self):
             return
         self._drop_stale_sessions()
-        names = self._rebuild_backend_combo()
+        names = self._list_agents()
         if self._current in names:
             return
         if not names:
             self._current = None
             return
-        self._on_backend_changed(self._backend_combo.currentIndex())
+        self._use_agent(self._agents.value)
 
     def _drop_stale_sessions(self) -> None:
         """Forget sessions whose backend was withdrawn, or replaced while not in use, so the next
@@ -460,15 +398,9 @@ class AgentChatDock(QWidget):
             return True
         return name != self._current and AGENT_BACKENDS.get(name) != session.source
 
-    def _rebuild_backend_combo(self) -> List[str]:
+    def _list_agents(self) -> List[str]:
         names = available_backends()
-        self._backend_combo.blockSignals(True)
-        self._backend_combo.clear()
-        for name in names:
-            self._backend_combo.addItem(name, name)
-        if names:
-            self._backend_combo.setCurrentIndex(names.index(self._preferred_backend(names)))
-        self._backend_combo.blockSignals(False)
+        self._agents.set_entries([(name, name) for name in names], self._preferred_backend(names) if names else None)
         if not names:
             self._set_empty()
             self._show_notice(NO_ASSISTANT_NOTICE, "Open the Plugin Store", self._open_plugin_store)
@@ -489,13 +421,18 @@ class AgentChatDock(QWidget):
         notice row instead."""
         self._transcript.render_messages(
             [ChatMessage(role="error", blocks=[TextBlock(text=reason)], done=True)] if reason else [])
-        for w in self._interactive:
-            w.setEnabled(False)
+        self._models.set_entries([])
+        self._efforts.set_entries([])
+        self._set_usable(False)
 
     def _set_enabled(self) -> None:
         self._notice.hide()
-        for w in self._interactive:
-            w.setEnabled(True)
+        self._set_usable(True)
+
+    def _set_usable(self, usable: bool) -> None:
+        self._composer.set_usable(usable)
+        self._header.new_button.setEnabled(usable)
+        self._header.list_button.setEnabled(usable and self._current_supports_sessions())
 
     def _show_notice(self, text: str, button: str, action) -> None:
         """One line above the transcript with the one thing to do about it."""
@@ -514,10 +451,29 @@ class AgentChatDock(QWidget):
             show_store()
 
     def _set_status(self, text: str) -> None:
-        self._status_label.setText(text)
+        """"Ready." is the state of every chat at rest: it isn't worth a line."""
+        self._status_label.setText("" if text == "Ready." else text)
+        self._status_label.setVisible(bool(self._status_label.text()))
 
-    def _show_settings_popup(self) -> None:
-        place_popup(self._settings_popup, self._settings_btn)
+    def _open_chat_settings(self) -> None:
+        panel = getattr(self._main_window, "settings_panel", None)
+        if panel is not None:
+            panel.show_category(AgentChatSettings.category)
+            _reveal_dock(self._main_window, panel.windowTitle())
+
+    def _on_title_rename(self) -> None:
+        session_id = self._live_session_id(self._sessions.get(self._current))
+        if session_id is not None:
+            self._on_session_rename(session_id)
+
+    def _refresh_title(self) -> None:
+        session = self._sessions.get(self._current)
+        if session is None:
+            self._header.set_title("", can_rename=False)
+            return
+        session_id = self._live_session_id(session)
+        named = AgentSessionMeta().get(session.backend.display_name, session_id).name if session_id else ""
+        self._header.set_title(named or _title(session), can_rename=session_id is not None)
 
     def _show_context_breakdown(self) -> None:
         if self._breakdown_popup is None:
@@ -526,14 +482,14 @@ class AgentChatDock(QWidget):
         place_popup(self._breakdown_popup, self._info_bar.details_button)
         self._spawn(self._usage_refresher.refresh())
 
-    def _on_effort_changed(self, effort: str) -> None:
+    def _on_effort_changed(self, effort: Optional[str]) -> None:
         backend = self._current_backend()
         if backend is None:
             return
         with AgentChatSettings() as cfg:
-            cfg.effort = {**cfg.effort, backend.display_name: effort}
-        self._info_bar.set_effort(effort or None)
-        self._push_effort(backend, effort or None)
+            cfg.effort = {**cfg.effort, backend.display_name: effort or ""}
+        self._info_bar.set_effort(effort)
+        self._push_effort(backend, effort)
 
     def _populate_effort(self, backend) -> None:
         values = ()
@@ -544,8 +500,8 @@ class AgentChatDock(QWidget):
             except Exception:
                 values = ()
         stored = AgentChatSettings().effort.get(backend.display_name) or None
-        self._settings_popup.set_effort_values(values, stored)
-        effort = self._settings_popup.current_effort()
+        self._efforts.set_entries([("Default", None), *((v, v) for v in values)] if values else [], stored)
+        effort = self._efforts.value
         self._info_bar.set_effort(effort)
         if effort is not None:
             # the restored level is only real once the backend runs at it —
@@ -563,10 +519,7 @@ class AgentChatDock(QWidget):
         if self._breakdown_popup is not None and self._breakdown_popup.isVisible():
             self._breakdown_popup.set_snapshot(snapshot)
 
-    def _on_backend_changed(self, index: int) -> None:
-        name = self._backend_combo.itemData(index)
-        if not name:
-            return
+    def _use_agent(self, name: str) -> None:
         try:
             session = self._sessions.get(name) or self._create_session(name)
         except ToolMissing as missing:
@@ -594,8 +547,8 @@ class AgentChatDock(QWidget):
     def _install_then_retry(self, name: str, tool, installed=None) -> None:
         """A backend whose plugin-declared tool is missing or outdated: offer to install or update it, then
         start the backend again."""
-        if offer_tool_install(self, tool, installed) and self._backend_combo.currentData() == name:
-            self._on_backend_changed(self._backend_combo.currentIndex())
+        if offer_tool_install(self, tool, installed) and self._agents.value == name:
+            self._use_agent(name)
 
     def _show_backend_failure(self, name: str, error: Exception) -> None:
         """A plugin's backend raising in __init__ must not escape: this runs
@@ -606,7 +559,7 @@ class AgentChatDock(QWidget):
         message = f"{name} could not start: {error}" if str(error) else f"{name} could not start ({type(error).__name__})"
         self._set_empty(message)
         self._set_status(message)
-        self._show_notice("", "Try again", lambda: self._on_backend_changed(self._backend_combo.currentIndex()))
+        self._show_notice("", "Try again", lambda: self._use_agent(name))
 
     def _create_session(self, name: str) -> _AgentSession:
         be_tempdir = self._tempdir / name / "tool_images"
@@ -644,7 +597,7 @@ class AgentChatDock(QWidget):
         ~20s offline) and ⚙ stays reachable throughout, so leaving the old list
         up would let the user pick a level the new backend does not support.
         """
-        self._settings_popup.set_effort_values((), None)
+        self._efforts.set_entries([])
         self._info_bar.set_effort(None)
 
     def _bind_to_session(self, session: _AgentSession) -> None:
@@ -654,7 +607,7 @@ class AgentChatDock(QWidget):
         self._clear_effort()
         self._transcript.set_assistant_label(be.display_name)
         self._populate_models(be)
-        self._show_model(session.model)
+        self._models.show(session.model)
         self._spawn(self._prepare_session(be))
         self._populate_session_list(be)
         self._transcript.render_messages(session.messages)
@@ -733,23 +686,12 @@ class AgentChatDock(QWidget):
         self._populate_models(session.backend)
 
     def _populate_models(self, backend: AgentBackend) -> None:
-        self._model_combo.blockSignals(True)
-        self._model_combo.clear()
-        for label, value in backend.model_choices:
-            self._model_combo.addItem(label, value)
-        self._model_combo.blockSignals(False)
-
-    def _show_model(self, model: Optional[str]) -> None:
-        index = self._model_combo.findData(model) if model is not None else -1
-        if index >= 0:
-            self._model_combo.blockSignals(True)
-            self._model_combo.setCurrentIndex(index)
-            self._model_combo.blockSignals(False)
+        self._models.set_entries(backend.model_choices)
 
     def _populate_session_list(self, backend: AgentBackend) -> None:
-        self._session_panel.setVisible(
-            backend.supports_sessions and self._sessions_toggle.isChecked())
-        self._sessions_toggle.setEnabled(backend.supports_sessions)
+        self._side_list.set_available(backend.supports_sessions)
+        self._header.list_button.setEnabled(backend.supports_sessions)
+        self._refresh_title()
         if not backend.supports_sessions:
             self._session_panel.set_groups([])
             return
@@ -763,14 +705,12 @@ class AgentChatDock(QWidget):
                                        running_ids=self._running_ids(),
                                        waiting_ids=self._waiting_ids())
 
-    def _on_model_changed(self, index: int) -> None:
+    def _on_model_changed(self, value) -> None:
         if self._current is None:
             return
-        value = self._model_combo.itemData(index)
         session = self._sessions[self._current]
         session.model = value
         self._spawn(self._apply_model(session.backend, value))
-        self._set_status(f"Model → {self._model_combo.currentText()}")
 
     async def _apply_model(self, backend, value) -> None:
         # effort levels are read back *after* the switch lands: `effort_values()`
@@ -781,8 +721,7 @@ class AgentChatDock(QWidget):
             return   # the user switched backend while the model switch landed
         self._populate_effort(backend)
 
-    def _on_write_mode_changed(self, index: int) -> None:
-        mode = self._writes_combo.currentData() or AgentWriteMode.CONFIRM
+    def _on_write_mode_changed(self, mode: AgentWriteMode) -> None:
         self._write_mode = mode
         if mode == AgentWriteMode.NONE:
             self._requests.dismiss_permissions()
@@ -795,19 +734,6 @@ class AgentChatDock(QWidget):
                 backend.set_allow_writes(mode != AgentWriteMode.NONE)
         with AgentChatSettings() as cfg:
             cfg.write_mode = mode
-
-        badge_texts = {
-            AgentWriteMode.NONE: "Read-only",
-            AgentWriteMode.CONFIRM: "Asks before changes",
-            AgentWriteMode.YOLO: "Auto-approve",
-        }
-        badge_styles = {
-            AgentWriteMode.NONE: "color: #7f8c8d; border: 1px solid #7f8c8d; border-radius: 4px; padding: 2px 8px;",
-            AgentWriteMode.CONFIRM: "color: #f39c12; border: 1px solid #f39c12; border-radius: 4px; padding: 2px 8px;",
-            AgentWriteMode.YOLO: "color: #e74c3c; border: 1px solid #e74c3c; border-radius: 4px; padding: 2px 8px;",
-        }
-        self._writes_badge.setText(badge_texts.get(mode, f"Changes: {mode}"))
-        self._writes_badge.setStyleSheet(badge_styles.get(mode, ""))
 
     def _on_reset(self) -> None:
         if self._current is None:
@@ -825,9 +751,9 @@ class AgentChatDock(QWidget):
         """An agent without a session list could never show this answer again, yet it would keep using
         tools out of sight: stop it, or stay."""
         if QMessageBox.question(
-                self, "New session",
+                self, NEW_CONVERSATION,
                 f"{session.agent} is still answering, and this answer cannot be reopened later. "
-                "Stop it and start a new session?"
+                "Stop it and start a new conversation?"
         ) != QMessageBox.StandardButton.Yes:
             return False
         self._stop(session)
@@ -852,9 +778,7 @@ class AgentChatDock(QWidget):
         self._input.setFocus()
 
     def _select_backend(self, name: str) -> None:
-        index = self._backend_combo.findData(name)
-        if index >= 0:
-            self._backend_combo.setCurrentIndex(index)  # → _on_backend_changed
+        self._agents.select(name)
 
     def _clear_session(self) -> _AgentSession:
         session = self._sessions[self._current]
@@ -864,6 +788,7 @@ class AgentChatDock(QWidget):
         session.conversation = self._conversations.of(session.agent, None)
         self._show_conversation(session.conversation)
         self._transcript.render_messages(session.messages)
+        self._refresh_title()
         return session
 
     async def _reset_backend(self, session: _AgentSession) -> None:
@@ -897,7 +822,8 @@ class AgentChatDock(QWidget):
         self._show_conversation(session.conversation)
         replay_dir = self._tempdir / self._current / "session_replay" / session_id
         shutil.rmtree(replay_dir, ignore_errors=True)
-        self._set_status(f"Loading session {session_id[:8]}…")
+        self._refresh_title()
+        self._set_status("Loading the conversation…")
         # Session replay can take seconds (it spawns an agent process). Keep it
         # off the Qt main thread so the GUI stays responsive and a later click
         # can supersede the still-running load.
@@ -941,7 +867,8 @@ class AgentChatDock(QWidget):
         if self._is_current(session):
             self._transcript.render_messages(session.messages)
             self._transcript.flush_now()
-            self._set_status(f"Resumed session {session_id[:8]} ({len(messages)} messages)")
+            self._refresh_title()
+            self._set_status("Ready.")
             # `resume()` drops the client: without a refresh the strip would stay blank for good.
             self._spawn(self._refresh_completions_then_usage())
         self._send_unless_on_hold(session)
@@ -958,7 +885,7 @@ class AgentChatDock(QWidget):
             return
         meta = AgentSessionMeta()
         current = meta.get(session.backend.display_name, session_id).name
-        name, ok = QInputDialog.getText(self, "Rename session", "Name:", text=current)
+        name, ok = QInputDialog.getText(self, "Rename the conversation", "Name:", text=current)
         if ok:
             meta.set_name(session.backend.display_name, session_id, name.strip())
             self._populate_session_list(session.backend)
@@ -1067,7 +994,7 @@ class AgentChatDock(QWidget):
             return
         if QMessageBox.question(
                 self, "Delete group",
-                f"Ungroup all sessions in '{group}'? (sessions are kept)"
+                f"Ungroup all conversations of '{group}'? They are kept."
         ) == QMessageBox.StandardButton.Yes:
             AgentSessionMeta().delete_group(be.display_name, group)
             self._populate_session_list(be)
@@ -1077,20 +1004,20 @@ class AgentChatDock(QWidget):
         if be is None:
             return
         if not deletes_sessions(be):
-            self._set_status(f"{be.display_name} cannot delete sessions")
+            self._set_status(f"{be.display_name} can't delete conversations")
             return
         session = self._sessions.get(self._current)
         if session_id in (session.resume_id, self._live_session_id(session)):
-            self._set_status("Cannot delete the session you are in")
+            self._set_status("The conversation you are in can't be deleted")
             return
         if session_id in self._running_ids():
-            self._set_status("Cannot delete a session that is still answering")
+            self._set_status("A conversation that is still being answered can't be deleted")
             return
         name = AgentSessionMeta().get(be.display_name, session_id).name or session_id
         if QMessageBox.question(
-                self, "Delete session",
-                f"Delete '{name}' for good? Its transcript and archived copy "
-                "are erased and cannot be recovered."
+                self, "Delete the conversation",
+                f"Delete '{name}' for good? It can't be "
+                "recovered."
         ) != QMessageBox.StandardButton.Yes:
             return
         try:
@@ -1135,35 +1062,9 @@ class AgentChatDock(QWidget):
         except Exception as error:
             log.warning("archiving sessions failed: %r", error)
 
-    def _on_sessions_toggled(self, checked: bool) -> None:
-        self._session_panel.setVisible(
-            checked and self._current_supports_sessions())
-        with AgentChatSettings() as cfg:
-            cfg.sessions_pane_visible = checked
-
-    def _on_splitter_moved(self, *_args) -> None:
-        sizes = self._h_splitter.sizes()
-        if sizes and sizes[0] > 0:
-            self._pending_pane_width = int(sizes[0])
-            self._pane_width_timer.start()
-
-    def _persist_pane_width(self) -> None:
-        if self._pending_pane_width > 0:
-            with AgentChatSettings() as cfg:
-                cfg.sessions_pane_width = self._pending_pane_width
-
     def _current_supports_sessions(self) -> bool:
         session = self._sessions.get(self._current)
         return bool(session and session.backend.supports_sessions)
-
-    def _restore_pane_state(self) -> None:
-        cfg = AgentChatSettings()
-        self._sessions_toggle.blockSignals(True)
-        self._sessions_toggle.setChecked(cfg.sessions_pane_visible)
-        self._sessions_toggle.blockSignals(False)
-        width = max(120, int(cfg.sessions_pane_width))
-        self._h_splitter.setSizes([width, max(width, 600)])
-        self._session_panel.setVisible(cfg.sessions_pane_visible)
 
     def _background_session(self, session_id: str) -> Optional[_AgentSession]:
         return next((s for s in self._background
@@ -1209,6 +1110,7 @@ class AgentChatDock(QWidget):
         if self._is_current(session):
             self._transcript.render_messages(session.messages)
             self._refresh_queue()
+            self._refresh_title()
         session.turn = asyncio.ensure_future(
             self._run_turn(session, with_note(message.text, message.references), list(message.images)))
 
@@ -1255,7 +1157,7 @@ class AgentChatDock(QWidget):
                 ChatMessage(role="error", blocks=[TextBlock(text=_error_text(e))], done=True, retry=True))
             if self._is_current(session):
                 self._transcript.render_messages(session.messages)
-                self._set_status("Error. See history.")
+                self._set_status("")
         finally:
             session.turn = None
             session_id = self._live_session_id(session)
@@ -1367,13 +1269,12 @@ class AgentChatDock(QWidget):
             self._send_next(session)
 
     def _set_running(self, running: bool) -> None:
-        self._stop_btn.setVisible(running)
         self._offer_send()
 
     def _offer_send(self) -> None:
         session = self._sessions.get(self._current)
         answering = session is not None and session.running
-        self._send_btn.setVisible(not answering or bool(self._input.payload()))
+        self._composer.show_answering(answering)
 
     async def _confirm_tool_call(
             self, session: _AgentSession, tool_name: str, tool_input: dict, sciqlop_tool: bool) -> bool:
@@ -1435,7 +1336,7 @@ class AgentChatDock(QWidget):
 
     def _bring_up(self, session: _AgentSession) -> None:
         if session.agent != self._current:
-            self._backend_combo.setCurrentIndex(self._backend_combo.findData(session.agent))
+            self._agents.select(session.agent)
         if session in self._background:
             self._show(session)
 
@@ -1444,10 +1345,10 @@ class AgentChatDock(QWidget):
             return
         messages = self._sessions[self._current].messages
         if not messages:
-            QMessageBox.information(self, "Export transcript", "Nothing to export yet.")
+            QMessageBox.information(self, "Export the conversation", "Nothing to export yet.")
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export transcript", f"{self._current}.md", "Markdown (*.md)")
+            self, "Export the conversation", f"{self._current}.md", "Markdown (*.md)")
         if not path:
             return
         from .chat.export_md import transcript_to_markdown
@@ -1559,8 +1460,12 @@ def draft_agent_conversation(main_window, prompt: str, backend: Optional[str] = 
 
 
 def _reveal_panel(main_window) -> None:
+    _reveal_dock(main_window, _DOCK_TITLE)
+
+
+def _reveal_dock(main_window, title: str) -> None:
     dock_manager = getattr(main_window, "dock_manager", None)
-    dock_widget = dock_manager.findDockWidget(_DOCK_TITLE) if dock_manager else None
+    dock_widget = dock_manager.findDockWidget(title) if dock_manager else None
     if dock_widget is not None:
         dock_widget.toggleView(True)
 

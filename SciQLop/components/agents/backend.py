@@ -89,6 +89,7 @@ class Cost:
     unit such as "credits" (Copilot bills in nano-AIU, not currency)."""
     amount: float
     unit: str = "USD"
+    estimated: bool = False  # what it would have cost at API prices, billed to nobody (a subscription)
 
 
 @dataclass(frozen=True)

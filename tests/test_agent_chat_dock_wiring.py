@@ -119,27 +119,17 @@ def dock(qtbot, sciqlop_resources, monkeypatch):
             cfg.effort = restore
 
 
-def _header_widgets(dock):
-    header = dock.layout().itemAt(0).layout()
-    return [header.itemAt(i).widget() for i in range(header.count())]
-
-
-def test_header_keeps_only_four_controls_and_the_status_label(dock):
-    assert _header_widgets(dock) == [
-        dock._reset_btn, dock._backend_combo, dock._sessions_toggle,
-        dock._settings_btn, dock._writes_badge, dock._status_label]
-
-
-def test_writes_badge_is_initialized_even_when_saved_mode_is_none(
-    tmp_path, qtbot, sciqlop_resources, monkeypatch
+@pytest.mark.parametrize("saved, used", [("none", "none"), ("yolo", "yolo"), ("Read only", "none")])
+def test_the_mode_button_shows_the_mode_in_use(
+    tmp_path, qtbot, sciqlop_resources, monkeypatch, saved, used
 ):
-    """The badge must show text/style on first paint, not only after a combo change."""
+    """On first paint, not only after a change; also when the settings file was mistyped."""
     import SciQLop.components.settings.backend.entry as entry_mod
     from SciQLop.components.agents import model_capabilities
     from SciQLop.components.agents.chat_dock import AgentChatDock
     from SciQLop.components.agents.registry import (
         register_agent_backend, unregister_agent_backend)
-    from SciQLop.components.agents.settings import AgentChatSettings, AgentWriteMode
+    from SciQLop.components.agents.settings import AgentChatSettings
 
     async def _no_network():
         return None
@@ -148,96 +138,82 @@ def test_writes_badge_is_initialized_even_when_saved_mode_is_none(
     monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", _no_network)
     register_agent_backend(_FakeBackend)
     with AgentChatSettings() as cfg:
-        cfg.write_mode = AgentWriteMode.NONE
+        cfg.write_mode = saved
     try:
         dock = AgentChatDock(main_window=None)
         qtbot.addWidget(dock)
-        assert dock._writes_badge.text() == "Read-only"
-        assert "#7f8c8d" in dock._writes_badge.styleSheet()
+        assert dock._modes.value == dock._write_mode == used
+        assert dock._mode_btn.full_text == {"none": "Read-only ▾", "yolo": "Auto-approve ▾"}[used]
     finally:
         unregister_agent_backend(_FAKE)
 
 
-def test_relocated_controls_live_in_the_popup(dock):
-    popup = dock._settings_popup
-    assert dock._model_combo is popup.model_combo
-    assert dock._writes_combo is popup.writes_combo
-    # the enable/disable contract still points at live widgets
-    assert dock._model_combo in dock._interactive
-    assert dock._writes_combo in dock._interactive
-
-
-def test_no_backend_disables_the_relocated_controls_too(dock):
+def test_without_an_agent_nothing_can_be_written(dock):
+    writing = (dock._input, dock._send_btn, dock._mode_btn, dock._attach_btn, dock._header.new_button)
     dock._set_enabled()
-    assert all(w.isEnabled() for w in dock._interactive)
+    assert all(w.isEnabled() for w in writing)
     dock._set_empty("no backends registered")
-    assert not any(w.isEnabled() for w in dock._interactive)
+    assert not any(w.isEnabled() for w in writing)
+    assert dock._models.entries == []
 
 
-def test_write_mode_combo_reaches_the_backend_and_persists(dock):
+def test_write_mode_reaches_the_backend_and_persists(dock):
     from SciQLop.components.agents.settings import AgentChatSettings, AgentWriteMode
 
     backend = dock._current_backend()
-    combo = dock._writes_combo
-
     # switch to yolo
-    combo.setCurrentIndex(combo.findData(AgentWriteMode.YOLO))
+    dock._modes.select(AgentWriteMode.YOLO)
     assert dock._write_mode == AgentWriteMode.YOLO
     assert backend.write_mode == AgentWriteMode.YOLO
     assert AgentChatSettings().write_mode == AgentWriteMode.YOLO
-    assert "Auto-approve" in dock._writes_badge.text()
-    assert "#e74c3c" in dock._writes_badge.styleSheet()
+    assert dock._mode_btn.full_text == "Auto-approve ▾" and dock._mode_btn.property("warning")
 
     # switch to none
-    combo.setCurrentIndex(combo.findData(AgentWriteMode.NONE))
+    dock._modes.select(AgentWriteMode.NONE)
     assert dock._write_mode == AgentWriteMode.NONE
     assert backend.write_mode == AgentWriteMode.NONE
     assert AgentChatSettings().write_mode == AgentWriteMode.NONE
-    assert dock._writes_badge.text() == "Read-only"
-    assert "#7f8c8d" in dock._writes_badge.styleSheet()
+    assert dock._mode_btn.full_text == "Read-only ▾" and not dock._mode_btn.property("warning")
 
     # switch back to confirm
-    combo.setCurrentIndex(combo.findData(AgentWriteMode.CONFIRM))
+    dock._modes.select(AgentWriteMode.CONFIRM)
     assert dock._write_mode == AgentWriteMode.CONFIRM
     assert backend.write_mode == AgentWriteMode.CONFIRM
     assert AgentChatSettings().write_mode == AgentWriteMode.CONFIRM
-    assert dock._writes_badge.text() == "Asks before changes"
-    assert "#f39c12" in dock._writes_badge.styleSheet()
+    assert dock._mode_btn.full_text == "Asks first ▾"
 
 
-def test_export_still_reaches_the_dock_from_the_popup(dock, monkeypatch):
+def test_export_from_the_header_menu(dock, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
     seen = []
     monkeypatch.setattr(
         QMessageBox, "information",
         staticmethod(lambda *args, **kw: seen.append(args[2])))
-    dock._settings_popup.export_requested.emit()
+    dock._header.export_requested.emit()
     assert seen == ["Nothing to export yet."]
 
 
-def test_model_choices_populate_the_popup_combo(dock):
-    combo = dock._model_combo
-    assert [combo.itemText(i) for i in range(combo.count())] == ["Fast", "Smart"]
+def test_the_models_are_those_of_the_agent(dock):
+    assert [label for label, _ in dock._models.entries] == ["Fast", "Smart"]
 
 
 def test_effort_is_read_back_only_once_the_model_switch_lands(dock, qtbot):
     """`effort_values()` answers for the model the backend currently holds, so
     the levels must be repopulated *after* `set_model` completes — repopulating
     while the switch is still an unawaited task narrows against the old model."""
-    backend, popup = dock._current_backend(), dock._settings_popup
-    assert not popup.is_effort_row_visible()   # nothing selected yet
+    backend = dock._current_backend()
+    assert not dock._efforts.entries   # nothing selected yet
 
-    dock._model_combo.setCurrentIndex(1)       # "Smart"
+    dock._models.select("smart")       # "Smart"
     _settle(qtbot)
     assert backend.model == "smart"
-    assert popup.is_effort_row_visible()
-    assert [popup.effort_combo.itemText(i)
-            for i in range(popup.effort_combo.count())] == ["Default", "low", "high"]
+    assert dock._efforts.entries
+    assert [label for label, _ in dock._efforts.entries] == ["Default", "low", "high"]
 
-    dock._model_combo.setCurrentIndex(0)       # "Fast" offers no levels
+    dock._models.select(dock._models.values()[0])       # "Fast" offers no levels
     _settle(qtbot)
-    assert not popup.is_effort_row_visible()
+    assert not dock._efforts.entries
 
 
 def test_choosing_an_effort_persists_it_tells_the_backend_and_shows(dock, qtbot):
@@ -247,11 +223,11 @@ def test_choosing_an_effort_persists_it_tells_the_backend_and_shows(dock, qtbot)
     backend = dock._current_backend()
     backend.snapshot = UsageSnapshot(model="smart")
     dock._spawn(dock._usage_refresher.refresh())
-    dock._model_combo.setCurrentIndex(1)
+    dock._models.select("smart")
     _settle(qtbot)
     assert dock._info_bar.text() == "smart"
 
-    dock._settings_popup.effort_combo.setCurrentIndex(2)   # "high"
+    dock._efforts.select("high")   # "high"
     _settle(qtbot)
     assert AgentChatSettings().effort.get(_FAKE) == "high"
     assert backend.effort == "high"
@@ -312,7 +288,7 @@ def test_a_late_capability_refresh_for_an_abandoned_backend_is_dropped(dock, qtb
 
     dock._spawn(dock._refresh_capabilities_then_effort(stale))
     _settle(qtbot)
-    assert not dock._settings_popup.is_effort_row_visible()
+    assert not dock._efforts.entries
 
 
 def test_binding_a_new_backend_clears_the_previous_effort_row(dock, qtbot):
@@ -330,17 +306,17 @@ def test_binding_a_new_backend_clears_the_previous_effort_row(dock, qtbot):
     backend.snapshot = UsageSnapshot(model="smart")
     dock._spawn(dock._usage_refresher.refresh())
     dock._populate_effort(backend)
-    dock._settings_popup.effort_combo.setCurrentIndex(2)   # "high"
+    dock._efforts.select("high")   # "high"
     _settle(qtbot)
-    assert dock._settings_popup.is_effort_row_visible()
+    assert dock._efforts.entries
     assert dock._info_bar.text() == "smart · high"
 
     from SciQLop.components.agents.chat_dock import _AgentSession
 
     other = _AgentSession(backend=_FakeBackend())   # no model → no levels
     dock._bind_to_session(other)
-    assert not dock._settings_popup.is_effort_row_visible()   # *before* settling
-    assert dock._settings_popup.current_effort() is None
+    assert not dock._efforts.entries   # *before* settling
+    assert dock._efforts.value is None
     assert "high" not in dock._info_bar.text()
 
 
@@ -416,7 +392,7 @@ def test_a_late_model_switch_for_an_abandoned_backend_is_dropped(dock, qtbot):
     dock._spawn(dock._apply_model(stale, "smart"))
     _settle(qtbot)
     assert stale.model == "smart"              # the switch still reaches it
-    assert not dock._settings_popup.is_effort_row_visible()   # but the UI is untouched
+    assert not dock._efforts.entries   # but the UI is untouched
 
 
 def test_a_restored_effort_is_applied_to_the_backend_not_just_shown(dock, qtbot):
@@ -432,7 +408,7 @@ def test_a_restored_effort_is_applied_to_the_backend_not_just_shown(dock, qtbot)
 
     dock._populate_effort(backend)
     _settle(qtbot)
-    assert dock._settings_popup.current_effort() == "high"   # shown…
+    assert dock._efforts.value == "high"   # shown…
     assert backend.effort == "high"                          # …and actually applied
 
 
@@ -442,7 +418,7 @@ def test_a_backend_with_no_stored_effort_is_left_at_its_default(dock, qtbot):
 
     dock._populate_effort(backend)
     _settle(qtbot)
-    assert dock._settings_popup.current_effort() is None
+    assert dock._efforts.value is None
     assert backend.effort == "unset"           # never pushed
 
 
@@ -512,9 +488,9 @@ def test_the_last_used_backend_is_restored_rather_than_the_alphabetical_first(
         with AgentChatSettings() as cfg:
             cfg.last_backend = _FAKE
         _with_two_backends(dock)
-        assert dock._backend_combo.itemText(0) == "AlphaAgent"   # sorts first
+        assert dock._agents.values()[0] == "AlphaAgent"   # sorts first
         assert dock._current == _FAKE                            # remembered wins
-        assert dock._backend_combo.currentText() == _FAKE
+        assert dock._agents.value == _FAKE
     finally:
         unregister_agent_backend("AlphaAgent")
 
@@ -528,8 +504,7 @@ def test_choosing_a_backend_records_it_for_next_time(dock, qtbot):
             cfg.last_backend = _FAKE
         _with_two_backends(dock)
 
-        dock._backend_combo.setCurrentIndex(
-            dock._backend_combo.findText("AlphaAgent"))
+        dock._agents.select("AlphaAgent")
         _settle(qtbot)
         assert AgentChatSettings().last_backend == "AlphaAgent"
     finally:
@@ -622,7 +597,7 @@ def test_loading_a_session_does_not_block_the_gui(dock, qtbot):
     assert "Loading" in dock._status_label.text()
     assert dock._sessions[dock._current].load is not None and not dock._sessions[dock._current].load.done()
 
-    qtbot.waitUntil(lambda: "Resumed" in dock._status_label.text(), timeout=3000)
+    qtbot.waitUntil(lambda: dock._sessions[dock._current].load is None, timeout=3000)
     assert loaded == ["sess-block"]
     assert len(dock._sessions[dock._current].messages) == 1
 
@@ -654,7 +629,7 @@ def test_switching_session_supersedes_the_previous_load(dock, qtbot):
 
     dock._on_session_selected("second")
     qtbot.waitUntil(
-        lambda: dock._status_label.text().startswith("Resumed"), timeout=3000)
+        lambda: dock._sessions[dock._current].load is None, timeout=3000)
 
     assert started == ["first", "second"]
     assert finished == ["second"]             # superseded load never completed
@@ -735,7 +710,7 @@ def test_replaying_an_old_session_drops_the_legacy_preamble(dock, qtbot, monkeyp
     monkeypatch.setattr(_FakeBackend, "supports_sessions", True)
     monkeypatch.setattr(_FakeBackend, "load_session", _load)
     dock._on_session_selected("old-session")
-    qtbot.waitUntil(lambda: "Resumed" in dock._status_label.text(), timeout=3000)
+    qtbot.waitUntil(lambda: dock._sessions[dock._current].load is None, timeout=3000)
     first = dock._sessions[dock._current].messages[0]
     assert first.blocks[0].text == "plot B"
 
@@ -873,7 +848,7 @@ def test_draft_conversation_on_a_chosen_backend_switches_to_it(dock, qtbot):
         assert dock._current == _FAKE
         dock.draft_conversation("investigate", backend="AlphaAgent")
         assert dock._current == "AlphaAgent"
-        assert dock._backend_combo.currentText() == "AlphaAgent"
+        assert dock._agents.value == "AlphaAgent"
         assert dock._input.toPlainText() == "investigate"
     finally:
         unregister_agent_backend("AlphaAgent")
@@ -896,17 +871,16 @@ def test_a_backend_failing_to_start_stays_contained(dock, qtbot):
     register_agent_backend(_BrokenBackend)
     try:
         dock.refresh_backends()
-        combo = dock._backend_combo
-        combo.setCurrentIndex(combo.findText(_BrokenBackend.display_name))
+        dock._agents.select(_BrokenBackend.display_name)
         _settle(qtbot)
 
         assert dock._current_backend() is None
         assert "missing API key" in dock._status_label.text()
         assert not dock._send_btn.isEnabled()
-        assert combo.isEnabled()
+        assert dock._agent_btn.isEnabled()
         assert AgentChatSettings().last_backend != _BrokenBackend.display_name
 
-        combo.setCurrentIndex(combo.findText(_FAKE))
+        dock._agents.select(_FAKE)
         _settle(qtbot)
         assert dock._current_backend().display_name == _FAKE
         assert dock._send_btn.isEnabled()
@@ -942,7 +916,7 @@ def test_no_assistant_installed_is_a_notice_with_a_way_out_not_an_error(dock, mo
     monkeypatch.setattr(chat_dock, "available_backends", lambda: [])
     rendered = []
     monkeypatch.setattr(dock._transcript, "render_messages", rendered.append)
-    dock._rebuild_backend_combo()
+    dock._list_agents()
     assert not dock._notice.isHidden()
     assert dock._notice_label.text() == chat_dock.NO_ASSISTANT_NOTICE
     assert dock._notice_button.text() == "Open the Plugin Store"
@@ -960,7 +934,7 @@ def test_a_backend_that_fails_to_start_can_be_tried_again(dock, monkeypatch):
 
     dock._sessions.clear()
     monkeypatch.setattr(dock, "_create_session", failing)
-    dock._on_backend_changed(dock._backend_combo.currentIndex())
+    dock._use_agent(dock._agents.value)
     assert "could not start: the agent binary crashed" in dock._status_label.text()
     assert "RuntimeError" not in dock._status_label.text()
     assert not dock._notice.isHidden() and dock._notice_button.text() == "Try again"
@@ -975,8 +949,7 @@ def test_the_notice_goes_away_once_a_backend_runs(dock):
 
 
 def test_permission_modes_are_named_for_users(dock):
-    combo = dock._writes_combo
-    assert [combo.itemText(i) for i in range(combo.count())] == ["Read-only", "Ask before changes", "Auto-approve"]
+    assert [label for label, _ in dock._modes.entries] == ["Read-only", "Asks first", "Auto-approve"]
 
 
 def test_the_next_prompt_says_memory_runs_low_once_per_time(dock, qtbot, monkeypatch):

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QLabel, QLineEdit, QMenu, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QLineEdit, QMenu, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .sessions_view import PINNED_GROUP, UNGROUPED
@@ -60,11 +60,11 @@ class SessionListPanel(QWidget):
         super().__init__(parent)
         self._collapsed: set[str] = set()
         self._can_delete = True
+        self.setObjectName("agentConversationList")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(QLabel("Sessions"))
+        layout.setContentsMargins(2, 2, 2, 2)  # its border shows when it lies over the chat
         self._filter = QLineEdit()
-        self._filter.setPlaceholderText("filter name or tag…")
+        self._filter.setPlaceholderText("Find a conversation or a tag…")
         self._filter.setClearButtonEnabled(True)
         self._filter.textChanged.connect(self.filter_changed)
         layout.addWidget(self._filter)
@@ -163,7 +163,7 @@ class SessionListPanel(QWidget):
         menu.addAction("Edit tags…", lambda: self.tags_edit_requested.emit(sid))
         if self._can_delete:
             menu.addSeparator()
-            menu.addAction("Delete session…", lambda: self.session_delete_requested.emit(sid))
+            menu.addAction("Delete…", lambda: self.session_delete_requested.emit(sid))
         return menu
 
     def _on_menu(self, pos) -> None:

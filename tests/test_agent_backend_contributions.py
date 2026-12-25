@@ -77,8 +77,7 @@ def test_taking_over_another_owners_name_is_logged(clean_backends, monkeypatch):
 
 
 def _combo_items(widget):
-    combo = widget._backend_combo
-    return [combo.itemText(i) for i in range(combo.count())]
+    return widget._agents.values()
 
 
 def test_the_dock_lists_a_live_installed_backend_without_rebinding(dock, qtbot, monkeypatch, clean_backends):
@@ -92,7 +91,7 @@ def test_the_dock_lists_a_live_installed_backend_without_rebinding(dock, qtbot, 
 
     assert "AAA-Other" in _combo_items(dock)
     assert dock._current == _FAKE
-    assert dock._backend_combo.currentText() == _FAKE
+    assert dock._agents.value == _FAKE
     assert dock._sessions[_FAKE] is session
     assert binds == []
 
@@ -108,7 +107,7 @@ def test_withdrawing_the_current_backend(dock, qtbot, clean_backends):
     _settle(qtbot)
     assert "AAA-Other" not in _combo_items(dock)
     assert dock._current == _FAKE
-    assert dock._backend_combo.currentText() == _FAKE
+    assert dock._agents.value == _FAKE
     assert dock._send_btn.isEnabled()
 
     old_backend = dock._current_backend()

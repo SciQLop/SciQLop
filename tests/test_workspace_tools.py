@@ -126,7 +126,7 @@ def open_dock(qtbot, sciqlop_resources, monkeypatch, loop, workspace, vibe_plugi
         dock = AgentChatDock(main_window=None)
         qtbot.addWidget(dock)
         docks.append(dock)
-        dock._backend_combo.setCurrentText(_NEEDS_TOOL)
+        dock._agents.select(_NEEDS_TOOL)
         _settle(qtbot)
         return dock
     try:

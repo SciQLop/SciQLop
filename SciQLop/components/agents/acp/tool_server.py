@@ -70,7 +70,7 @@ class SciqlopToolServer:
             if mode == "none":
                 return _error("write actions are disabled — select a write mode in the "
                     "SciQLop chat dock settings")
-            if mode == "confirm":
+            if mode != "yolo":
                 if self._confirm_cb is None:
                     return _error("no way to ask the user for approval")
                 try:
@@ -79,7 +79,6 @@ class SciqlopToolServer:
                     return _error(f"approval callback failed: {e}")
                 if not allowed:
                     return _error("user denied the tool call")
-            # mode == "yolo" falls through to the handler without confirmation.
         handler = self._handlers.get(name)
         if handler is None:
             return _error(f"unknown tool: {name}")

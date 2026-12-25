@@ -18,6 +18,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QLineEdit,
     QListView,
+    QSizePolicy,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -30,10 +31,15 @@ from .history import PromptHistory
 from .references import Token, free_mark, mentioned, token_at
 
 
+_MOST_LINES = 8
+
+
 class ChatInput(QTextEdit):
+    send_requested = Signal()
+    images_changed = Signal(list)
     typed = Signal()  # the user changed the text; not said when a draft or an older prompt is put in the box
 
-    _DEFAULT_PLACEHOLDER = "Ask anything. @ products, catalogues, files · # what is on screen · / commands"
+    _DEFAULT_PLACEHOLDER = "Ask anything · @ # / to name things"
 
     def __init__(self, tempdir: Path, parent=None):
         super().__init__(parent)
@@ -43,9 +49,14 @@ class ChatInput(QTextEdit):
         self.setPlaceholderText(self._DEFAULT_PLACEHOLDER)
         self.setToolTip(rich_tooltip(
             "Your message",
+            "@ names a product, a catalogue or a file, # what is on screen, / a command of the agent. "
             f"↑ ↓ bring back earlier prompts, {native_shortcut_text('Ctrl+R')} searches them. "
             f"{native_shortcut_text('Ctrl+V')} pastes images too."))
         self.setAcceptRichText(False)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._composing = False  # an input method holds letters that are not in the text yet
+        self.document().documentLayout().documentSizeChanged.connect(self._fit_text)
+        self._fit_text()
 
         self._meanings: Dict[str, str] = {}  # what each name picked in a menu stands for, since SciQLop started
 
@@ -64,6 +75,18 @@ class ChatInput(QTextEdit):
         mark = free_mark(mark, meaning, self._meanings)
         self._meanings[mark] = meaning
         return mark
+
+    def type_trigger(self, trigger: str) -> None:
+        """Open a menu for someone who doesn't know its key. A command only goes at the start."""
+        cursor = self.textCursor()
+        if trigger == "/":
+            cursor.movePosition(QTextCursor.MoveOperation.Start)
+        elif _text_before(cursor)[-1:].strip():
+            cursor.insertText(" ")
+        cursor.insertText(trigger)
+        self.setTextCursor(cursor)
+        self.setFocus()
+        self.typed.emit()
 
     def replace_token(self, text: str) -> None:
         token, cursor = self.token(), self.textCursor()
@@ -108,6 +131,11 @@ class ChatInput(QTextEdit):
         self.setFocus()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not self._composing \
+                and not event.modifiers() & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.AltModifier):
+            self.send_requested.emit()
+            return
+
         # Ctrl+R → fuzzy history search
         if event.key() == Qt.Key.Key_R and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self._open_history_search()
@@ -125,6 +153,7 @@ class ChatInput(QTextEdit):
             super().keyPressEvent(event)
 
     def inputMethodEvent(self, event: QInputMethodEvent) -> None:
+        self._composing = bool(event.preeditString())
         with self._telling_when_typed():
             super().inputMethodEvent(event)
 
@@ -161,11 +190,7 @@ class ChatInput(QTextEdit):
             for url in source.urls():
                 if url.isLocalFile():
                     path = url.toLocalFile()
-                    if self._looks_like_image(path):
-                        image = QImage(path)
-                        if not image.isNull():
-                            self._attach_image(image)
-                            handled = True
+                    handled |= self._looks_like_image(path) and self.attach_file(path)
             if handled:
                 return
         super().insertFromMimeData(source)
@@ -174,10 +199,28 @@ class ChatInput(QTextEdit):
         path = self._tempdir / f"paste_{uuid.uuid4().hex}.png"
         if not image.save(str(path), "PNG"):
             return
-        self._pending_images.append(str(path))
-        cursor = self.textCursor()
-        cursor.insertText(f"{self._image_mark(path)} ")
-        self.setTextCursor(cursor)
+        self._set_images([*self._pending_images, str(path)])
+
+    def attach_file(self, path: str) -> bool:
+        image = QImage(path)
+        if image.isNull():
+            return False
+        self._attach_image(image)
+        return True
+
+    def remove_image(self, index: int) -> None:
+        self._set_images([path for i, path in enumerate(self._pending_images) if i != index])
+
+    def _set_images(self, paths: Iterable[str]) -> None:
+        self._pending_images = list(paths)
+        self.images_changed.emit(self._pending_images)
+        self.textChanged.emit()  # an image alone can be sent
+
+    def _fit_text(self, *_size) -> None:
+        line = self.fontMetrics().lineSpacing()
+        margins = 2 * (self.document().documentMargin() + self.frameWidth())
+        text = self.document().size().height() - 2 * self.document().documentMargin()
+        self.setFixedHeight(int(min(max(text, line), _MOST_LINES * line) + margins + 1))
 
     @staticmethod
     def _looks_like_image(path: str) -> bool:
@@ -185,31 +228,24 @@ class ChatInput(QTextEdit):
 
     def payload(self) -> Message:
         body = self.toPlainText()
-        images = tuple(path for path in self._pending_images if self._image_mark(path) in body)
-        for path in images:
-            body = body.replace(self._image_mark(path), "")
-        return Message(body.strip(), images, mentioned(body, self._meanings))
+        return Message(body.strip(), tuple(self._pending_images), mentioned(body, self._meanings))
 
     def set_payload(self, message: Message) -> None:
-        self._pending_images = list(message.images)
         self._meanings.update(message.references)
         self._history_index = -1
         self._draft = ""
-        self.setPlainText(" ".join([message.text, *map(self._image_mark, message.images)]).strip())
+        self.setPlainText(message.text)
+        self._set_images(message.images)
         self.moveCursor(QTextCursor.MoveOperation.End)
 
     def remember(self, prompts: Iterable[str]) -> None:
         for prompt in prompts:
             self._history.add(prompt)
 
-    @staticmethod
-    def _image_mark(path: str) -> str:
-        return f"[image:{Path(path).name}]"
-
     def take_payload(self) -> Message:
         message = self.payload()
-        self._pending_images.clear()
         self.clear()
+        self._set_images(())
         self._history_index = -1
         self._draft = ""
         if message.text:

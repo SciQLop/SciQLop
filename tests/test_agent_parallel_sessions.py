@@ -101,7 +101,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
     try:
         widget = AgentChatDock(main_window=None)
         qtbot.addWidget(widget)
-        widget._backend_combo.setCurrentText(_AGENT)
+        widget._agents.select(_AGENT)
         _run(loop)
         yield widget
     finally:
@@ -229,7 +229,7 @@ def test_new_session_while_answering_does_not_cancel_the_answer(dock, loop):
 def test_another_agent_can_be_used_while_one_answers(dock, loop):
     first = _start_turn_in_a(dock, loop)
 
-    dock._backend_combo.setCurrentText(_OTHER)
+    dock._agents.select(_OTHER)
     _run(loop)
     assert dock._send_btn.isVisibleTo(dock)
     _send(dock, loop, "question for other")
@@ -253,12 +253,12 @@ def test_a_permission_change_reaches_background_answers(dock, loop):
     dock._on_session_selected("b")
     _run(loop)
 
-    previous = dock._writes_combo.currentData()
+    previous = dock._modes.value
     try:
-        dock._set_writes_combo(AgentWriteMode.NONE)
+        dock._modes.select(AgentWriteMode.NONE)
         assert first.backend.write_mode == AgentWriteMode.NONE
     finally:
-        dock._set_writes_combo(previous)
+        dock._modes.select(previous)
 
 
 @pytest.mark.parametrize("answer, stopped", [("Yes", True), ("No", False)])
@@ -269,7 +269,7 @@ def test_new_session_mid_answer_asks_first_when_the_answer_could_not_be_reopened
     asked = []
     monkeypatch.setattr(QMessageBox, "question",
                         lambda *a, **k: asked.append(a) or getattr(QMessageBox.StandardButton, answer))
-    dock._backend_combo.setCurrentText(_SESSIONLESS)
+    dock._agents.select(_SESSIONLESS)
     _run(loop)
     _send(dock, loop, "question")
     first = _shown(dock)
@@ -283,7 +283,7 @@ def test_new_session_mid_answer_asks_first_when_the_answer_could_not_be_reopened
 
 
 def test_an_agent_without_session_ids_answers_without_an_error(dock, loop):
-    dock._backend_combo.setCurrentText(_BARE)
+    dock._agents.select(_BARE)
     _run(loop)
     _send(dock, loop, "question")
     session = _shown(dock)
@@ -296,7 +296,7 @@ def test_stop_ends_an_answer_whose_agent_ignores_it(dock, loop, monkeypatch):
     from SciQLop.components.agents import chat_dock
 
     monkeypatch.setattr(chat_dock, "_STOP_GRACE_S", 0.02)
-    dock._backend_combo.setCurrentText(_DEAF)
+    dock._agents.select(_DEAF)
     _run(loop)
     dock._on_session_selected("a")
     _run(loop)
@@ -383,10 +383,10 @@ def test_an_unsent_message_stays_with_its_conversation(dock, loop, tmp_path):
 
 def test_an_unsent_message_stays_with_its_agent(dock, loop):
     dock._input.setPlainText("not sent yet")
-    dock._backend_combo.setCurrentText(_OTHER)
+    dock._agents.select(_OTHER)
     _run(loop)
     assert not dock._input.payload()
-    dock._backend_combo.setCurrentText(_AGENT)
+    dock._agents.select(_AGENT)
     _run(loop)
     assert dock._input.payload().text == "not sent yet"
 
@@ -409,14 +409,6 @@ def test_a_draft_survives_the_first_answer_that_names_its_conversation(dock, loo
     _open(dock, loop, "b")
     _open(dock, loop, "a")
     assert dock._input.payload().text == "follow-up"
-
-
-def test_an_image_whose_mark_was_deleted_is_not_sent(dock, loop, tmp_path):
-    _attach(dock, tmp_path)
-    dock._input.setPlainText("no image after all")
-    assert dock._input.payload().images == ()
-    from SciQLop.components.agents.chat.conversation import Message
-    assert dock._input.take_payload() == Message("no image after all")
 
 
 def test_unsent_text_is_in_the_history_after_a_restart(dock, loop):
@@ -460,9 +452,9 @@ def deaf(dock, loop, monkeypatch):
     from SciQLop.components.agents import chat_dock
 
     monkeypatch.setattr(chat_dock, "_STOP_GRACE_S", 0.02)
-    dock._backend_combo.setCurrentText(_DEAF)
+    dock._agents.select(_DEAF)
     _run(loop)
-    dock._model_combo.setCurrentText("Smart")
+    dock._models.select("smart")
     _send(dock, loop, "question")
     return _shown(dock).backend
 
@@ -481,16 +473,16 @@ def test_the_agent_that_takes_over_uses_the_same_model(dock, loop, deaf):
     _run(loop)
     _run(loop)
     assert _shown(dock).backend.model == "smart"
-    assert dock._model_combo.currentText() == "Smart"
+    assert dock._models.label == "Smart"
 
 
 def test_an_agent_that_ignores_stop_is_replaced_off_screen_too(dock, loop, deaf):
     dock._on_stop()
-    dock._backend_combo.setCurrentText(_OTHER)
+    dock._agents.select(_OTHER)
     _run(loop)
     _run(loop)
     assert dock._current == _OTHER
-    dock._backend_combo.setCurrentText(_DEAF)
+    dock._agents.select(_DEAF)
     _run(loop)
     assert deaf.closed and _shown(dock).backend is not deaf
 

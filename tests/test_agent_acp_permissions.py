@@ -367,6 +367,17 @@ def test_dispatch_gated_tool_needs_confirmation_in_confirm_mode():
     assert _texts(out) == ["ran"]
 
 
+def test_a_mode_nobody_knows_still_asks():
+    asked = []
+
+    async def refuse(name, args, **_):
+        asked.append(name)
+        return False
+
+    out = asyncio.run(_server([_tool(gated=True)], "Read only", refuse)._dispatch("sciqlop_dummy", {}))
+    assert asked == ["sciqlop_dummy"] and out.isError
+
+
 def test_dispatch_handler_exception_becomes_error_text():
     def boom(args):
         raise ValueError("bad path")

@@ -47,7 +47,7 @@ _BUILTIN = [
     Shortcut("plot.toggle_log", "Plot", "Toggle log scale of the hovered or selected axis", "L"),
     Shortcut("plot.toggle_selection_visibility", "Plot", "Hide or show the selected graph", "H"),
     Shortcut("catalogs.delete", "Catalogs", "Delete the selected catalog or events", "Del", fixed=True),
-    Shortcut("agent.send", "Agent chat", "Send the message", "Ctrl+Return", fixed=True),
+    Shortcut("agent.send", "Agent chat", "Send the message (Shift+Return: new line)", "Return", fixed=True),
     Shortcut("profiling.start", "Profiling", "Start recording a trace", "Ctrl+Alt+P"),
     Shortcut("profiling.stop", "Profiling", "Stop recording and save the trace", "Ctrl+Alt+S"),
     Shortcut("profiling.open_last", "Profiling", "Open the last trace in Perfetto", "Ctrl+Alt+O"),

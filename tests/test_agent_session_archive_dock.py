@@ -76,7 +76,7 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
     try:
         widget = AgentChatDock(main_window=None)
         qtbot.addWidget(widget)
-        widget._backend_combo.setCurrentText(_ARCHIVING)
+        widget._agents.select(_ARCHIVING)
         _settle(qtbot)
         yield widget
     finally:

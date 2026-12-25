@@ -155,7 +155,7 @@ def test_what_waits_in_a_conversation_that_cannot_be_opened_again_goes_to_the_hi
     from PySide6.QtWidgets import QMessageBox
 
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-    dock._backend_combo.setCurrentText(_SESSIONLESS)
+    dock._agents.select(_SESSIONLESS)
     _run(loop)
     _send(dock, loop, "question")
     _send(dock, loop, "waiting")
@@ -212,7 +212,7 @@ def test_a_new_session_stops_an_answer_whose_agent_ignores_it(dock, loop, monkey
     monkeypatch.setattr(chat_dock, "_STOP_GRACE_S", 0.02)
     monkeypatch.setattr(_GatedBackend, "cancel", deaf)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-    dock._backend_combo.setCurrentText(_SESSIONLESS)
+    dock._agents.select(_SESSIONLESS)
     _run(loop)
     _send(dock, loop, "question")
     _send(dock, loop, "waiting")

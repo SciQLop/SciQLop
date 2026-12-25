@@ -247,14 +247,14 @@
 
     function updateMessageSection(section, message) {
         const head = section.children[0];
-        head.className = "role role-" + message.role;
+        section.className = "message message-" + message.role;
         const copies = message.parts.some(function (part) { return part.type === "text"; });
-        setHtml(head, escapeHtml(message.label) +
-            (copies ? ' <button class="copy" title="Copy this message">Copy</button>' : ""));
+        setHtml(head, escapeHtml(message.label));
         updateParts(section.children[1], message.parts);
         setHtml(section.children[2],
             (message.note ? '<p class="note">' + escapeHtml(message.note) + "</p>" : "") +
-            (message.retry ? '<button class="retry">Try again</button>' : ""));
+            (message.retry ? '<button class="retry">Try again</button>' : "") +
+            (copies ? '<button class="copy" title="Copy this message">Copy</button>' : ""));
     }
 
     // --- Scroll policy ---

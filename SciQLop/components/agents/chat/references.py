@@ -74,3 +74,8 @@ def with_note(text: str, references: Iterable[Reference]) -> str:
 def without_note(text: str) -> str:
     """The message as the user wrote it: for a conversation loaded from the agent."""
     return text.rpartition(_NOTE)[0] or text
+
+
+def title_of(text: str) -> str:
+    """The same for the name an agent gives a conversation: its first message on one line, maybe cut."""
+    return text.partition("[SciQLop] What the names")[0].strip() or text

@@ -24,16 +24,6 @@ def test_fit_combo_refits_when_items_change_later(qtbot):
     assert _fits(combo)
 
 
-def test_agent_settings_popup_combos_fit(qtbot):
-    from SciQLop.components.agents.chat.settings_popup import AgentSettingsPopup
-    popup = AgentSettingsPopup()
-    qtbot.addWidget(popup)
-    popup.model_combo.addItem("OpenCode Go/DeepSeek V4.1 Flash Something Long", "x")
-    popup.set_effort_values(["low", "medium", "a very verbose effort label"], None)
-    for combo in (popup.model_combo, popup.effort_combo, popup.writes_combo):
-        assert _fits(combo), combo.toolTip()
-
-
 def test_add_attribute_dialog_type_combo_fits(qtbot, qapp):
     from SciQLop.components.catalogs.ui.add_attribute_dialog import AddAttributeDialog
     dialog = AddAttributeDialog()

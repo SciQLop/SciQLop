@@ -159,8 +159,40 @@ ColorDelegate
 
 /* --- Agent chat --- */
 
-#agentPermissionCard, #agentQuestionCard, #agentSuggestionMenu {
+#agentPermissionCard, #agentQuestionCard, #agentSuggestionMenu, #agentComposer, #agentMenu,
+#agentConversationList {
     background-color: palette(base);
     border: 1px solid {{ palette('Selection') | over(palette('base'), 150) }};
     border-radius: {{ radius_large }};
+}
+
+#agentComposer QTextEdit {
+    border: none;
+    background: transparent;
+}
+
+#agentComposer QScrollArea, #agentComposer QScrollArea > QWidget > QWidget {
+    background: transparent;
+    border: none;
+}
+
+#agentComposer QToolButton::menu-indicator, #agentHeader QToolButton::menu-indicator {
+    image: none;
+    width: 0;
+}
+
+#agentSendButton {
+    color: {{ palette('HighlightedText') }};
+    background-color: {{ palette('Highlight') }};
+    border-radius: {{ radius_large }};
+    padding: 0.4ex 1.2ex;
+    margin-left: 0.6ex;
+}
+
+#agentSendButton:disabled {
+    background-color: {{ palette('mid') }};
+}
+
+#agentModeButton[warning="true"] {
+    color: #e74c3c;
 }

@@ -30,6 +30,22 @@ def fmt_cost(cost: Optional[Cost]) -> str:
     return f"{cost.amount:.2f} {cost.unit}"
 
 
+def billed_cost(snapshot: Optional[UsageSnapshot]) -> str:
+    """Empty for an estimate: next to the chat, a price reads as money spent."""
+    return fmt_cost(snapshot.cost) if snapshot and snapshot.cost and not snapshot.cost.estimated else ""
+
+
+def cost_sentence(snapshot: Optional[UsageSnapshot]) -> str:
+    if snapshot is None or snapshot.cost is None:
+        return ""
+    price = fmt_cost(snapshot.cost)
+    if not snapshot.cost.estimated:
+        return f"Cost: {price}"
+    is_over = any(not q.unlimited and (q.percent_used or 0) >= 100 for q in snapshot.quotas)
+    return f"About {price} at API prices. " + (
+        "Part of it may be billed as extra usage." if is_over else "Your subscription covers it.")
+
+
 def fmt_duration(ms: Optional[int]) -> str:
     if not ms:
         return ""
@@ -101,7 +117,7 @@ def info_segments(
     percent = snapshot.context_percent
     if percent is not None:
         segments.append(f"{percent:.0f}%")
-    cost = fmt_cost(snapshot.cost)
+    cost = billed_cost(snapshot)
     if cost:
         segments.append(cost)
     for quota in snapshot.quotas:

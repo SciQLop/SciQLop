@@ -207,18 +207,18 @@ def test_read_only_refuses_what_waits(dock, loop):
     from SciQLop.components.agents.settings import AgentWriteMode
     session = _start_turn_in_a(dock, loop)
     asking = _ask(dock, loop, session, sciqlop_tool=True)
-    previous = dock._writes_combo.currentData()
+    previous = dock._modes.value
     try:
-        dock._set_writes_combo(AgentWriteMode.NONE)
+        dock._modes.select(AgentWriteMode.NONE)
         _run(loop)
         assert asking.result() is False
     finally:
-        dock._set_writes_combo(previous)
+        dock._modes.select(previous)
 
 
 def test_another_conversation_that_waits_says_so_and_can_be_shown(dock, loop, qtbot):
     first = _start_turn_in_a(dock, loop)
-    dock._backend_combo.setCurrentText(_OTHER)
+    dock._agents.select(_OTHER)
     _run(loop)
     asking = _ask(dock, loop, first, sciqlop_tool=True)
     assert f"{_AGENT} is waiting for you" in _card_text(dock)
@@ -254,7 +254,7 @@ def test_a_conversation_that_waits_is_marked_in_the_list(dock, loop):
 def test_choices_stay_while_another_conversation_asks(dock, loop):
     from PySide6.QtWidgets import QRadioButton
     first = _start_turn_in_a(dock, loop)
-    dock._backend_combo.setCurrentText(_OTHER)
+    dock._agents.select(_OTHER)
     _run(loop)
     shown = _shown(dock)
     questions = [{"question": "Which?", "header": "", "options": [{"label": "A"}, {"label": "B"}]}]
@@ -311,7 +311,7 @@ def test_the_status_bar_says_who_waits_while_the_chat_is_hidden(window, dock, lo
 def test_the_notice_opens_the_chat_on_the_conversation_that_waits(window, dock, loop):
     from PySide6.QtWidgets import QPushButton
     first = _start_turn_in_a(dock, loop)
-    dock._backend_combo.setCurrentText(_OTHER)
+    dock._agents.select(_OTHER)
     _run(loop)
     dock.hide()
     _ask(dock, loop, first, sciqlop_tool=True)

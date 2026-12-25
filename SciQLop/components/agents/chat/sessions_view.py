@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+from .references import title_of
+
 RECENT_SESSION_LIMIT = 30
 
 
@@ -33,7 +35,7 @@ def _display_sessions(entries, meta, backend: str) -> List[DisplaySession]:
     for e in entries:
         m = meta.get(backend, e.id)
         out.append(DisplaySession(
-            id=e.id, name=(m.name or e.label), pinned=bool(m.pinned),
+            id=e.id, name=(m.name or title_of(e.label)), pinned=bool(m.pinned),
             mtime=e.mtime, group=m.group, tags=list(m.tags),
             claimed=bool(m.name or m.pinned or m.group or m.tags)))
     return out

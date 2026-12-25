@@ -82,11 +82,11 @@ def test_a_conversation_the_agent_cannot_resume_gives_back_the_previous_one(dock
 
 def test_a_load_goes_on_while_another_agent_is_on_screen(dock, loop, slow):
     _open(dock, loop, "b")
-    dock._backend_combo.setCurrentText(_OTHER)
+    dock._agents.select(_OTHER)
     _run(loop)
     slow.finish("b")
     _run(loop)
-    dock._backend_combo.setCurrentText(_AGENT)
+    dock._agents.select(_AGENT)
     _run(loop)
     assert _texts(_shown(dock)) == ["history of b"]
     assert slow.backend.resumed[-1] == "b"

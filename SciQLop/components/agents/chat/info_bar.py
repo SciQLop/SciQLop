@@ -1,14 +1,10 @@
-"""Session-info strip shown under the chat input.
-
-Renders whatever the backend reports and nothing more: a backend supplying only
-token counts gets one segment, one supplying context limits also gets a meter.
-The whole widget hides when there is nothing to say.
-"""
+"""What the conversation uses, as far as the agent tells: a ring in the bar of the input box, and its details."""
 from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QRect, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -19,8 +15,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from SciQLop.core.ui.tooltips import rich_tooltip
+
 from ..backend import UsageSnapshot
-from .formatters import fmt_carbon, fmt_cost, fmt_duration, fmt_tokens, info_segments
+from .formatters import billed_cost, cost_sentence, fmt_carbon, fmt_duration, fmt_quota, fmt_tokens, info_segments
 
 
 class TokenBar(QProgressBar):
@@ -34,33 +32,56 @@ class TokenBar(QProgressBar):
         self.setFixedHeight(max(4, int(self.fontMetrics().xHeight())))
 
 
-class SessionInfoBar(QWidget):
+class _Dial(QToolButton):
+    """A ring filled up to the share of the context in use; empty when the agent doesn't tell it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAutoRaise(True)
+        self._percent: Optional[float] = None
+
+    def set_percent(self, percent: Optional[float]) -> None:
+        self._percent = percent
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        side = self.fontMetrics().ascent()
+        width = max(2, side // 5)
+        ring = QRect(0, 0, side, side)
+        ring.moveCenter(self.rect().center())
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        text = self.palette().color(QPalette.ColorRole.Text)
+        faint = QColor(text)
+        faint.setAlphaF(0.25)
+        painter.setPen(QPen(faint, width))
+        painter.drawEllipse(ring)
+        if self._percent is not None:
+            painter.setPen(QPen(text, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+            painter.drawArc(ring, 90 * 16, -int(16 * 360 * min(self._percent, 100) / 100))
+        painter.end()
+
+
+class UsageBadge(QWidget):
+    """How full the context is, and what was billed; the rest is one click away."""
+
     details_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._snapshot: Optional[UsageSnapshot] = None
         self._effort: Optional[str] = None
-
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-
-        self._label = QLabel("", self)
-        self._label.setStyleSheet("color: gray;")
-        row.addWidget(self._label)
-
-        self.meter = TokenBar(self)
-        self.meter.setMaximumWidth(80)
-        row.addWidget(self.meter)
-
-        self.details_button = QToolButton(self)
-        self.details_button.setText("ⓘ")
-        self.details_button.setAutoRaise(True)
-        self.details_button.setToolTip("Show the context breakdown for this session.")
+        row.setSpacing(0)
+        self._cost = QLabel("", self)
+        self._cost.setStyleSheet("color: palette(placeholder-text);")
+        row.addWidget(self._cost)
+        self.details_button = _Dial(self)
+        self.details_button.setAccessibleName("Usage")
         self.details_button.clicked.connect(self.details_requested)
         row.addWidget(self.details_button)
-
-        row.addStretch(1)
         self._render()
 
     @property
@@ -68,8 +89,11 @@ class SessionInfoBar(QWidget):
         return self._snapshot
 
     def text(self) -> str:
-        """The joined segment text — the strip's whole textual content."""
-        return self._label.text()
+        """All that is known, in short: the tooltip."""
+        return " · ".join(info_segments(self._snapshot, self._effort))
+
+    def cost_text(self) -> str:
+        return self._cost.text()
 
     def set_snapshot(self, snapshot: Optional[UsageSnapshot]) -> None:
         self._snapshot = snapshot
@@ -80,22 +104,15 @@ class SessionInfoBar(QWidget):
         self._render()
 
     def _render(self) -> None:
-        segments = info_segments(self._snapshot, self._effort)
-        self._label.setText(" · ".join(segments))
-
-        percent = self._snapshot.context_percent if self._snapshot else None
-        self.meter.setVisible(percent is not None)
-        if percent is not None:
-            self.meter.setValue(int(round(percent)))
-
-        has_breakdown = bool(self._snapshot and self._snapshot.context_categories)
-        self.details_button.setVisible(has_breakdown)
-
-        self.setVisible(bool(segments))
+        self._cost.setText(billed_cost(self._snapshot))
+        self._cost.setVisible(bool(self._cost.text()))
+        self.details_button.set_percent(self._snapshot.context_percent if self._snapshot else None)
+        self.details_button.setToolTip(rich_tooltip("Usage", self.text()))
+        self.setVisible(bool(self.text()))
 
 
 class ContextBreakdownPopup(QWidget):
-    """Context-window breakdown, opened from the strip's ⓘ button.
+    """Context-window breakdown, opened from the ring.
 
     A `Qt.Popup` rather than a dialog so clicking away dismisses it.
     """
@@ -114,9 +131,15 @@ class ContextBreakdownPopup(QWidget):
         self._grid.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self._grid_host)
 
+        self._limits = QLabel("", self)
+        outer.addWidget(self._limits)
+
         self._footer = QLabel("", self)
         self._footer.setStyleSheet("color: gray;")
         outer.addWidget(self._footer)
+
+    def limits_text(self) -> str:
+        return self._limits.text()
 
     def footer_text(self) -> str:
         return self._footer.text()
@@ -125,6 +148,8 @@ class ContextBreakdownPopup(QWidget):
         self._snapshot = snapshot
         self._render_title()
         self._render_categories()
+        self._limits.setText(self._build_limits())
+        self._limits.setVisible(bool(self._limits.text()))
         self._footer.setText(self._build_footer())
 
     def _render_title(self) -> None:
@@ -159,6 +184,11 @@ class ContextBreakdownPopup(QWidget):
             meter.setValue(int(100 * category.tokens / largest) if largest else 0)
             self._grid.addWidget(meter, row, 2)
 
+    def _build_limits(self) -> str:
+        if self._snapshot is None:
+            return ""
+        return "\n".join(filter(None, (*map(fmt_quota, self._snapshot.quotas), cost_sentence(self._snapshot))))
+
     def _build_footer(self) -> str:
         snapshot = self._snapshot
         if snapshot is None:
@@ -171,7 +201,7 @@ class ContextBreakdownPopup(QWidget):
         duration = fmt_duration(snapshot.duration_api_ms)
         if duration:
             parts.append(f"{duration} api")
-        for text in (fmt_cost(snapshot.cost), fmt_carbon(snapshot.carbon)):
-            if text:
-                parts.append(text)
+        carbon = fmt_carbon(snapshot.carbon)
+        if carbon:
+            parts.append(carbon)
         return " · ".join(parts)
