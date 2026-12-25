@@ -10,6 +10,7 @@ The QtAds rules live in their own sheet, assigned to CDockManager — see
 `qtads_stylesheet` for why they cannot sit in the application stylesheet.
 """
 
+from .fixtures import *
 import re
 
 import pytest
@@ -154,3 +155,22 @@ def test_focused_open_tab_contour_also_stands_out_from_the_side_bar(
         f"{name}: focused-tab contour {contour.name()} on the side bar "
         f"{side_bar.name()} is {ratio:.2f}:1, below {MIN_CONTRAST}:1"
     )
+
+
+def test_hovering_a_side_icon_opens_its_panel(main_window, qtbot):
+    """QtAds opens a panel on hover by sending its tab a press at (0, 0): a margin in the tab's
+    style puts that corner outside the button and the press is ignored."""
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QEnterEvent
+    from PySide6.QtWidgets import QApplication
+
+    dock = main_window.dock_manager.findDockWidget("Catalogs")
+    dock.autoHideDockContainer().collapseView(True)
+    qtbot.waitUntil(lambda: not dock.isVisible(), timeout=2000)
+    tab = dock.sideTabWidget()
+    middle = QPointF(tab.rect().center())
+    QApplication.sendEvent(tab, QEnterEvent(middle, middle, QPointF(tab.mapToGlobal(middle))))
+    try:
+        qtbot.waitUntil(dock.isVisible, timeout=3000)
+    finally:
+        dock.autoHideDockContainer().collapseView(True)

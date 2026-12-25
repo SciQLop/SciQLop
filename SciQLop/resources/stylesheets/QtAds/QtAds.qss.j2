@@ -247,9 +247,11 @@ ads--CAutoHideTab[iconOnly="false"][sideBarLocation="3"][activeTab="true"] {
     background: {{ palette('highlight') | alpha(90) }};
 }
 
+/* No margin: QtAds opens and closes a panel on hover by pressing its tab at (0, 0),
+   and a press in the margin is not on the button. qproperty-spacing sets the gaps. */
 ads--CAutoHideTab[iconOnly="true"] {
-    padding: 0.6ex;
-    margin: 0.2ex;
+    padding: 0.8ex;
+    margin: 0;
     border: 0.15ex solid transparent;
     border-radius: 0.4ex;
 }
