@@ -3,7 +3,8 @@
     python -m SciQLop.components.guides.authoring.core.catalog_tree_sections OUT_DIR      -> OUT_DIR/catalog-tree-sections.svg
 
 Verified in the code (catalogs/ui/catalog_tree.py, sciqlop_cocat/sections.py): the tree's top level is
-"My catalogues", "Shared", "Reference", in that order, with the home, collab and catalogue icons. The
+"My catalogues", "Shared", "Reference", in that order, with a folder, the collab and the catalogue icons (My catalogues
+adds a small computer or cloud to the folder: left out). The
 person's own project shows inline in My catalogues, its catalogues straight under the section; projects
 on the server go to Shared, one folder each; the public catalogues to Reference, in "Public catalogues".
 Other providers (AMDA, plugins) can add rows to Reference: they are left out.
@@ -23,9 +24,11 @@ ICON = (35, 104)
 OPEN, RESET = 1.6, 12.2
 EXPAND = (3.4, 5.8, 8.2)                    # when each section opens
 ARROW = lambda y: (66, y - 4)
-ROW_H = 28
-CHILDREN = ([("MMS crossings", "c4"), ("Flux ropes", "c2")], [("Storm study", None), ("Solar wind survey", None)], [(PUBLIC_FOLDER, None)])
+ROW_H = 26
+NEW_CATALOGUE = "New catalogue…"
+CHILDREN = ([("MMS crossings", "c4"), ("Flux ropes", "c2"), (NEW_CATALOGUE, None)], [("Storm study", None), ("Solar wind survey", None)], [(PUBLIC_FOLDER, None)])
 SECTIONS = (Section.MINE, Section.SHARED, Section.REFERENCE)
+ICONS = ("folder_open", SECTION_ICONS[Section.SHARED], SECTION_ICONS[Section.REFERENCE])
 
 
 def tops():
@@ -85,7 +88,7 @@ STYLE += f".{P} .ro {{ animation-name: {P}-ro; }}\n"
 def section_block(i):
     """Section i drawn at its open place, shifted up by the rows above that are still shut."""
     y = OPENED[i]
-    rows = kit.section_row(y, SECTION_ICONS[SECTIONS[i]], kit.ui(SECTION_LABELS[SECTIONS[i]]), arrow=None)
+    rows = kit.section_row(y, ICONS[i], kit.ui(SECTION_LABELS[SECTIONS[i]]), arrow=None)
     rows += f'<path d="M62 {y-7} l8 0 l-4 6 z" fill="var(--dim)"/>'
     rows += f'<path class="shut{i} a" d="M61 {y-11} h12 v12 h-12 z" fill="var(--side)"/><path class="shut{i} a" d="M63 {y-9} l6 4 l-6 4 z" fill="var(--dim)"/>'
     kids = ""
@@ -93,6 +96,8 @@ def section_block(i):
         ky = y + ROW_H * (k + 1)
         if colour:
             kids += f'<circle cx="84" cy="{ky - 4}" r="4" fill="var(--{colour})"/>' + kit.tree_row(ky, 1, name)
+        elif name == NEW_CATALOGUE:
+            kids += f'<text x="92" y="{ky}" class="small dim" font-style="italic">{kit.ui(name)}</text>'
         else:
             kids += kit.tree_row(ky, 1, kit.ui(name) if name == PUBLIC_FOLDER else name, "closed")
     shift = OPENED[i] - CLOSED[i]

@@ -17,6 +17,7 @@ ICON_PATHS = {
     "catalogue": ['M21,5c-1.11-0.35-2.33-0.5-3.5-0.5c-1.95,0-4.05,0.4-5.5,1.5c-1.45-1.1-3.55-1.5-5.5-1.5S2.45,4.9,1,6v14.65 c0,0.25,0.25,0.5,0.5,0.5c0.1,0,0.15-0.05,0.25-0.05C3.1,20.45,5.05,20,6.5,20c1.95,0,4.05,0.4,5.5,1.5c1.35-0.85,3.8-1.5,5.5-1.5 c1.65,0,3.35,0.3,4.75,1.05c0.1,0.05,0.15,0.05,0.25,0.05c0.25,0,0.5-0.25,0.5-0.5V6C22.4,5.55,21.75,5.25,21,5z M21,18.5 c-1.1-0.35-2.3-0.5-3.5-0.5c-1.7,0-4.15,0.65-5.5,1.5V8c1.35-0.85,3.8-1.5,5.5-1.5c1.2,0,2.4,0.15,3.5,0.5V18.5z', 'M17.5,10.5c0.88,0,1.73,0.09,2.5,0.26V9.24C19.21,9.09,18.36,9,17.5,9c-1.7,0-3.24,0.29-4.5,0.83v1.66 C14.13,10.85,15.7,10.5,17.5,10.5z', 'M13,12.49v1.66c1.13-0.64,2.7-0.99,4.5-0.99c0.88,0,1.73,0.09,2.5,0.26V11.9c-0.79-0.15-1.64-0.24-2.5-0.24 C15.8,11.66,14.26,11.96,13,12.49z', 'M17.5,14.33c-1.7,0-3.24,0.29-4.5,0.83v1.66c1.13-0.64,2.7-0.99,4.5-0.99c0.88,0,1.73,0.09,2.5,0.26v-1.52 C19.21,14.41,18.36,14.33,17.5,14.33z'],
     "settings": ['M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z'],
     "plot_properties": ['M14.06,9.94L12,9l2.06-0.94L15,6l0.94,2.06L18,9l-2.06,0.94L15,12L14.06,9.94z M4,14l0.94-2.06L7,11l-2.06-0.94L4,8 l-0.94,2.06L1,11l2.06,0.94L4,14z M8.5,9l1.09-2.41L12,5.5L9.59,4.41L8.5,2L7.41,4.41L5,5.5l2.41,1.09L8.5,9z M4.5,20.5l6-6.01l4,4 L23,8.93l-1.41-1.41l-7.09,7.97l-4-4L3,19L4.5,20.5z'],
+    "folder_open": ["M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"],
     "home": ['M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z'],
     "collab": ['M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'],
     "add_graph": ['M6 9.99h2v7H6zm8 3h2v4h-2zm-4-6h2v10h-2zM20 7V4h-2v3h-3v2h3v3h2V9h3V7zm-2 12H4V5h12V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-5h-2v5z'],
@@ -98,6 +99,11 @@ class Clock:
     def hidden(self, *intervals, fade: float = 0.3) -> list:
         return self.levels(intervals, "opacity: 0;", "opacity: 1;", fade)
 
+    def drawn(self, start: float, seconds: float = 1.7) -> list:
+        """A curve (see `trace`) that draws itself from `start`."""
+        return [(0, "stroke-dashoffset: 1;"), (self.at(start), "stroke-dashoffset: 1;"), (self.at(start + seconds), "stroke-dashoffset: 0;"),
+                (100, "stroke-dashoffset: 0;")]
+
     def lit(self, *intervals) -> list:
         """A step label: bright while its step happens."""
         return self.levels(intervals, "opacity: 1;", "opacity: .4;")
@@ -157,6 +163,20 @@ def tree_row(y: float, depth: int, text: str, arrow: str | None = None, cls: str
     return f'{tri}<text x="{x+14}" y="{y}" class="{cls}">{text}</text>'
 
 
+# Where the guides' example products are, as in the tree: the same field as the guided tour's.
+PRODUCT_TREE = ("speasy", "amda", "Parameters", "ACE", "MFI", "final / prelim")
+PRODUCTS = ("|b|", "b_gse", "b_gsm")
+
+
+def product_tree(dragged: str) -> tuple[str, float]:
+    """The tree open down to the example products, and the row (y) of the one the guide drags."""
+    row_y = lambda i: 106 + 26 * i
+    folders = "".join(tree_row(row_y(i), i, name, "open") for i, name in enumerate(PRODUCT_TREE))
+    products = "".join(tree_row(row_y(len(PRODUCT_TREE) + i), len(PRODUCT_TREE), name, cls="" if name == dragged else "dim")
+                       for i, name in enumerate(PRODUCTS))
+    return folders + products, row_y(len(PRODUCT_TREE) + PRODUCTS.index(dragged))
+
+
 def section_row(y: float, icon_name: str, text: str, arrow: str | None = "open", cls: str = "") -> str:
     """A top-level section of the catalogue tree (My catalogues, Shared, Reference) with its icon; `arrow`
     None leaves the triangle to the guide, to animate it."""
@@ -211,6 +231,39 @@ def static_plot(x: float, y: float, width: float, signals: dict[str, str], heigh
     traces = "".join(trace(curve(SIGNALS[name], width, height), color) for name, color in signals.items())
     return (f'<g transform="translate({x} {y})"><rect width="{width}" height="{height}" rx="3" fill="none" stroke="var(--line)"/>'
             f'<line x1="8" y1="{height / 2}" x2="{width - 8}" y2="{height / 2}" stroke="var(--line)" stroke-dasharray="2 4"/>{traces}</g>')
+
+
+FIELD = (("bx", "c1"), ("by", "c2"), ("bz", "c3"))
+
+
+def field_plot(x0: float, trace_class: str = "") -> str:
+    """The magnetic field alone in a panel, from `x0` to its right edge, with its axes and legend. The
+    curves carry the classes t0, t1 and t2, for a guide that draws them one after the other."""
+    x1, y0, y1 = 664, 112, 292
+    mid = (y0 + y1) / 2
+    points = lambda name: " ".join(f"{x0 + i / 60 * (x1 - x0):.1f},{mid - SIGNALS[name](i / 60) * (y1 - y0) / 2 * 0.86:.1f}" for i in range(61))
+    grid = "".join(f'<line x1="{x0}" y1="{y}" x2="{x1}" y2="{y}" stroke="var(--line)" stroke-dasharray="2 4"/>' for y in (142, 172, 232, 262))
+    ticks = "".join(f'<text x="{x0 + part * (x1 - x0):.1f}" y="310" text-anchor="middle" class="dim small">{label}</text>'
+                    for part, label in ((1 / 6, "12:30"), (3 / 6, "13:30"), (5 / 6, "14:30")))
+    legend = "".join(f'<line x1="{x}" y1="122" x2="{x + 12}" y2="122" stroke="var(--{color})" stroke-width="2"/><text x="{x + 16}" y="126" class="small">{name}</text>'
+                     for x, (name, color) in zip((560, 596, 632), FIELD))
+    curves = "".join(trace(points(name), color, f"{trace_class} t{i}") for i, (name, color) in enumerate(FIELD))
+    return f"""{grid}
+  <line x1="{x0}" y1="{mid}" x2="{x1}" y2="{mid}" stroke="var(--line)"/>
+  <line x1="{x0}" y1="{y0}" x2="{x0}" y2="{y1}" stroke="var(--dim)"/><line x1="{x0}" y1="{y1}" x2="{x1}" y2="{y1}" stroke="var(--dim)"/>
+  <text x="{x0 - 8}" y="{y0 + 4}" text-anchor="end" class="dim small">nT</text><text x="{x0 - 8}" y="{mid + 4}" text-anchor="end" class="dim small">0</text>
+  {ticks}{curves}{legend}"""
+
+
+def empty_panel(cx: float, search: str = "", zone_class: str = "") -> str:
+    """What a new panel shows, centred on `cx`: a search box, then a place to drop products. `search`
+    replaces the box's hint, for a guide that types in it; the results then cover the drop zone (`zone_class`)."""
+    left, width = cx - 150, 300
+    hint = f'<text x="{left + 12}" y="157" class="small dim">{ui("Search products")}…</text>'
+    return (f'<text x="{cx}" y="130" text-anchor="middle" class="dim" style="font-size:13px">{ui("Add a product to this panel")}</text>'
+            f'<rect x="{left}" y="141" width="{width}" height="24" rx="6" fill="var(--win)" stroke="var(--line)"/>{search or hint}'
+            f'<g class="{zone_class}"><rect x="{left}" y="190" width="{width}" height="100" rx="8" fill="none" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="5 5"/>'
+            f'<text x="{cx}" y="244" text-anchor="middle" class="dim">{ui("Drop products here")}</text></g>')
 
 
 def panel_frame(x: float = 60, title_x: float = 66) -> str:

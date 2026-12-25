@@ -16,7 +16,7 @@ from SciQLop.components.guides.authoring import kit
 P, T = "sqv", 13.0
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
 clock = kit.Clock(T)
-HOME, RUN, ICON, ROW, DROP = (600, 300), (640, 92), (35, 76), (128, 131), (470, 252)
+HOME, RUN, ICON, ROW, DROP = (600, 300), (640, 92), (35, 76), (128, 187), (470, 252)
 RUN_AT, OPEN, PRESS, RELEASE, RESET = 1.9, 3.8, 5.4, 7.6, 12.2
 
 CODE = ["%%vp",
@@ -65,8 +65,8 @@ STYLE = kit.base_style(P, f"{T:g}s") + f"""
 CELL = (f'<rect x="252" y="62" width="432" height="104" rx="8" fill="var(--side)" stroke="var(--line)"/>'
         f'<text x="262" y="84" class="small dim unrun a">[ ]:</text><text x="262" y="84" class="small dim ran a">[1]:</text>'
         f'<g class="code">' + "".join(f'<text x="{290 + CHAR * (len(line) - len(line.lstrip()))}" y="{84 + 18 * i}">{line.lstrip()}</text>' for i, line in enumerate(CODE)) + "</g>")
-ROWS = (kit.tree_row(106, 0, "speasy", "closed")
-        + f'<g class="newrow a">{kit.tree_row(134, 0, "tunable_sine")}</g>')
+ROWS = ("".join(kit.tree_row(106 + 28 * i, 0, name, "closed") for i, name in enumerate(("Models", "Scenes", "speasy")))
+        + f'<g class="newrow a">{kit.tree_row(190, 0, "tunable_sine")}</g>')
 PANEL = (f'<rect x="252" y="178" width="432" height="144" rx="10" fill="none" stroke="var(--line)"/>'
          f'<g class="empty a"><rect x="268" y="190" width="400" height="120" rx="8" fill="none" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="5 5"/>'
          f'<text x="468" y="254" text-anchor="middle" class="dim" style="font-size:13px">{kit.ui("Add a product to this panel")}</text></g>'
@@ -78,7 +78,7 @@ BODY = f"""{kit.window(P, active="tree", tab_class="tabhot a")}
 {CELL}
 {PANEL}
 {kit.time_pill(474)}
-{kit.products_pane(ROWS, hot_y=134, pane_class="pane a")}
+{kit.products_pane(ROWS, hot_y=190, pane_class="pane a")}
 {kit.strip("tree", "tabhot a")}
 {kit.ring("run", *RUN)}{kit.ring("open", ICON[0], ICON[1] - 3)}{kit.ring("press", ROW[0], ROW[1] - 3)}{kit.ring("release", *DROP)}
 <g transform="translate({RUN[0] - 88} {RUN[1] - 50})">{kit.keycap("Shift+Enter", cls="key a")}</g>

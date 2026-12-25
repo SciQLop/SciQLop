@@ -5,6 +5,7 @@ Short looping animations that each teach one SciQLop manipulation, drawn as a si
 | File | Shows |
 | --- | --- |
 | `new-panel-and-time-range.svg` | Add a plot panel with the + button, then type its start date and duration. |
+| `search-and-plot.svg` | Type in an empty panel's search box, click a result. |
 | `plot-a-product.svg` | Open the Products pane, drag a product onto a panel. |
 | `drop-on-a-panel.svg` | Where to drop on a panel that has plots: on a plot, on its top edge, on its bottom edge. |
 | `show-a-catalog.svg` | Open the Catalogs pane, drag a catalog onto a panel: its events show as spans. |
@@ -16,6 +17,7 @@ Short looping animations that each teach one SciQLop manipulation, drawn as a si
 | `tune-a-virtual-product.svg` | Properties pane, pick the curve, change one of its Adjustable inputs: the curve follows. |
 | `command-palette.svg` | Ctrl+K, type a few letters, Enter: here New plot panel. |
 | `plot-keys-and-wheel.svg` | Wheel moves in time, Ctrl+wheel zooms, the wheel on an axis zooms it; click, then M fits. |
+| `export-a-panel.svg` | Right-click a plot, Export: an image of the panel, or its Python code. |
 | `share-a-catalog-project.svg` | Right-click a project under Shared, Sharing…, type an email, Invite. |
 | `catalog-tree-sections.svg` | The Catalogs pane's sections open one by one: My catalogues, Shared, Reference. |
 

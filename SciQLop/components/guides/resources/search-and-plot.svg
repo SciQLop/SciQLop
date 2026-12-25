@@ -1,0 +1,85 @@
+<svg class="sqf" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 430" role="img" aria-label="Type a mission, an instrument or a parameter in an empty panel's search box, then click a result to plot it.">
+<style>
+.sqf { --win:#ffffff;--bar:#ebebed;--side:#f4f4f6;--line:#d5d5da;--fg:#2f2f33;--dim:#77777f;--accent:#3584e4;--accent-soft:#3584e422;--on-accent:#ffffff;--c1:#1c71d8;--c2:#e66100;--c3:#26a269;--c4:#9141ac;--shadow:#00000022; font-family: "Adwaita Sans", Inter, Cantarell, system-ui, sans-serif; }
+@media (prefers-color-scheme: dark) { .sqf { --win:#27272b;--bar:#34343a;--side:#2e2e33;--line:#4a4a52;--fg:#f1f1f3;--dim:#a3a3ad;--accent:#78aeed;--accent-soft:#78aeed2e;--on-accent:#14141a;--c1:#78aeed;--c2:#ffa348;--c3:#57e389;--c4:#dc8add;--shadow:#00000066; } }
+.sqf text { fill: var(--fg); font-size: 12px; }
+.sqf .dim { fill: var(--dim); }
+.sqf .small { font-size: 10.5px; }
+.sqf .title { font-weight: 700; font-size: 12.5px; }
+.sqf .step text { font-size: 12.5px; font-weight: 600; }
+.sqf .a { animation-duration: 12s; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.sqf .trace { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 0; vector-effect: non-scaling-stroke; }
+/* A plain curve, for groups the animation stretches or cross-fades: the dash trick misbehaves there. */
+.sqf .curve { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sqf .ring { transform-box: fill-box; transform-origin: center; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .sqf .a { animation: none; } }
+
+/* Resting state = the result: the product plotted. */
+.sqf .cursor { animation-name: sqf-cursor; opacity: 0; }
+.sqf .empty { animation-name: sqf-empty; opacity: 0; }
+.sqf .hint { animation-name: sqf-hint; }
+.sqf .focus { animation-name: sqf-focus; opacity: 0; }
+.sqf .found { animation-name: sqf-found; opacity: 0; }
+.sqf .zone { animation-name: sqf-zone; }
+.sqf .rowhot { animation-name: sqf-rowhot; opacity: 0; }
+.sqf .plot { animation-name: sqf-plot; }
+.sqf .w0 { animation-name: sqf-w0; opacity: 0; }
+.sqf .w1 { animation-name: sqf-w1; opacity: 0; }
+.sqf .w2 { animation-name: sqf-w2; opacity: 0; }
+.sqf .k0 { animation-name: sqf-k0; }
+.sqf .k1 { animation-name: sqf-k1; }
+.sqf .s1 { animation-name: sqf-s1; }
+.sqf .s2 { animation-name: sqf-s2; }
+.sqf .s3 { animation-name: sqf-s3; }
+.sqf .t0 { animation-name: sqf-t0; }
+.sqf .t1 { animation-name: sqf-t1; }
+.sqf .t2 { animation-name: sqf-t2; }
+@keyframes sqf-cursor { 0.00% { transform: translate(575px, 318px);opacity: 1; } 5.00% { transform: translate(575px, 318px);opacity: 1; } 12.50% { transform: translate(300px, 155px);opacity: 1; } 40.00% { transform: translate(300px, 155px);opacity: 1; } 50.00% { transform: translate(400px, 209px);opacity: 1; } 61.67% { transform: translate(400px, 209px);opacity: 1; } 70.00% { transform: translate(575px, 318px);opacity: 1; } 100.00% { transform: translate(575px, 318px);opacity: 1; } }
+@keyframes sqf-empty { 0.00% { opacity: 1; } 55.83% { opacity: 1; } 58.33% { opacity: 0; } 96.67% { opacity: 0; } 99.17% { opacity: 1; } 100.00% { opacity: 1; } }
+@keyframes sqf-hint { 0.00% { opacity: 1; } 19.17% { opacity: 1; } 20.00% { opacity: 0; } 95.00% { opacity: 0; } 95.83% { opacity: 1; } 100.00% { opacity: 1; } }
+@keyframes sqf-focus { 0.00% { opacity: 0; } 14.17% { opacity: 0; } 15.42% { opacity: 1; } 55.00% { opacity: 1; } 56.25% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes sqf-w0 { 0.00% { opacity: 0; } 20.00% { opacity: 0; } 20.17% { opacity: 1; } 26.67% { opacity: 1; } 26.83% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes sqf-w1 { 0.00% { opacity: 0; } 26.67% { opacity: 0; } 26.83% { opacity: 1; } 33.33% { opacity: 1; } 33.50% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes sqf-w2 { 0.00% { opacity: 0; } 33.33% { opacity: 0; } 33.50% { opacity: 1; } 57.50% { opacity: 1; } 57.67% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes sqf-found { 0.00% { opacity: 0; } 36.67% { opacity: 0; } 39.17% { opacity: 1; } 55.83% { opacity: 1; } 58.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes sqf-zone { 0.00% { opacity: 1; } 35.00% { opacity: 1; } 36.67% { opacity: 0; } 95.00% { opacity: 0; } 96.67% { opacity: 1; } 100.00% { opacity: 1; } }
+@keyframes sqf-rowhot { 0.00% { opacity: 0; } 48.33% { opacity: 0; } 50.00% { opacity: 1; } 55.83% { opacity: 1; } 57.50% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes sqf-plot { 0.00% { opacity: 0; } 58.33% { opacity: 0; } 60.83% { opacity: 1; } 95.00% { opacity: 1; } 97.50% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes sqf-t0 { 0.00% { stroke-dashoffset: 1; } 60.00% { stroke-dashoffset: 1; } 74.17% { stroke-dashoffset: 0; } 100.00% { stroke-dashoffset: 0; } }
+@keyframes sqf-t1 { 0.00% { stroke-dashoffset: 1; } 62.92% { stroke-dashoffset: 1; } 77.08% { stroke-dashoffset: 0; } 100.00% { stroke-dashoffset: 0; } }
+@keyframes sqf-t2 { 0.00% { stroke-dashoffset: 1; } 65.83% { stroke-dashoffset: 1; } 80.00% { stroke-dashoffset: 0; } 100.00% { stroke-dashoffset: 0; } }
+@keyframes sqf-k0 { 14.00% { transform: scale(.3); opacity: 0; } 14.17% { transform: scale(.3); opacity: .9; } 19.17% { transform: scale(1.5); opacity: 0; } 100.00% { transform: scale(1.5); opacity: 0; } }
+@keyframes sqf-k1 { 54.83% { transform: scale(.3); opacity: 0; } 55.00% { transform: scale(.3); opacity: .9; } 60.00% { transform: scale(1.5); opacity: 0; } 100.00% { transform: scale(1.5); opacity: 0; } }
+@keyframes sqf-s1 { 0.00% { opacity: .4; } 4.17% { opacity: .4; } 6.67% { opacity: 1; } 40.83% { opacity: 1; } 43.33% { opacity: .4; } 100.00% { opacity: .4; } }
+@keyframes sqf-s2 { 0.00% { opacity: .4; } 43.33% { opacity: .4; } 45.83% { opacity: 1; } 56.67% { opacity: 1; } 59.17% { opacity: .4; } 100.00% { opacity: .4; } }
+@keyframes sqf-s3 { 0.00% { opacity: .4; } 60.00% { opacity: .4; } 62.50% { opacity: 1; } 92.50% { opacity: 1; } 95.00% { opacity: .4; } 100.00% { opacity: .4; } }
+</style>
+<defs>
+  <clipPath id="sqf-win"><rect x="20" y="16" width="680" height="344" rx="14"/></clipPath>
+  <clipPath id="sqf-body"><path d="M49 55 H700 V346 a14 14 0 0 1 -14 14 H49 Z"/></clipPath>
+</defs>
+<rect x="20" y="19" width="680" height="344" rx="14" fill="var(--shadow)"/>
+<g clip-path="url(#sqf-win)">
+  <rect x="20" y="16" width="680" height="344" fill="var(--win)"/>
+  <rect x="20" y="16" width="680" height="38" fill="var(--bar)"/>
+  <line x1="20" y1="54" x2="700" y2="54" stroke="var(--line)"/>
+</g>
+<rect x="20" y="16" width="680" height="344" rx="14" fill="none" stroke="var(--line)"/>
+<text x="360" y="40" text-anchor="middle" class="title">SciQLop</text>
+<circle cx="678" cy="35" r="8" fill="var(--line)"/>
+<path d="M674.5 31.5 l7 7 M681.5 31.5 l-7 7" stroke="var(--fg)" stroke-width="1.4" stroke-linecap="round"/>
+<path d="M21 55 H48 V359 H34 a13 13 0 0 1 -13 -13 Z" fill="var(--side)"/><line x1="48" y1="54" x2="48" y2="360" stroke="var(--line)"/><g transform="translate(26 65) scale(0.6667)" fill="var(--dim)"><path d="M22 11V3h-7v3H9V3H2v8h7V8h2v10h4v3h7v-8h-7v3h-2V8h2v3z"/></g><g transform="translate(26 93) scale(0.6667)" fill="var(--dim)"><path d="M21,5c-1.11-0.35-2.33-0.5-3.5-0.5c-1.95,0-4.05,0.4-5.5,1.5c-1.45-1.1-3.55-1.5-5.5-1.5S2.45,4.9,1,6v14.65 c0,0.25,0.25,0.5,0.5,0.5c0.1,0,0.15-0.05,0.25-0.05C3.1,20.45,5.05,20,6.5,20c1.95,0,4.05,0.4,5.5,1.5c1.35-0.85,3.8-1.5,5.5-1.5 c1.65,0,3.35,0.3,4.75,1.05c0.1,0.05,0.15,0.05,0.25,0.05c0.25,0,0.5-0.25,0.5-0.5V6C22.4,5.55,21.75,5.25,21,5z M21,18.5 c-1.1-0.35-2.3-0.5-3.5-0.5c-1.7,0-4.15,0.65-5.5,1.5V8c1.35-0.85,3.8-1.5,5.5-1.5c1.2,0,2.4,0.15,3.5,0.5V18.5z"/><path d="M17.5,10.5c0.88,0,1.73,0.09,2.5,0.26V9.24C19.21,9.09,18.36,9,17.5,9c-1.7,0-3.24,0.29-4.5,0.83v1.66 C14.13,10.85,15.7,10.5,17.5,10.5z"/><path d="M13,12.49v1.66c1.13-0.64,2.7-0.99,4.5-0.99c0.88,0,1.73,0.09,2.5,0.26V11.9c-0.79-0.15-1.64-0.24-2.5-0.24 C15.8,11.66,14.26,11.96,13,12.49z"/><path d="M17.5,14.33c-1.7,0-3.24,0.29-4.5,0.83v1.66c1.13-0.64,2.7-0.99,4.5-0.99c0.88,0,1.73,0.09,2.5,0.26v-1.52 C19.21,14.41,18.36,14.33,17.5,14.33z"/></g><g transform="translate(26 121) scale(0.6667)" fill="var(--dim)"><path d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></g><g transform="translate(26 149) scale(0.6667)" fill="var(--dim)"><path d="M14.06,9.94L12,9l2.06-0.94L15,6l0.94,2.06L18,9l-2.06,0.94L15,12L14.06,9.94z M4,14l0.94-2.06L7,11l-2.06-0.94L4,8 l-0.94,2.06L1,11l2.06,0.94L4,14z M8.5,9l1.09-2.41L12,5.5L9.59,4.41L8.5,2L7.41,4.41L5,5.5l2.41,1.09L8.5,9z M4.5,20.5l6-6.01l4,4 L23,8.93l-1.41-1.41l-7.09,7.97l-4-4L3,19L4.5,20.5z"/></g>
+<text x="66" y="78" class="title">Panel 1</text><line x1="66" y1="84" x2="112" y2="84" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/><rect x="60" y="96" width="624" height="226" rx="10" fill="none" stroke="var(--line)"/>
+<g class="empty a"><text x="372" y="130" text-anchor="middle" class="dim" style="font-size:13px"><tspan class="ui">Add a product to this panel</tspan></text><rect x="222" y="141" width="300" height="24" rx="6" fill="var(--win)" stroke="var(--line)"/><text x="234" y="157" class="small dim hint a"><tspan class="ui">Search products</tspan>…</text><text x="234" y="157" class="w0 a">ace</text><text x="234" y="157" class="w1 a">ace mfi</text><text x="234" y="157" class="w2 a">ace mfi final</text><rect class="focus a" x="222" y="141" width="300" height="24" rx="6" fill="none" stroke="var(--accent)" stroke-width="2"/><g class="zone a"><rect x="222" y="190" width="300" height="100" rx="8" fill="none" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="5 5"/><text x="372" y="244" text-anchor="middle" class="dim"><tspan class="ui">Drop products here</tspan></text></g><g class="found a"><rect x="222" y="168" width="300" height="102" rx="6" fill="var(--win)" stroke="var(--line)"/><rect class="rowhot a" x="226" y="197" width="292" height="22" rx="5" fill="var(--accent-soft)"/><text x="234" y="188" class="small">amda/Parameters/ACE/MFI/final / prelim/|b|</text><text x="234" y="212" class="small">amda/Parameters/ACE/MFI/final / prelim/b_gse</text><text x="234" y="236" class="small">amda/Parameters/ACE/MFI/final / prelim/b_gsm</text><text x="234" y="260" class="small">amda/Parameters/ACE/SWEPAM/sw : final/v_gse</text></g></g>
+<g class="plot a"><line x1="108" y1="142" x2="664" y2="142" stroke="var(--line)" stroke-dasharray="2 4"/><line x1="108" y1="172" x2="664" y2="172" stroke="var(--line)" stroke-dasharray="2 4"/><line x1="108" y1="232" x2="664" y2="232" stroke="var(--line)" stroke-dasharray="2 4"/><line x1="108" y1="262" x2="664" y2="262" stroke="var(--line)" stroke-dasharray="2 4"/>
+  <line x1="108" y1="202.0" x2="664" y2="202.0" stroke="var(--line)"/>
+  <line x1="108" y1="112" x2="108" y2="292" stroke="var(--dim)"/><line x1="108" y1="292" x2="664" y2="292" stroke="var(--dim)"/>
+  <text x="100" y="116" text-anchor="end" class="dim small">nT</text><text x="100" y="206.0" text-anchor="end" class="dim small">0</text>
+  <text x="200.7" y="310" text-anchor="middle" class="dim small">12:30</text><text x="386.0" y="310" text-anchor="middle" class="dim small">13:30</text><text x="571.3" y="310" text-anchor="middle" class="dim small">14:30</text><polyline class="trace a t0" pathLength="1" stroke="var(--c1)" points="108.0,258.9 117.3,256.7 126.5,256.2 135.8,257.7 145.1,260.4 154.3,262.8 163.6,263.8 172.9,262.8 182.1,260.4 191.4,257.6 200.7,256.0 209.9,256.3 219.2,258.3 228.5,260.9 237.7,262.6 247.0,262.5 256.3,260.3 265.5,257.0 274.8,253.9 284.1,252.1 293.3,251.9 302.6,252.7 311.9,252.9 321.1,251.2 330.4,246.7 339.7,239.7 348.9,231.3 358.2,222.8 367.5,215.4 376.7,209.0 386.0,203.1 395.3,196.7 404.5,188.9 413.8,179.8 423.1,170.5 432.3,162.3 441.6,156.5 450.9,153.7 460.1,153.1 469.4,153.5 478.7,153.2 487.9,151.5 497.2,148.3 506.5,144.7 515.7,142.2 525.0,141.5 534.3,142.9 543.5,145.4 552.8,147.6 562.1,148.2 571.3,146.9 580.6,144.2 589.9,141.6 599.1,140.2 608.4,140.9 617.7,143.2 626.9,145.9 636.2,147.6 645.5,147.5 654.7,145.6 664.0,142.8"/><polyline class="trace a t1" pathLength="1" stroke="var(--c2)" points="108.0,214.0 117.3,214.0 126.5,216.9 135.8,220.2 145.1,221.3 154.3,219.2 163.6,215.7 172.9,213.7 182.1,214.7 191.4,218.1 200.7,220.9 209.9,220.8 219.2,217.9 228.5,214.4 237.7,213.0 247.0,214.7 256.3,217.5 265.5,218.7 274.8,216.2 284.1,211.0 293.3,205.8 302.6,202.8 311.9,202.0 321.1,201.2 330.4,197.7 339.7,191.0 348.9,183.0 358.2,176.9 367.5,174.9 376.7,176.2 386.0,178.4 395.3,179.1 404.5,178.2 413.8,178.0 423.1,180.9 432.3,187.5 441.6,195.7 450.9,202.3 460.1,205.3 469.4,205.6 478.7,205.8 487.9,208.2 497.2,212.9 506.5,217.6 515.7,219.6 525.0,218.2 534.3,215.1 543.5,213.3 552.8,214.5 562.1,218.0 571.3,220.9 580.6,220.9 589.9,218.1 599.1,214.7 608.4,213.7 617.7,215.7 626.9,219.2 636.2,221.3 645.5,220.2 654.7,216.9 664.0,214.0"/><polyline class="trace a t2" pathLength="1" stroke="var(--c3)" points="108.0,144.4 117.3,146.0 126.5,148.4 135.8,150.6 145.1,151.8 154.3,151.5 163.6,150.0 172.9,147.7 182.1,145.6 191.4,144.5 200.7,145.0 209.9,146.7 219.2,149.3 228.5,151.7 237.7,153.3 247.0,153.4 256.3,152.3 265.5,150.6 274.8,149.3 284.1,149.1 293.3,150.6 302.6,153.8 311.9,158.0 321.1,162.4 330.4,166.2 339.7,169.0 348.9,171.0 358.2,172.7 367.5,175.1 376.7,178.8 386.0,184.3 395.3,191.3 404.5,199.0 413.8,206.5 423.1,212.7 432.3,217.1 441.6,219.8 450.9,221.2 460.1,222.3 469.4,224.0 478.7,226.6 487.9,230.2 497.2,234.2 506.5,237.8 515.7,240.0 525.0,240.7 534.3,239.8 543.5,238.0 552.8,236.3 562.1,235.5 571.3,236.0 580.6,237.9 589.9,240.4 599.1,242.7 608.4,244.0 617.7,243.9 626.9,242.3 636.2,240.0 645.5,237.9 654.7,236.8 664.0,237.1"/><line x1="560" y1="122" x2="572" y2="122" stroke="var(--c1)" stroke-width="2"/><text x="576" y="126" class="small">bx</text><line x1="596" y1="122" x2="608" y2="122" stroke="var(--c2)" stroke-width="2"/><text x="612" y="126" class="small">by</text><line x1="632" y1="122" x2="644" y2="122" stroke="var(--c3)" stroke-width="2"/><text x="648" y="126" class="small">bz</text></g>
+<rect x="474" y="330" width="210" height="22" rx="11" fill="var(--side)" stroke="var(--line)"/><text x="488" y="345" class="small dim">2019-03-01 12:00 UTC</text><text x="642" y="345" class="small">3h</text>
+<circle class="ring a k0" cx="300" cy="152" r="14" fill="none" stroke="var(--accent)" stroke-width="2"/><circle class="ring a k1" cx="400" cy="209" r="14" fill="none" stroke="var(--accent)" stroke-width="2"/>
+<g class="cursor a"><path d="M0 0 L0 17 L4.6 12.8 L7.6 19.6 L10.4 18.4 L7.4 11.6 L13.4 11.6 Z" fill="var(--fg)" stroke="var(--win)" stroke-width="1.3" stroke-linejoin="round"/></g>
+<g class="step a s1"><circle cx="66" cy="398" r="10" fill="var(--accent)"/><text x="66" y="402.3" text-anchor="middle" style="fill:var(--on-accent);font-size:11.5px;font-weight:700">1</text><text x="84" y="402.3">Type what you look for</text></g>
+<g class="step a s2"><circle cx="276" cy="398" r="10" fill="var(--accent)"/><text x="276" y="402.3" text-anchor="middle" style="fill:var(--on-accent);font-size:11.5px;font-weight:700">2</text><text x="294" y="402.3">Click a result</text></g>
+<g class="step a s3"><circle cx="460" cy="398" r="10" fill="var(--accent)"/><text x="460" y="402.3" text-anchor="middle" style="fill:var(--on-accent);font-size:11.5px;font-weight:700">3</text><text x="478" y="402.3">The data is plotted</text></g>
+</svg>

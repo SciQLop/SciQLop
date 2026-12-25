@@ -56,7 +56,7 @@ STYLE = kit.base_style(P, f"{T:g}s") + f"""
     + kit.keyframes(f"{P}-s1", clock.lit((0.6, 3.6))) + kit.keyframes(f"{P}-s2", clock.lit((3.9, SEND + 0.2))) \
     + kit.keyframes(f"{P}-s3", clock.lit((SEND + 0.4, CLOSE)))
 
-ROWS = (kit.section_row(106, SECTION_ICONS[Section.MINE], kit.ui(SECTION_LABELS[Section.MINE]), "closed")
+ROWS = (kit.section_row(106, "folder_open", kit.ui(SECTION_LABELS[Section.MINE]), "closed")
         + kit.section_row(134, SECTION_ICONS[Section.SHARED], kit.ui(SECTION_LABELS[Section.SHARED]))
         + kit.tree_row(162, 1, "Solar wind survey", "closed", cls="dim")
         + kit.tree_row(190, 1, "Storm study", "closed")

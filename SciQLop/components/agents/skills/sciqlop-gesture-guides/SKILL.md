@@ -72,7 +72,7 @@ Rules of the style:
   of that loop.
 - **Resting state = the result.** Draw everything in its final state; the animation overrides it. A
   viewer that cannot animate then shows a true picture.
-- **Own prefix.** Class and keyframe names carry the guide's prefix `p` (core uses `sqa sqc sqd sqe sqj sqk sqm sqn sqp sqs sqt sqv sqw sqx`).
+- **Own prefix.** Class and keyframe names carry the guide's prefix `p` (core uses `sqa sqc sqd sqe sqf sqj sqk sqm sqn sqp sqr sqs sqt sqv sqw sqx`).
 - **Interface words as the code writes them**, through `kit.ui`, and from the code's own constants where
   it has them (`CATALOG_MODES`, `SECTION_LABELS`). Give `ui` a whole `<text>`: Qt drops the spaces
   around a `<tspan>`.

@@ -6,7 +6,7 @@ import shiboken6
 from PySide6.QtCore import QByteArray, QEvent, QSize, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtSvgWidgets import QSvgWidget
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 import SciQLop
 from SciQLop.components.sciqlop_logging import getLogger
@@ -58,7 +58,8 @@ class GuidesWindow(QDialog):
         self.setWindowTitle("Guides")
         self.setWindowIcon(get_icon("guides"))
         self.list = QListWidget(self)
-        self.list.setFixedWidth(Metrics.em(20))
+        self.list.setSizeAdjustPolicy(QListWidget.SizeAdjustPolicy.AdjustToContents)  # the titles in full
+        self.list.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         self.title = QLabel(self)
         font = self.title.font()
         font.setBold(True)

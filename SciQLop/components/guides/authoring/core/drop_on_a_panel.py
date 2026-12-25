@@ -19,7 +19,8 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
 PX, W, H = 262, 412, 100
 TOP, MID_SLOT, LOW = 104, 177.33, 250.67          # the three slots when the panel holds three plots
 SMALL = 63.33 / H                                # a plot's height factor in that layout
-HOME = (150, 217)                                # the cursor rests on the dragged row
+ROWS, ROW_Y = kit.product_tree("|b|")
+HOME = (182, ROW_Y - 1)                          # the cursor rests on the dragged row
 TAKES = [                                        # (edge point that triggers the reaction, drop point)
     ((470, 154), (470, 154)),                    # middle of the first plot
     ((470, 110), (470, 136)),                    # its top edge, then onto the placeholder
@@ -138,10 +139,6 @@ def new_plot(take: int, y: float) -> str:
             f'<line class="zero" x1="8" y1="{H / 2}" x2="{W - 8}" y2="{H / 2}"/>{trace(BMAG, "c4", f"a draw{take}")}</g>')
 
 
-ROWS = "".join([kit.tree_row(106, 0, "speasy", "open"), kit.tree_row(134, 1, "amda", "open"), kit.tree_row(162, 2, "ACE", "open"),
-                kit.tree_row(190, 3, "imf", cls="dim"), kit.tree_row(218, 3, "imf_mag"),
-                kit.tree_row(246, 2, "MMS1", "closed", cls="dim"), kit.tree_row(274, 1, "cda", "closed", cls="dim")])
-
 BODY = f"""{kit.window(P, active="tree")}
 <text x="258" y="78" class="title">Panel 1</text>
 <line x1="258" y1="84" x2="304" y2="84" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
@@ -154,10 +151,10 @@ BODY = f"""{kit.window(P, active="tree")}
 {plot("p2", trace(DENSITY, "c3"))}
 <rect x="474" y="330" width="210" height="22" rx="11" fill="var(--side)" stroke="var(--line)"/>
 <text x="488" y="345" class="small dim">2019-03-01 12:00 UTC</text><text x="642" y="345" class="small">3h</text>
-<g clip-path="url(#{P}-body)">{kit.products_pane(ROWS, hot_y=218)}</g>
-{kit.ring("press", 146, 214)}
+<g clip-path="url(#{P}-body)">{kit.products_pane(ROWS, hot_y=ROW_Y)}</g>
+{kit.ring("press", HOME[0] - 3, HOME[1] - 3)}
 {"".join(kit.ring(f"rel{t}", *TAKES[t][1]) for t in range(3))}
-{kit.ghost("imf_mag", width=78)}
+{kit.ghost("|b|", width=46)}
 {kit.CURSOR}
 {kit.step(58, 1, "Middle of a plot: added to it", "s0")}
 {kit.step(284, 2, "Top edge: new plot above", "s1")}

@@ -84,8 +84,7 @@ BODY = f"""{kit.window(P)}
 <g class="plus a">{PLUS_ICON}</g>
 <rect x="60" y="96" width="624" height="226" rx="10" fill="none" stroke="var(--line)"/>
 <g class="old a">{kit.static_plot(76, 104, 592, {"bx": "c1", "by": "c2", "bz": "c3"})}{kit.static_plot(76, 214, 592, {"density": "c3"})}</g>
-<g class="new a"><rect x="76" y="112" width="592" height="194" rx="8" fill="none" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="5 5"/>
-  <text x="372" y="214" text-anchor="middle" class="dim" style="font-size:13px">{kit.ui("Add a product to this panel")}</text></g>
+<g class="new a">{kit.empty_panel(372)}</g>
 {TIME_BAR}
 {kit.ring("k0", 134, 74)}{kit.ring("k1", 212, 341)}{kit.ring("k2", 333, 341)}
 <g class="enter a">{kit.keycap("Enter")}</g>

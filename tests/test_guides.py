@@ -114,6 +114,14 @@ def test_the_guides_window_plays_the_picked_guide(guides, qtbot):
     assert window.player.renderer().animated()
 
 
+def test_the_guides_window_shows_the_titles_in_full(guides, qtbot):
+    from SciQLop.components.guides.ui import GuidesWindow
+    window = GuidesWindow()
+    qtbot.addWidget(window)
+    window.show()
+    assert window.list.horizontalScrollBar().maximum() == 0
+
+
 def test_help_guides_opens_the_window(main_window, guides):
     action = next(a for a in main_window.helpMenu.actions() if a.text() == "Guides")
     action.trigger()
@@ -163,3 +171,22 @@ def test_the_guides_have_their_own_icon(main_window, qapp, guides):
     image = icon.pixmap(QSize(32, 32)).toImage()
     assert not image.isNull()
     assert any(image.pixelColor(x, 16).alpha() > 0 for x in range(32)), "the icon draws nothing"
+
+
+def test_the_guides_and_the_tour_plot_the_same_product():
+    """Paths as they are in the tree: a guide showed names the tree does not have."""
+    from SciQLop.components.guides.authoring.kit import PRODUCT_TREE, PRODUCTS
+    from SciQLop.components.onboarding.backend.targets import FIRST_PRODUCT_PATH
+    assert [*PRODUCT_TREE] == FIRST_PRODUCT_PATH[:-1] and FIRST_PRODUCT_PATH[-1] in PRODUCTS
+    for guide in ("plot-a-product", "drop-on-a-panel"):
+        svg = get_guide_file(guide)
+        assert all(f">{name}</text>" in svg for name in FIRST_PRODUCT_PATH), guide
+    assert "/".join(FIRST_PRODUCT_PATH[1:]) in get_guide_file("search-and-plot")
+
+
+def get_guide_file(name: str) -> str:
+    return next(g for g in CORE_GUIDES if g.id == f"sciqlop.{name}").path.read_text(encoding="utf-8")
+
+
+def test_an_empty_panel_answers_with_its_search_box(guides):
+    assert guide_for("panel.empty").id == "sciqlop.search-and-plot"

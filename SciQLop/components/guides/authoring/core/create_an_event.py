@@ -3,7 +3,7 @@
     python -m SciQLop.components.guides.authoring.core.create_an_event OUT_DIR      -> OUT_DIR/create-an-event.svg
 
 Verified in the code (catalog_chrome.py, panel_manager.py): the panel's "Catalog mode" box has View,
-Jump and Edit. In Edit an "Add to:" box names the catalog that receives new events. A new event is
+Jump and Edit. In Edit an "Add to:" box names the catalog that receives new events, and "New catalog…" beside it makes one. A new event is
 made with Shift+click to start, a move, and a second click to finish (Esc cancels) - not a drag.
 """
 import sys
@@ -92,7 +92,8 @@ BODY = f"""{kit.window(P)}
 <text x="300" y="345" class="small dim">{kit.ui("Catalog mode:")}</text>
 {combo(374, 72, "view a", kit.ui(MODE["view"]))}
 <text x="383" y="345" class="small edit a">{kit.ui(MODE["edit"])}</text>
-<g class="target a"><text x="458" y="345" class="small dim">{kit.ui("Add to:")}</text>{combo(500, 118, "", "MMS crossings")}</g>
+<g class="target a"><text x="458" y="345" class="small dim">{kit.ui("Add to:")}</text>{combo(500, 102, "", "MMS crossings")}
+  <rect x="608" y="330" width="76" height="22" rx="6" fill="var(--win)" stroke="var(--line)"/><text x="646" y="345" text-anchor="middle" class="small">{kit.ui("New catalog…")}</text></g>
 {MENU}
 {kit.ring("k0", 410, 341)}{kit.ring("k1", 410, 317)}{kit.ring("k2", *START)}{kit.ring("k3", *END)}
 {kit.keycap("Shift", cls="key a")}

@@ -57,10 +57,14 @@ CORE_GUIDES = (
           "Click the + button next to the panel tabs (or File › New plot panel). Under the new panel, "
           "type a start date and press Enter, then type a duration such as 3h.",
           ("panel", "time", "range", "date", "duration", "start"), ("panel.time_range",)),
-    _core("plot-a-product", "Plot a product",
+    _core("search-and-plot", "Search a product and plot it",
+          "A new panel has a search box: type a mission, an instrument or a parameter, such as \"ace mfi final\", "
+          "and click a result. SciQLop downloads the data and plots it.",
+          ("plot", "product", "data", "search", "find"), ("panel.empty",)),
+    _core("plot-a-product", "Drag a product from the tree",
           "Open the Products pane with its icon on the left edge, then drag a product onto a panel. "
           "SciQLop downloads the data and plots it.",
-          ("plot", "product", "data", "drag", "tree"), ("panel.empty",)),
+          ("plot", "product", "data", "drag", "tree")),
     _core("drop-on-a-panel", "Choose where a dropped product goes",
           "The middle of a plot adds the product to it. Its top or bottom edge opens a blue placeholder; "
           "drop there for a new plot above or below.",
@@ -71,7 +75,7 @@ CORE_GUIDES = (
           ("catalog", "events", "overlay", "spans"), ("catalog.mode.view",)),
     _core("create-an-event", "Create an event",
           "Set the panel's Catalog mode to Edit. Hold Shift and click on a plot to start the event, move, "
-          "then click again. It is added to the catalog named in \"Add to\".",
+          "then click again. It is added to the catalog named in \"Add to\"; New catalog… beside it makes one.",
           ("catalog", "event", "new", "edit", "shift", "label"), ("catalog.mode.edit",)),
     _core("jump-to-an-event", "Go from event to event",
           "Set the panel's Catalog mode to Jump. Each event picked in the Catalogs pane's list moves the "
@@ -91,7 +95,8 @@ CORE_GUIDES = (
           ("virtual", "product", "vp", "%%vp", "notebook", "function", "magic")),
     _core("tune-a-virtual-product", "Change a virtual product's inputs",
           "Open the Properties pane with its icon on the left edge and pick the curve. Each keyword argument with a "
-          "default is listed under Adjustable inputs: change one and the curve is computed again.",
+          "default is listed under Adjustable inputs: change one and the curve is computed again. Right-clicking the "
+          "plot and choosing Inputs opens the same boxes.",
           ("virtual", "product", "knob", "input", "parameter", "properties", "tune")),
     _core("command-palette", "Run any command from the keyboard",
           "Press Ctrl+K (Cmd+K on macOS) to open the command palette. Type a few letters of what you want, "
@@ -102,6 +107,10 @@ CORE_GUIDES = (
           "axis, the wheel zooms that axis. Click a plot, then press M to fit it, or L over an axis for a log scale; "
           "H hides the selected curve.",
           ("zoom", "wheel", "scroll", "pan", "move", "fit", "autoscale", "log", "keys", "shortcut", "m", "l", "h")),
+    _core("export-a-panel", "Save a panel as an image or as code",
+          "Right-click a plot and open Export: save the whole panel as a PNG or PDF, or copy the Python code that "
+          "makes it again. In the same menu, Properties changes colours and axes, and Panel templates keeps the layout.",
+          ("export", "save", "image", "png", "pdf", "python", "code", "template", "properties", "right-click")),
     _core("share-a-catalog-project", "Share a catalogue project",
           "Sharing needs a free CoCat account: right-click My catalogues in the Catalogs pane, choose Sign in…, and "
           "make the account on the page that opens. Then right-click a project under Shared (New > Project… on "
