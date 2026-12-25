@@ -146,7 +146,16 @@ def _open_editor(qtbot, panel, plot, *path):
     return _open_popups()[0]
 
 
-def test_the_colour_dialog_does_not_close_the_editor(qtbot):
+@pytest.fixture
+def qt_dialogs(qapp):
+    """Qt's own dialogs instead of the system's: a macOS one can stay out of a test's reach."""
+    from PySide6.QtCore import Qt
+    qapp.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True)
+    yield
+    qapp.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, False)
+
+
+def test_the_colour_dialog_does_not_close_the_editor(qtbot, qt_dialogs):
     import shiboken6
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QColorDialog, QPushButton
@@ -156,13 +165,17 @@ def test_the_colour_dialog_does_not_close_the_editor(qtbot):
 
     def answer_the_dialog():
         dialogs = [w for w in QApplication.topLevelWidgets() if isinstance(w, QColorDialog) and w.isVisible()]
-        seen["editor alive while the dialog is open"] = shiboken6.isValid(window) and window.isVisible()
+        if dialogs:
+            seen["editor alive while the dialog is open"] = shiboken6.isValid(window) and window.isVisible()
         for d in dialogs:
             d.reject()
 
-    QTimer.singleShot(200, answer_the_dialog)
+    looking = QTimer()  # again and again: a slow machine opens the dialog late, and it blocks until answered
+    looking.timeout.connect(answer_the_dialog)
+    looking.start(100)
     colour_button = next(b for b in window.findChildren(QPushButton) if b.isVisible())
     colour_button.click()
+    looking.stop()
     assert seen == {"editor alive while the dialog is open": True}
 
 
