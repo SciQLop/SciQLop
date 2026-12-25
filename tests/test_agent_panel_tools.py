@@ -167,6 +167,10 @@ def test_create_panel_uses_the_panels_own_name_not_a_list_diff(main_window, monk
         panel.close()
 
 
+def _forget_the_last_panel(main_window, monkeypatch):
+    monkeypatch.setattr(main_window, "_last_focused_panel", None)
+
+
 def _unfocus_dock_manager(main_window, monkeypatch):
     # Headless tests never click a dock (the chat dock is usually what's
     # actually focused in a live session anyway); force the no-focus case.
@@ -179,6 +183,7 @@ def test_no_name_and_no_focused_panel_with_several_panels_is_an_ambiguous_error(
     p2 = create_plot_panel()
     try:
         _unfocus_dock_manager(main_window, monkeypatch)
+        _forget_the_last_panel(main_window, monkeypatch)
         for tool_name, extra in (("sciqlop_describe_panel", {}), ("sciqlop_wait_for_plot_data", {})):
             out = _call(main_window, tool_name, **extra)
             assert "no unambiguous active panel" in out, tool_name
@@ -186,6 +191,48 @@ def test_no_name_and_no_focused_panel_with_several_panels_is_an_ambiguous_error(
     finally:
         p1.close()
         p2.close()
+
+
+def test_the_panel_worked_in_last_is_the_active_one_while_the_chat_has_the_focus(main_window, qtbot, monkeypatch):
+    from SciQLop.core.ui.panel_host import panel_docks
+    from SciQLop.user_api.plot import create_plot_panel
+    panels = [create_plot_panel(), create_plot_panel()]
+    try:
+        docks = {p.objectName(): dock for dock, p in panel_docks(main_window)}
+        main_window._on_focused_dock_widget_changed(None, docks[panels[0].name])
+        main_window._on_focused_dock_widget_changed(docks[panels[0].name], None)
+        _unfocus_dock_manager(main_window, monkeypatch)
+        assert json.loads(_call(main_window, "sciqlop_describe_panel"))["name"] == panels[0].name
+    finally:
+        for panel in panels:
+            panel.close()
+
+
+def test_the_chat_menu_reads_the_real_panel(main_window, qtbot, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from SciQLop.components.agents.chat import suggestions
+    from SciQLop.components.catalogs.backend.panel_manager import PanelCatalogManager
+    from SciQLop.components.catalogs.backend.provider import CatalogEvent
+    from SciQLop.core import TimeRange
+    from SciQLop.user_api.plot import create_plot_panel
+    start = datetime(2019, 1, 1, tzinfo=timezone.utc)
+    event = CatalogEvent("u1", start, start + timedelta(minutes=5))
+    overlay = SimpleNamespace(catalog=SimpleNamespace(name="Shocks"))
+    monkeypatch.setattr(PanelCatalogManager, "selected_event", lambda self: (overlay, event))
+    panel = create_plot_panel()
+    try:
+        panel.time_range = TimeRange(start.timestamp(), start.timestamp() + 7200)
+        monkeypatch.setattr(main_window, "_last_focused_panel", panel.name)
+        _unfocus_dock_manager(main_window, monkeypatch)
+        found = suggestions.screen(main_window)
+        assert found.current == panel.name and panel.name in found.panels
+        assert found.time_range == (start, start + timedelta(hours=2))
+        assert found.event == (start, start + timedelta(minutes=5), "Shocks", "u1")
+        assert isinstance(suggestions.catalogue_paths(), list)
+        assert suggestions.screen_suggestions(found)[1].mark == "#2019-01-01 00:00:00 – 02:00:00"
+    finally:
+        panel.close()
 
 
 def test_no_name_and_no_focused_panel_with_a_single_panel_still_resolves(main_window, qtbot, monkeypatch):

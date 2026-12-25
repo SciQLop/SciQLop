@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from .references import Reference
+
 
 class TurnEnd(Enum):
     DONE = auto()
@@ -16,6 +18,7 @@ class TurnEnd(Enum):
 class Message:
     text: str = ""
     images: Tuple[str, ...] = ()
+    references: Tuple[Reference, ...] = ()  # what the names in the text stand for
 
     def __bool__(self) -> bool:
         return bool(self.text or self.images)

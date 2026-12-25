@@ -932,7 +932,7 @@ def test_completions_refresh_after_a_turn(dock, qtbot):
     backend.list_slash_commands = list_slash_commands
     backend.ask = ask
     dock._spawn(dock._run_turn(dock._sessions[dock._current], "hello", []))
-    qtbot.waitUntil(lambda: "/review" in dock._input._completer_model.stringList(), timeout=5000)
+    qtbot.waitUntil(lambda: "/review" in [c.mark for c in dock._suggestions._commands], timeout=5000)
 
 
 def test_no_assistant_installed_is_a_notice_with_a_way_out_not_an_error(dock, monkeypatch):

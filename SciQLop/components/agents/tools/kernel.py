@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import types
+from itertools import islice
 from typing import Any
 
 _HIDDEN = {"In", "Out", "get_ipython", "exit", "quit", "open", "_", "__", "___",
@@ -33,14 +34,15 @@ def _summary(value: Any) -> str:
     return r[:_MAX_REPR] + ("…" if len(r) > _MAX_REPR else "")
 
 
+def variables(shell) -> dict[str, Any]:
+    """The user's own variables: neither modules nor what IPython puts there."""
+    mine = ((name, value) for name, value in list(shell.user_ns.items())
+            if not _is_internal(name) and not isinstance(value, types.ModuleType))
+    return dict(islice(mine, _MAX_VARS))
+
+
 def kernel_vars(shell) -> str:
-    rows = []
-    for name, value in list(shell.user_ns.items()):
-        if _is_internal(name) or isinstance(value, types.ModuleType):
-            continue
-        rows.append(f"- `{name}`: {type(value).__name__} — {_summary(value)}")
-        if len(rows) >= _MAX_VARS:
-            break
+    rows = [f"- `{name}`: {type(value).__name__} — {_summary(value)}" for name, value in variables(shell).items()]
     if not rows:
         return "kernel namespace is empty (no user variables)"
     return "# Kernel variables\n" + "\n".join(rows)

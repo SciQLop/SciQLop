@@ -122,9 +122,9 @@ def panel_layout(panel: PlotPanel, name: str) -> Dict[str, Any]:
 
 def _active_panel_name(main_window) -> Optional[str]:
     """The panel a name-less tool call should target: the focused dock when
-    it is a panel, the only open panel when there is exactly one, else None
-    (ambiguous — the focused dock is usually the agent chat dock itself, so
-    guessing `names[0]` would silently target the wrong panel)."""
+    it is a panel, else the panel focused last (the focused dock is usually the
+    agent chat dock itself), else the only open one. None when that is
+    ambiguous: guessing `names[0]` would silently target the wrong panel."""
     names = _panel_names()
     dock_manager = getattr(main_window, "dock_manager", None)
     if dock_manager is not None:
@@ -133,7 +133,8 @@ def _active_panel_name(main_window) -> Optional[str]:
             name = _safe(focused.windowTitle, "") or ""
             if name in names:
                 return name
-    return names[0] if len(names) == 1 else None
+    last_focused = getattr(main_window, "last_focused_panel", lambda: None)()
+    return last_focused or (names[0] if len(names) == 1 else None)
 
 
 def main_window_snapshot(_main_window) -> Dict[str, Any]:

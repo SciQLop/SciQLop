@@ -1,20 +1,21 @@
-"""The chat's input box: text, pasted images, `/` completion and prompt history."""
+"""The chat's input box: text, pasted images, names of SciQLop's things, prompt history."""
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterable, List
+from typing import Dict, Iterable, List, Optional
 
-from PySide6.QtCore import QMimeData, QStringListModel, Qt
+from PySide6.QtCore import QMimeData, Qt, Signal
 from PySide6.QtGui import (
     QImage,
+    QInputMethodEvent,
     QKeyEvent,
     QStandardItem,
     QStandardItemModel,
     QTextCursor,
 )
 from PySide6.QtWidgets import (
-    QCompleter,
     QLineEdit,
     QListView,
     QTextEdit,
@@ -23,16 +24,16 @@ from PySide6.QtWidgets import (
 )
 
 from SciQLop.core.ui.shortcuts import native_shortcut_text
+from SciQLop.core.ui.tooltips import rich_tooltip
 from .conversation import Message
 from .history import PromptHistory
+from .references import Token, free_mark, mentioned, token_at
 
 
 class ChatInput(QTextEdit):
-    _DEFAULT_PLACEHOLDER = (
-        "Ask about the current SciQLop state… "
-        f"({native_shortcut_text('Ctrl+V')} to paste images, / for commands, "
-        f"↑↓ history, {native_shortcut_text('Ctrl+R')} search)"
-    )
+    typed = Signal()  # the user changed the text; not said when a draft or an older prompt is put in the box
+
+    _DEFAULT_PLACEHOLDER = "Ask anything. @ products, catalogues, files · # what is on screen · / commands"
 
     def __init__(self, tempdir: Path, parent=None):
         super().__init__(parent)
@@ -40,14 +41,13 @@ class ChatInput(QTextEdit):
         self._tempdir.mkdir(parents=True, exist_ok=True)
         self._pending_images: List[str] = []
         self.setPlaceholderText(self._DEFAULT_PLACEHOLDER)
+        self.setToolTip(rich_tooltip(
+            "Your message",
+            f"↑ ↓ bring back earlier prompts, {native_shortcut_text('Ctrl+R')} searches them. "
+            f"{native_shortcut_text('Ctrl+V')} pastes images too."))
         self.setAcceptRichText(False)
 
-        self._completer_model = QStringListModel([], self)
-        self._completer = QCompleter(self._completer_model, self)
-        self._completer.setWidget(self)
-        self._completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
-        self._completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        self._completer.activated.connect(self._insert_completion)
+        self._meanings: Dict[str, str] = {}  # what each name picked in a menu stands for, since SciQLop started
 
         self._history = PromptHistory()
         self._history_index = -1
@@ -55,28 +55,22 @@ class ChatInput(QTextEdit):
 
         self._search_popup: _HistorySearchPopup | None = None
 
-    def set_completions(self, words: List[str]) -> None:
-        self._completer_model.setStringList(sorted(set(words)))
+    def token(self) -> Optional[Token]:
+        """The `/`, `@` or `#` word that ends at the cursor."""
+        return token_at(_text_before(self.textCursor()), self._meanings)
 
-    def _current_slash_token(self) -> str:
-        cursor = self.textCursor()
-        cursor.select(QTextCursor.SelectionType.LineUnderCursor)
-        line = cursor.selectedText()
-        stripped = line.lstrip()
-        if not stripped.startswith("/"):
-            return ""
-        token = stripped.split(" ", 1)[0]
-        return token
+    def add_reference(self, mark: str, meaning: str) -> str:
+        """Know what *mark* stands for from now on; returns the name to write, another one if that one is taken."""
+        mark = free_mark(mark, meaning, self._meanings)
+        self._meanings[mark] = meaning
+        return mark
 
-    def _insert_completion(self, completion: str) -> None:
-        cursor = self.textCursor()
-        token = self._current_slash_token()
-        if not token:
-            cursor.insertText(completion + " ")
-            return
-        for _ in range(len(token)):
-            cursor.deletePreviousChar()
-        cursor.insertText(completion + " ")
+    def replace_token(self, text: str) -> None:
+        token, cursor = self.token(), self.textCursor()
+        if token is not None:
+            word = _text_before(cursor)[token.start:]
+            cursor.setPosition(cursor.position() - _qt_length(word), QTextCursor.MoveMode.KeepAnchor)
+        cursor.insertText(f"{text} ")
         self.setTextCursor(cursor)
 
     def _navigate_history(self, direction: int) -> bool:
@@ -114,19 +108,6 @@ class ChatInput(QTextEdit):
         self.setFocus()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        popup = self._completer.popup()
-        if popup and popup.isVisible():
-            if event.key() in (
-                Qt.Key.Key_Return,
-                Qt.Key.Key_Enter,
-                Qt.Key.Key_Tab,
-                Qt.Key.Key_Escape,
-                Qt.Key.Key_Up,
-                Qt.Key.Key_Down,
-            ):
-                event.ignore()
-                return
-
         # Ctrl+R → fuzzy history search
         if event.key() == Qt.Key.Key_R and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self._open_history_search()
@@ -140,19 +121,19 @@ class ChatInput(QTextEdit):
             if self._navigate_history(-1):
                 return
 
-        super().keyPressEvent(event)
-        token = self._current_slash_token()
-        if len(token) >= 1 and self._completer_model.rowCount() > 0:
-            self._completer.setCompletionPrefix(token)
-            rect = self.cursorRect()
-            rect.setWidth(
-                self._completer.popup().sizeHintForColumn(0)
-                + self._completer.popup().verticalScrollBar().sizeHint().width()
-            )
-            self._completer.complete(rect)
-        else:
-            if popup:
-                popup.hide()
+        with self._telling_when_typed():
+            super().keyPressEvent(event)
+
+    def inputMethodEvent(self, event: QInputMethodEvent) -> None:
+        with self._telling_when_typed():
+            super().inputMethodEvent(event)
+
+    @contextmanager
+    def _telling_when_typed(self):
+        before = self.toPlainText()
+        yield
+        if self.toPlainText() != before:
+            self.typed.emit()
 
     def _cursor_on_first_line(self) -> bool:
         cursor = self.textCursor()
@@ -207,10 +188,11 @@ class ChatInput(QTextEdit):
         images = tuple(path for path in self._pending_images if self._image_mark(path) in body)
         for path in images:
             body = body.replace(self._image_mark(path), "")
-        return Message(body.strip(), images)
+        return Message(body.strip(), images, mentioned(body, self._meanings))
 
     def set_payload(self, message: Message) -> None:
         self._pending_images = list(message.images)
+        self._meanings.update(message.references)
         self._history_index = -1
         self._draft = ""
         self.setPlainText(" ".join([message.text, *map(self._image_mark, message.images)]).strip())
@@ -224,21 +206,30 @@ class ChatInput(QTextEdit):
     def _image_mark(path: str) -> str:
         return f"[image:{Path(path).name}]"
 
-    def take_payload(self) -> tuple[str, List[str]]:
-        body, images = self.payload().text, list(self.payload().images)
+    def take_payload(self) -> Message:
+        message = self.payload()
         self._pending_images.clear()
         self.clear()
         self._history_index = -1
         self._draft = ""
-        if body:
-            self._history.add(body)
-        return body, images
+        if message.text:
+            self._history.add(message.text)
+        return message
+
+
+def _text_before(cursor: QTextCursor) -> str:
+    text = cursor.document().toPlainText()
+    return text.encode("utf-16-le", "surrogatepass")[:2 * cursor.position()].decode("utf-16-le", "replace")
+
+
+def _qt_length(text: str) -> int:
+    """Qt counts an emoji as two."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
 class _HistorySearchPopup(QWidget):
     """Overlay popup for fuzzy-searching prompt history (Ctrl+R)."""
 
-    from PySide6.QtCore import Signal
     prompt_selected = Signal(str)
 
     def __init__(self, history: PromptHistory, parent: QWidget):

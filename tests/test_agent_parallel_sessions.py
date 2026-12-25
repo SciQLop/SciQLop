@@ -415,7 +415,8 @@ def test_an_image_whose_mark_was_deleted_is_not_sent(dock, loop, tmp_path):
     _attach(dock, tmp_path)
     dock._input.setPlainText("no image after all")
     assert dock._input.payload().images == ()
-    assert dock._input.take_payload() == ("no image after all", [])
+    from SciQLop.components.agents.chat.conversation import Message
+    assert dock._input.take_payload() == Message("no image after all")
 
 
 def test_unsent_text_is_in_the_history_after_a_restart(dock, loop):

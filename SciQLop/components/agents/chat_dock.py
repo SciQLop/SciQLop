@@ -40,6 +40,9 @@ from .chat import (
 from .chat.messages import append_block
 from .chat.web_view import WebTranscriptView
 from .chat.queue_view import QueueView
+from .chat.references import with_note, without_note
+from .chat.suggestion_menu import SuggestionMenu
+from .chat.suggestions import Suggestion, Suggestions
 from .chat.request_card import RequestArea
 from .chat.requests import Answer, Permission, Questions, Requests
 from .chat.conversation import Conversation, Conversations, Message, TurnEnd, unsent_texts
@@ -70,10 +73,10 @@ def deletes_sessions(backend) -> bool:
     return can_delete is None or bool(can_delete())
 
 
-def _without_legacy_alignment(messages: List[ChatMessage]) -> List[ChatMessage]:
+def _as_the_user_wrote_them(messages: List[ChatMessage]) -> List[ChatMessage]:
     for message in messages:
         if message.role == "user" and message.blocks and isinstance(message.blocks[0], TextBlock):
-            message.blocks[0].text = strip_legacy_alignment(message.blocks[0].text)
+            message.blocks[0].text = without_note(strip_legacy_alignment(message.blocks[0].text))
     return messages
 
 
@@ -123,7 +126,7 @@ def _finish(answer: ChatMessage, stopped: bool) -> None:
 
 def _sent_message(asked: ChatMessage) -> Message:
     return Message("\n".join(b.text for b in asked.blocks if isinstance(b, TextBlock)),
-                   tuple(b.path for b in asked.blocks if isinstance(b, ImageBlock)))
+                   tuple(b.path for b in asked.blocks if isinstance(b, ImageBlock)), asked.references)
 
 
 def _error_text(error: Exception) -> str:
@@ -340,6 +343,9 @@ class AgentChatDock(QWidget):
         self._input.setMinimumHeight(60)
         input_row.addWidget(self._input, 1)
         self._splitter.insertWidget(0, self._make_conversation_pane())
+        self._suggestions = Suggestions(self._main_window, self)
+        self._menu = SuggestionMenu(self._input, self._suggestions, self)
+        self._menu.picked.connect(self._on_suggestion_picked)
 
         self._send_btn = QPushButton("Send", input_row_host)
         self._send_btn.clicked.connect(self._on_send)
@@ -930,7 +936,7 @@ class AgentChatDock(QWidget):
             self._load_failed(session, error)
             return
         session.load = None
-        session.messages = _without_legacy_alignment(messages)
+        session.messages = _as_the_user_wrote_them(messages)
         session.version_reminder = _version_reminder(session.backend, session_id)
         if self._is_current(session):
             self._transcript.render_messages(session.messages)
@@ -1163,12 +1169,15 @@ class AgentChatDock(QWidget):
         return next((s for s in self._background
                      if s.agent == self._current and self._live_session_id(s) == session_id), None)
 
+    def _on_suggestion_picked(self, suggestion: Suggestion) -> None:
+        mark = suggestion.mark
+        self._input.replace_token(self._input.add_reference(mark, suggestion.meaning) if suggestion.meaning else mark)
+
     def _on_send(self) -> None:
         if self._current is None:
             return
         session = self._sessions[self._current]
-        body, image_paths = self._input.take_payload()
-        message = Message(body, tuple(image_paths))
+        message = self._input.take_payload()
         if not message:
             return
         session.conversation.queue.append(message)
@@ -1190,7 +1199,8 @@ class AgentChatDock(QWidget):
             user_blocks.append(TextBlock(text=message.text))
         for path in message.images:
             user_blocks.append(ImageBlock(path=path))
-        session.messages.append(ChatMessage(role="user", blocks=user_blocks, done=True))
+        session.messages.append(ChatMessage(
+            role="user", blocks=user_blocks, done=True, references=message.references))
         self._answer(session, message)
 
     def _answer(self, session: _AgentSession, message: Message) -> None:
@@ -1199,7 +1209,8 @@ class AgentChatDock(QWidget):
         if self._is_current(session):
             self._transcript.render_messages(session.messages)
             self._refresh_queue()
-        session.turn = asyncio.ensure_future(self._run_turn(session, message.text, list(message.images)))
+        session.turn = asyncio.ensure_future(
+            self._run_turn(session, with_note(message.text, message.references), list(message.images)))
 
     async def _run_turn(
         self, session: _AgentSession, prompt: str, image_paths: list
@@ -1466,7 +1477,7 @@ class AgentChatDock(QWidget):
             cmds = await backend.list_slash_commands()
         except Exception:
             cmds = []
-        self._input.set_completions(cmds)
+        self._suggestions.set_commands(cmds)
 
     def _spawn(self, coro) -> asyncio.Task:
         task = asyncio.ensure_future(coro)

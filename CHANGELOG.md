@@ -109,6 +109,8 @@
 
 ### Agent chat
 
+- **Name things instead of describing them.** In the input box, `@` lists products (with the same search as an empty panel), catalogues and files of the workspace. `#` lists what is on screen: the current panel, its time range, the selected event, the other panels, your variables. `/` lists the agent's commands with what they do. Pick with ↑ ↓ and Enter, Tab or the mouse; Esc closes the list. The text keeps a short name such as `@b_gse`, and the agent is told the exact path or times.
+- "This panel" is now the last panel you worked in. Before, with several panels open, the agent could not tell which one you meant as soon as you clicked in the chat.
 - Messages can be sent while the assistant answers: they wait above the input box, in order, and can be edited or removed. After Stop or a failed answer they stay there until you press "Send now".
 - What you type stays with its conversation: open another one or another assistant, come back, and the text and images are still there. What was not sent when SciQLop quits is in the prompt history (↑).
 - A message sent with Ctrl+Enter during an answer was lost. It is not any more.
@@ -132,7 +134,6 @@
 - The conversation's scroll bar follows the theme. It was bright grey, also in the dark themes.
 
 ### Batch mode
-
 - `sciqlop --batch script.py [args...]` runs a Python script inside SciQLop with no window, then exits with the script's exit code. The script uses the usual API: build panels, set the time range, `panel.save("ql.png")`, in a loop if needed. Relative paths are relative to the folder you ran the command from. It needs no display: Qt renders offscreen unless `QT_QPA_PLATFORM` says otherwise, so it runs in a container or a cron job. Arguments after the script name are passed to it in `sys.argv`; `-w` picks the workspace as usual.
 - `sciqlop --no-webengine` starts SciQLop without its embedded browser (Chromium): the welcome page and plugin store stay blank, the agent chat says that it needs the browser, and no browser processes run. `--batch` runs without the browser by default. A script that needs it can turn it back on with `--webengine`, placed before `--batch`.
 - When a `--batch` script ends, SciQLop shuts down like a normal quit: plugins close and save their state. It does not ask about running jobs or unsaved catalogs. Instead, it prints a warning naming the catalogs whose unsaved changes are lost.

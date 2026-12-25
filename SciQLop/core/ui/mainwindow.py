@@ -34,7 +34,7 @@ from SciQLop.core.name_follower import CORE_OWNER
 from SciQLop.core.panel_kinds import KIND_PROPERTY, PANEL_KINDS, PanelKind
 from SciQLop.core.plot_kinds import TIME_PANEL
 from SciQLop.core.ui.meter import Meter
-from SciQLop.core.ui.panel_host import _follow_panel_renames, dock_panel, panel_docks, panel_of
+from SciQLop.core.ui.panel_host import _extract_panel, _follow_panel_renames, dock_panel, panel_docks, panel_of
 from SciQLop.core.ui.panel_extensions_follower import PanelExtensionsFollower
 import SciQLop.components.plotting.time_panel_kind  # noqa: F401  a main window always has the core panel kind
 from SciQLop.components.sciqlop_logging import getLogger
@@ -325,6 +325,7 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
         PANEL_KINDS.signals.removed.connect(self._refresh_add_buttons)
         self.dock_manager.focusedDockWidgetChanged.connect(self._on_focused_dock_widget_changed)
         self._focused_autohide_widget: Optional[QtAds.CDockWidget] = None
+        self._last_focused_panel: Optional[str] = None
         self._autohide_focus_order: List[QtAds.CDockWidget] = []
         self._apply_dock_theme()
         sciqlop_app().theme_changed.connect(self._schedule_dock_theme)
@@ -357,6 +358,8 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
         """QtAds' FocusHighlighting tags the docked widget's own inner tab with
         `focused`, not its side-bar icon — mirror it there so the panel that is
         "on top" among several simultaneously-open ones gets its own cue."""
+        if (panel := _extract_panel(now)) is not None:
+            self._last_focused_panel = panel.objectName()
         for dock_widget, is_focused in ((old, False), (now, True)):
             if dock_widget is None:
                 continue
@@ -1067,6 +1070,10 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
 
     def plot_panels(self) -> List[str]:
         return [p.objectName() for p in self._time_panels()]
+
+    def last_focused_panel(self) -> Optional[str]:
+        """The panel the user worked in last: still known while they type elsewhere, as in the agent chat."""
+        return self._last_focused_panel if self._last_focused_panel in self.plot_panels() else None
 
     def plot_panel(self, name: str) -> Union[TimeSyncPanel, None]:
         return next((p for p in self._time_panels() if p.objectName() == name), None)

@@ -24,7 +24,7 @@ from ..chat import (
     TextBlock,
     write_b64_image,
 )
-from ..chat.messages import append_block
+from ..chat.messages import SlashCommand, append_block
 from ..workspace import current_workspace_dir
 from .stream import AcpStreamTranslator
 
@@ -100,7 +100,7 @@ _COMMANDS_SEEN: dict[tuple, asyncio.Event] = {}
 
 
 def slash_names(update) -> List[str]:
-    return ["/" + c.name.lstrip("/") for c in update.available_commands]
+    return [SlashCommand("/" + c.name.lstrip("/"), c.description or "") for c in update.available_commands]
 
 
 def acp_probed_commands(command: List[str]) -> List[str]:

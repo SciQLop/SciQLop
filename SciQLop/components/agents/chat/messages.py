@@ -67,9 +67,19 @@ class ChatMessage:
     done: bool = False
     note: str = ""  # a last word from SciQLop: "Stopped."
     retry: bool = False  # the question before it can be asked again
+    references: tuple = ()  # what the names in a question stand for
 
 
 DEFAULT_ROLE_LABELS = {"user": "You", "assistant": "Assistant", "error": "Error"}
+
+
+class SlashCommand(str):
+    """A command of the agent, with what it does; a plain string for whoever only wants its name."""
+
+    def __new__(cls, name: str, description: str = ""):
+        command = super().__new__(cls, name)
+        command.description = description
+        return command
 
 
 def append_block(message: ChatMessage, block: ContentBlock) -> None:
