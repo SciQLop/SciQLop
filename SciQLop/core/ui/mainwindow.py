@@ -572,7 +572,7 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
         self.toolBar.addAction(self.addTSPanel)
         with owned_by(CORE_OWNER):
             sciqlop_app().add_quickstart_shortcut(
-                name="Take a tour", description="Pick a guided walkthrough of a SciQLop feature",
+                name="Take a tour", description="A guided walk through SciQLop, from a first plot to a first event",
                 icon=theme_icon("assistant"), callback=self.open_tour_picker)
             sciqlop_app().add_quickstart_shortcut(
                 name="Watch the guides", description="Short animations of the main manipulations",
@@ -1233,7 +1233,12 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
         self._tools_entry_actions = [a for a in self.toolsMenu.actions() if a not in before]
 
     def open_tour_picker(self) -> None:
+        from SciQLop.components.onboarding.backend.registry import all_tours
         from SciQLop.components.onboarding.ui.tour_picker import TourPicker
+        tours = all_tours()
+        if len(tours) == 1:
+            self._start_tour(tours[0].id)
+            return
         picker = self._tour_picker
         if picker is not None and shiboken6.isValid(picker):
             picker.close()

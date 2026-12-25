@@ -132,14 +132,43 @@ def test_start_tour_with_unknown_id_does_not_crash(main_window):
     assert main_window._onboarding_controller is None
 
 
-def test_take_a_tour_action_opens_the_picker(main_window):
-    action = next(a for a in main_window.helpMenu.actions() if a.text() == "Take a tour…")
-    action.trigger()
+@pytest.fixture
+def second_tour():
+    """A plugin's tour beside the built-in one: only then is there something to pick."""
+    from SciQLop.components.onboarding.backend import registry
+    from SciQLop.components.onboarding.backend.tour import Tour, TourStep
+    registry.register_builtin_tours()
+    registry.register_tour(Tour("plugin_tour", "Plugin", "A plugin's tour", [TourStep("only", "Only", "body")]))
+    yield
+    registry._reset_registry_for_tests()
+    registry.register_builtin_tours()
+
+
+def _take_a_tour(main_window):
+    return next(a for a in main_window.helpMenu.actions() if a.text() == "Take a tour…")
+
+
+def test_take_a_tour_starts_the_only_tour_there_is(main_window):
+    """A list with a single line in it is a useless click."""
+    from SciQLop.components.onboarding.backend import registry
+    registry._reset_registry_for_tests()
+    registry.register_builtin_tours()
+    main_window._onboarding_controller = main_window._tour_picker = None
+    _take_a_tour(main_window).trigger()
+    try:
+        assert main_window._tour_picker is None
+        assert main_window._onboarding_controller._tour.id == "getting_started"
+    finally:
+        main_window._onboarding_controller.abort()
+
+
+def test_take_a_tour_action_opens_the_picker(main_window, second_tour):
+    _take_a_tour(main_window).trigger()
     assert main_window._tour_picker.isVisible()
     main_window._tour_picker.close()
 
 
-def test_opening_the_picker_twice_closes_the_first_one(main_window):
+def test_opening_the_picker_twice_closes_the_first_one(main_window, second_tour):
     main_window.open_tour_picker()
     first_picker = main_window._tour_picker
 
@@ -156,7 +185,7 @@ def test_take_a_tour_quickstart_shortcut_registered(main_window, qapp):
     assert "Take a tour" in qapp.quickstart_shortcuts
 
 
-def test_take_a_tour_shortcut_opens_the_picker(main_window, qapp):
+def test_take_a_tour_shortcut_opens_the_picker(main_window, qapp, second_tour):
     shortcut = qapp.quickstart_shortcut("Take a tour")
     shortcut["callback"]()
     assert main_window._tour_picker.isVisible()

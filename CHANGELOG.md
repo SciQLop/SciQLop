@@ -49,6 +49,11 @@
 
 ### Fixes before the release
 
+- **The guided tour is redone.** It now goes from a first plot to a first event: search a product and plot it, move through time, add a second one from the tree, change the look and export, create an event, go from event to event. Next always leads somewhere: it creates the panel or plots the example for you when you only want to read. The card no longer covers what it talks about, and the tour closes the side panels it opened. "Take a tour" starts it directly.
+- Side panels open again when the mouse rests on their icon, and close when it leaves. This also applies to a panel opened with a click: use its pin to keep it open.
+- Guides: two new ones, "Search a product and plot it" (also behind "Show me how" on an empty panel) and "Save a panel as an image or as code". The others show the products, menus and icons SciQLop really has, and the list shows its titles in full.
+- Catalogs: in Jump mode, clicking the event that is already selected goes to it. An event you had just created did nothing when clicked.
+- Catalogs: a panel's right-click › Catalogs names a project ("My catalogues"), not its internal id. The catalogue tree is wide enough to read its rows.
 - Memory: SciQLop warns once, without blocking anything, when the computer runs low on memory (less than a tenth of it, or 1.5 GB, left), and names the largest notebook variables. Running out ends SciQLop at once, with no chance to save. The AI assistant is told too: in its next tool result, or with your next message. It also gets a `sciqlop_memory` tool to check before loading a lot of data. The session log records memory use every five minutes, so a crash report shows whether memory ran out. The status bar meter's tooltip now says it counts every program, not only SciQLop.
 - The session log now holds SciQLop's own log lines: warnings, errors and the memory lines. They only reached the Logs pane before, so a crash report never saw them.
 - The launcher, which waits beside SciQLop all session, uses about 170 MB less memory: it no longer loads speasy and matplotlib.

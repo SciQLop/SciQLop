@@ -1,4 +1,5 @@
 from .fixtures import *
+import shiboken6
 
 
 def _open_dock(main_window, name):
@@ -55,13 +56,11 @@ def test_getting_started_walks_end_to_end_headless(main_window, qtbot):
         resolve_add_panel_button(main_window, {}).click()
         at("search_products")
         next_()
+        at("navigate")
+        next_()
         at("open_products")
         _open_dock(main_window, "Products")
-        at("plot_product")
-        next_()
         at("add_more_data")
-        next_()
-        at("navigate")
         next_()
         at("properties")
         next_()
@@ -69,9 +68,9 @@ def test_getting_started_walks_end_to_end_headless(main_window, qtbot):
         _open_dock(main_window, "Catalogs")
         at("catalog_sources")
         next_()
-        at("overlay_catalog")
-        next_()
         at("edit_events")
+        next_()
+        at("browse_events")
         next_()
         at("settings")
         next_()
@@ -146,16 +145,16 @@ def test_drag_step_reopens_the_products_dock_when_it_closes_under_the_tour(main_
         resolve_add_panel_button(main_window, {}).click()
         _at(controller, qtbot, "search_products")
         mark.next_clicked.emit()
+        _at(controller, qtbot, "navigate")
+        mark.next_clicked.emit()
         _at(controller, qtbot, "open_products")
         _open_dock(main_window, "Products")
-        _at(controller, qtbot, "plot_product")
-        assert mark._target_local_rect is not None, "the ACE MFI row, not the whole tree"
+        _at(controller, qtbot, "add_more_data")
 
         _collapse(dw)
         qtbot.waitUntil(dw.isVisible, timeout=3000)
         qtbot.waitUntil(lambda: mark._target is not None and mark._target.isVisible(), timeout=3000)
-        assert controller._current_step().step_id == "plot_product"
-        assert mark._target_local_rect is not None
+        assert controller._current_step().step_id == "add_more_data"
     finally:
         if not controller.is_finished:
             controller.abort()
@@ -218,7 +217,6 @@ def test_navigate_card_stays_above_the_chrome_row_with_the_products_flyout_open(
     blocked by the open Products flyout, and the "beside the flyout"
     fallback kept the bar's own top as its y."""
     from PySide6.QtCore import QPoint, QRect
-    from SciQLop.components.onboarding.backend.targets import resolve_panel_chrome
     from SciQLop.components.onboarding.ui.coach_mark import CoachMark
 
     _close_side_docks(main_window)
@@ -228,7 +226,7 @@ def test_navigate_card_stays_above_the_chrome_row_with_the_products_flyout_open(
     qtbot.waitUntil(products.isVisible, timeout=3000)
     mark = CoachMark(main_window)
     try:
-        chrome = resolve_panel_chrome(main_window, {"create_panel": panel})
+        chrome = panel.parentWidget().chrome_row
         mark.show_step(chrome, "Navigate in time", "word " * 40)
         flyout = QRect(products.mapTo(main_window, QPoint(0, 0)), products.size())
         bubble = mark.bubble.geometry()
@@ -237,3 +235,47 @@ def test_navigate_card_stays_above_the_chrome_row_with_the_products_flyout_open(
     finally:
         mark.dispose()
         main_window.remove_panel(panel)
+
+
+def test_next_alone_walks_the_whole_tour_with_a_panel(main_window, qtbot):
+    """Someone who only reads and presses Next must meet every step: without a panel, the steps
+    about plots and events were silently skipped."""
+    from SciQLop.components.onboarding.backend.getting_started import GETTING_STARTED
+    from SciQLop.components.onboarding.backend.registry import register_builtin_tours
+    from SciQLop.components.onboarding.ui.tour_controller import run_tour
+
+    register_builtin_tours()
+    _close_side_docks(main_window)
+    controller = run_tour(main_window, "getting_started")
+    try:
+        for step in GETTING_STARTED.steps:
+            _at(controller, qtbot, step.step_id)
+            if step.step_id == "navigate":
+                assert len(main_window.plot_panels()) == 1
+            controller._coach_mark.next_clicked.emit()
+        panes = [main_window.dock_manager.findDockWidget(name)
+                 for name in ("Products", "Catalogs", "Settings", "Properties")]
+        qtbot.waitUntil(lambda: not any(pane.isVisible() for pane in panes), timeout=3000)
+    finally:
+        if shiboken6.isValid(controller):
+            controller.abort()
+        for name in main_window.plot_panels():
+            main_window.remove_panel(main_window.plot_panel(name))
+
+
+def test_a_pane_open_before_the_tour_stays_open_after_it(main_window, qtbot):
+    from SciQLop.components.onboarding.backend.registry import register_builtin_tours
+    from SciQLop.components.onboarding.ui.tour_controller import run_tour
+
+    register_builtin_tours()
+    _close_side_docks(main_window)
+    _open_dock(main_window, "Settings")
+    settings, products = (main_window.dock_manager.findDockWidget(name) for name in ("Settings", "Products"))
+    qtbot.waitUntil(settings.isVisible, timeout=2000)
+    controller = run_tour(main_window, "getting_started")
+    try:
+        _open_dock(main_window, "Products")
+        controller.abort()
+        assert settings.isVisible() and not products.isVisible()
+    finally:
+        _close_side_docks(main_window)

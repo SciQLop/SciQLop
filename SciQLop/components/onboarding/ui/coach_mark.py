@@ -13,25 +13,47 @@ def _has_keyboard_focus(widget: QWidget | None) -> bool:
     # window().focusWidget() also holds while the window isn't active,
     # unlike hasFocus(); the card must not take a text field's focus away
     # from a user who was asked to type in it.
-    return widget is not None and widget.window().focusWidget() is widget
+    if widget is None:
+        return False
+    focused = widget.window().focusWidget()
+    return focused is not None and (focused is widget or widget.isAncestorOf(focused))
+
+
+def _padded(rect: QRect) -> QRect:
+    return rect.adjusted(-_CUTOUT_PADDING, -_CUTOUT_PADDING, _CUTOUT_PADDING, _CUTOUT_PADDING)
 
 
 def _clamp(value: int, low: int, high: int) -> int:
     return max(low, min(value, high))
 
 
+def _uncovered(target: QRect, obstacles) -> QRect:
+    """The largest part of the target the open flyouts leave visible."""
+    for o in obstacles:
+        if target.intersects(o):
+            beside = (QRect(QPoint(o.right() + _BUBBLE_GAP, target.top()), target.bottomRight()),
+                      QRect(target.topLeft(), QPoint(o.left() - _BUBBLE_GAP, target.bottom())),
+                      QRect(QPoint(target.left(), o.bottom() + _BUBBLE_GAP), target.bottomRight()),
+                      QRect(target.topLeft(), QPoint(target.right(), o.top() - _BUBBLE_GAP)))
+            target = max((r for r in beside if r.isValid()), default=target, key=lambda r: r.width() * r.height())
+    return target
+
+
 def _bubble_position(target: QRect, bubble: QSize, window: QRect,
                       obstacles=()) -> QPoint:
     """Beside the target when there is room (right, left, above, below);
     a beside spot that fits but hits an open flyout slides past that
-    flyout along the same row or column; else inside one of the target's
-    own corners. A spot that covers no flyout always wins; never outside
+    flyout along the same row or column; else inside one of the corners of
+    what is visible of the target, the top-right one last: that is where a
+    plot has its legend. A spot that covers no flyout always wins; never outside
     the window."""
     max_x = window.width() - bubble.width()
     max_y = window.height() - bubble.height()
     left, top = _clamp(target.left(), 0, max_x), _clamp(target.top(), 0, max_y)
-    right = _clamp(target.right() - bubble.width(), 0, max_x)
-    bottom = _clamp(target.bottom() - bubble.height(), 0, max_y)
+    visible = _uncovered(target, obstacles)
+    inner_left, inner_top = _clamp(visible.left(), 0, max_x), _clamp(visible.top(), 0, max_y)
+    right = _clamp(visible.right() - bubble.width(), 0, max_x)
+    bottom = _clamp(visible.bottom() - bubble.height(), 0, max_y)
 
     def fits(p):
         return window.contains(QRect(p, bubble))
@@ -51,7 +73,8 @@ def _bubble_position(target: QRect, bubble: QSize, window: QRect,
         QPoint(p.x(), o.bottom() + _BUBBLE_GAP),
         QPoint(p.x(), o.top() - _BUBBLE_GAP - bubble.height()),
     )]
-    inside = [QPoint(left, top), QPoint(right, top), QPoint(left, bottom), QPoint(right, bottom)]
+    inside = [QPoint(inner_left, inner_top), QPoint(inner_left, bottom), QPoint(right, bottom),
+              QPoint(right, inner_top)]
     ranked = [p for p in beside + slid if fits(p)] + inside
     return next((p for p in ranked if clear(p)), ranked[0])
 
@@ -64,21 +87,18 @@ def _dock_widgets(main_window: QWidget) -> list:
     return [dw for dw in dock_manager.dockWidgetsMap().values() if shiboken6.isValid(dw)]
 
 
-def _visible_dock_obstacles(main_window: QWidget, target: QWidget | None) -> list[QRect]:
+def open_side_panes(main_window: QWidget) -> list:
+    """The auto-hide side panels open now; one the user pinned is a regular dock, not in the list."""
+    return [dock for dock in _dock_widgets(main_window) if dock.isVisible() and dock.isAutoHide()]
+
+
+def _visible_dock_obstacles(main_window: QWidget) -> list[QRect]:
     """Bounding rects, in main_window coordinates, of every currently
-    open auto-hide side panel other than the target's own -- so the bubble
-    doesn't land on top of a flyout the current step isn't pointing at.
-    Regular docks (the welcome page, plot panels) fill the window and are
-    what the card is allowed to cover."""
-    obstacles = []
-    for dock_widget in _dock_widgets(main_window):
-        if target is not None and (dock_widget is target or dock_widget.isAncestorOf(target)):
-            continue
-        if not dock_widget.isVisible() or not dock_widget.isAutoHide():
-            continue
-        top_left = dock_widget.mapTo(main_window, QPoint(0, 0))
-        obstacles.append(QRect(top_left, dock_widget.size()))
-    return obstacles
+    open auto-hide side panel, the target's own included: a card about the
+    catalogue tree must not cover the event table beside it. Regular docks
+    (the welcome page, plot panels) fill the window and are what the card
+    is allowed to cover."""
+    return [QRect(pane.mapTo(main_window, QPoint(0, 0)), pane.size()) for pane in open_side_panes(main_window)]
 
 
 class TourBubble(QWidget):
@@ -191,6 +211,7 @@ class CoachMark(QWidget):
         super().__init__(main_window)
         self._target: QWidget | None = None
         self._target_local_rect: QRect | None = None
+        self._also_lit: list[QWidget] = []
         self._watched_docks: list = []
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -216,10 +237,15 @@ class CoachMark(QWidget):
     def target(self) -> QWidget | None:
         return self._target
 
+    @property
+    def also_lit(self) -> list[QWidget]:
+        return self._also_lit
+
     def show_step(self, target: QWidget | None, title: str, body: str, *,
-                  rect: QRect | None = None, progress: str = "",
+                  rect: QRect | None = None, also_lit=(), progress: str = "",
                   can_go_back: bool = False, next_label: str = "Next") -> None:
         self._attach_target(target, rect)
+        self._also_lit = list(also_lit)
         self._watch_docks()
         self._bubble.set_content(title, body, progress=progress,
                                  can_go_back=can_go_back, next_label=next_label)
@@ -268,6 +294,7 @@ class CoachMark(QWidget):
     def _reposition_if_shown(self) -> None:
         if shiboken6.isValid(self) and shiboken6.isValid(self._bubble) and self.isVisible():
             self._reposition_bubble()
+            self.update()
 
     def _attach_target(self, target: QWidget | None, rect: QRect | None) -> None:
         self._detach_target()
@@ -309,15 +336,18 @@ class CoachMark(QWidget):
     def _target_rect(self) -> QRect | None:
         if self._target is None:
             return None
-        local_rect = self._target_local_rect or self._target.rect()
-        top_left = self._target.mapTo(self._main_window, local_rect.topLeft())
-        return QRect(top_left, local_rect.size())
+        return self._in_window(self._target, self._target_local_rect or self._target.rect())
+
+    def _in_window(self, widget: QWidget, local_rect: QRect) -> QRect:
+        return QRect(widget.mapTo(self._main_window, local_rect.topLeft()), local_rect.size())
 
     def _cutout_rect(self) -> QRect | None:
         rect = self._target_rect()
-        if rect is None:
-            return None
-        return rect.adjusted(-_CUTOUT_PADDING, -_CUTOUT_PADDING, _CUTOUT_PADDING, _CUTOUT_PADDING)
+        return None if rect is None else _padded(rect)
+
+    def _also_lit_rects(self) -> list[QRect]:
+        return [_padded(self._in_window(w, w.rect()))
+                for w in self._also_lit if shiboken6.isValid(w) and w.isVisible()]
 
     def _reposition_bubble(self) -> None:
         target = self._target_rect()
@@ -325,7 +355,7 @@ class CoachMark(QWidget):
             self._bubble.move((self.width() - self._bubble.width()) // 2,
                               (self.height() - self._bubble.height()) // 2)
         else:
-            obstacles = _visible_dock_obstacles(self._main_window, self._target)
+            obstacles = _visible_dock_obstacles(self._main_window)
             self._bubble.move(_bubble_position(target, self._bubble.size(), self.rect(), obstacles))
 
     def paintEvent(self, event):
@@ -334,9 +364,9 @@ class CoachMark(QWidget):
         cutout = self._cutout_rect()
         dimmed = QPainterPath()
         dimmed.addRect(self.rect())
-        if cutout is not None:
+        for lit in self._also_lit_rects() + ([cutout] if cutout is not None else []):
             hole = QPainterPath()
-            hole.addRoundedRect(cutout, 6, 6)
+            hole.addRoundedRect(lit, 6, 6)
             dimmed = dimmed.subtracted(hole)
         painter.fillPath(dimmed, _DIM_COLOR)
         if cutout is not None:

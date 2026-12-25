@@ -4,9 +4,10 @@ from PySide6.QtWidgets import QTreeView, QWidget
 
 from SciQLop.components.onboarding.backend.completions import _is_real_plot
 
-# The products tree is rooted at a single "speasy" node; "final / prelim"
-# is one AMDA-renamed node, not two.
-EXAMPLE_PRODUCT_PATH = ["speasy", "amda", "Parameters", "ACE", "MFI", "final / prelim", "b_gse"]
+# "final / prelim" is one AMDA-renamed node, not two. Both products have data at the default
+# time range, a year back: "real time" and "sw : final", beside them, do not and plot nothing.
+FIRST_PRODUCT_PATH = ["speasy", "amda", "Parameters", "ACE", "MFI", "final / prelim", "b_gse"]
+SECOND_PRODUCT_PATH = ["speasy", "amda", "Parameters", "ACE", "SWEPAM", "sw : prelim", "density"]
 
 
 def find_index_by_path(model: QAbstractItemModel, path: list[str],
@@ -100,13 +101,13 @@ def skip_when_plotted(resolver):
     return _resolver
 
 
-def resolve_example_product(main_window, context):
-    """The example product's row inside the tree, or the whole tree when
+def resolve_second_product(main_window, context):
+    """The row of the second example product inside the tree, or the whole tree when
     that product isn't in the inventory (offline, provider disabled)."""
     tree = _products_tree_view(main_window)
     if tree is None or tree.model() is None:
         return None
-    index = find_index_by_path(tree.model(), EXAMPLE_PRODUCT_PATH)
+    index = find_index_by_path(tree.model(), SECOND_PRODUCT_PATH)
     if index is None:
         return tree
     _expand_ancestors(tree, index)
@@ -119,22 +120,26 @@ def resolve_panel_widget(main_window, context) -> QWidget | None:
     return _live(context.get("create_panel"))
 
 
-def resolve_search_box(main_window, context) -> QWidget | None:
+def resolve_search_overlay(main_window, context) -> QWidget | None:
+    """The empty panel's search box and the results under it; typing works right away."""
     overlay = getattr(_live(context.get("create_panel")), "search_overlay", None)
     if overlay is None:
         return None
     overlay.focus_search()
-    return overlay.search_box
+    return overlay
 
 
-def resolve_panel_chrome(main_window, context) -> QWidget | None:
-    container = _panel_container(context.get("create_panel"))
-    return container.chrome_row if container is not None else None
+def resolve_panel_with_its_bar(main_window, context) -> QWidget | None:
+    return _panel_container(context.get("create_panel"))
 
 
 def resolve_catalog_chrome(main_window, context) -> QWidget | None:
     container = _panel_container(context.get("create_panel"))
     return container.catalog_chrome if container is not None else None
+
+
+def resolve_catalogs_browser(main_window, context) -> QWidget | None:
+    return main_window.catalogs_browser
 
 
 def resolve_catalog_tree(main_window, context) -> QTreeView | None:

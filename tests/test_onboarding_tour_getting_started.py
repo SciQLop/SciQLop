@@ -1,9 +1,9 @@
 from .fixtures import *
 
 STEP_IDS = [
-    "welcome", "create_panel", "search_products", "open_products", "plot_product",
-    "add_more_data", "navigate", "properties",
-    "open_catalogs", "catalog_sources", "overlay_catalog", "edit_events",
+    "welcome", "create_panel", "search_products", "navigate", "open_products",
+    "add_more_data", "properties",
+    "open_catalogs", "catalog_sources", "edit_events", "browse_events",
     "settings", "finish",
 ]
 
@@ -28,8 +28,7 @@ def test_intro_and_outro_are_centered_tips_without_target():
 
 def test_action_steps_auto_advance_and_tips_do_not():
     by_id = _steps()
-    action_steps = {"create_panel", "search_products", "open_products", "plot_product",
-                    "open_catalogs"}
+    action_steps = {"create_panel", "search_products", "open_products", "open_catalogs"}
     for step_id, step in by_id.items():
         assert (step.completion is not None) == (step_id in action_steps), step_id
 
@@ -49,19 +48,17 @@ def test_open_products_tip_matches_the_hover_to_open_side_bar():
     assert "Hover" in _steps()["open_products"].body
 
 
-def test_plot_product_resolves_inside_the_products_dock(main_window, qtbot):
+def test_add_more_data_resolves_inside_the_products_dock(main_window, qtbot):
     from PySide6.QtWidgets import QTreeView
     dw = main_window.dock_manager.findDockWidget("Products")
     dw.autoHideDockContainer().collapseView(True)
-    target = _steps()["plot_product"].resolver(main_window, {})
+    target = _steps()["add_more_data"].resolver(main_window, {})
     widget = target[0] if isinstance(target, tuple) else target
     assert isinstance(widget, QTreeView)
     qtbot.waitUntil(dw.isVisible, timeout=1000)
 
 
-def test_plot_product_is_skipped_once_the_panel_already_shows_something(main_window):
-    """Plotting from the search box at the previous step makes the drag
-    step pointless; it must not show up (nor flash) in that case."""
+def test_the_search_step_is_skipped_once_the_panel_already_shows_something(main_window):
     from PySide6.QtCore import QObject
 
     class _FakePlot(QObject):
@@ -71,8 +68,45 @@ def test_plot_product_is_skipped_once_the_panel_already_shows_something(main_win
 
     plot = _FakePlot()
     panel = type("FakePanel", (), {"plots": lambda self: [plot]})()
-    context = {"create_panel": panel}
-    assert _steps()["plot_product"].resolver(main_window, context) is None
+    assert _steps()["search_products"].resolver(main_window, {"create_panel": panel}) is None
+
+
+def test_the_search_step_lights_the_results_too(main_window):
+    """Only the box was lit: the list the user must click in stayed in the dark."""
+    panel = main_window.new_plot_panel()
+    try:
+        target = _steps()["search_products"].resolver(main_window, {"create_panel": panel})
+        assert target.isAncestorOf(panel.search_overlay._result_list)
+        assert panel.search_overlay.search_box.hasFocus() or panel.window().focusWidget() is panel.search_overlay.search_box
+    finally:
+        main_window.remove_panel(panel)
+
+
+def test_next_creates_the_panel_only_once(main_window):
+    step = _steps()["create_panel"]
+    context = {}
+    before = len(main_window.plot_panels())
+    try:
+        context["create_panel"] = step.perform(main_window, context)
+        assert step.perform(main_window, context) is context["create_panel"]
+        assert len(main_window.plot_panels()) == before + 1
+    finally:
+        main_window.remove_panel(context["create_panel"])
+
+
+def test_steps_name_only_things_the_interface_has(main_window):
+    """Words the tour quotes, checked against the running application."""
+    from SciQLop.components.plotting.ui.catalog_chrome import CATALOG_MODES
+
+    menus = {action.text().replace("&", "") for menu in (main_window.toolsMenu, main_window.helpMenu)
+             for action in menu.actions()}
+    finish = _steps()["finish"].body
+    for quoted, entry in (("Open JupyterLab", "Open JupyterLab"), ("Plugin Store", "Plugin Store"),
+                          ("Guides", "Guides"), ("Take a tour", "Take a tour…")):
+        assert quoted in finish and entry in menus, quoted
+    modes = {label for label, _ in CATALOG_MODES}
+    assert "Edit" in _steps()["edit_events"].body and "Jump" in _steps()["browse_events"].body
+    assert {"Edit", "Jump"} <= modes
 
 
 def test_getting_started_is_registered_once():

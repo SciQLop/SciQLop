@@ -497,7 +497,7 @@ def test_bubble_position_stays_above_a_bottom_bar_when_a_flyout_blocks_its_left_
     assert window.contains(placed)
 
 
-def test_visible_dock_obstacles_keeps_only_open_flyouts_other_than_the_targets_own(qtbot):
+def test_visible_dock_obstacles_keeps_only_open_flyouts(qtbot):
     """Third live report 2026-09-09: the central dock (welcome page or plot
     area) fills the window, so counting it as an obstacle left no clear
     spot for a side-tab target and the card stayed on the flyout."""
@@ -510,7 +510,8 @@ def test_visible_dock_obstacles_keeps_only_open_flyouts_other_than_the_targets_o
 
     panel_dock = _FakeDock(host)
     panel_dock.setGeometry(200, 0, 600, 600)
-    target = QPushButton("target", panel_dock)  # lives inside its own dock
+    panel_dock._auto_hide = False
+    target = QPushButton("target", panel_dock)
 
     products_dock = _FakeDock(host)
     products_dock.setGeometry(0, 0, 200, 600)
@@ -529,7 +530,7 @@ def test_visible_dock_obstacles_keeps_only_open_flyouts_other_than_the_targets_o
         "Welcome": central_dock,
     })
 
-    obstacles = _visible_dock_obstacles(host, target)
+    obstacles = _visible_dock_obstacles(host)
 
     assert obstacles == [QRect(products_dock.mapTo(host, products_dock.rect().topLeft()),
                                 products_dock.size())]
@@ -539,7 +540,7 @@ def test_visible_dock_obstacles_is_empty_without_a_dock_manager(qtbot):
     from SciQLop.components.onboarding.ui.coach_mark import _visible_dock_obstacles
     host, target = _host(qtbot)
 
-    assert _visible_dock_obstacles(host, target) == []
+    assert _visible_dock_obstacles(host) == []
 
 
 def test_bubble_avoids_a_currently_open_side_dock_next_to_a_near_full_window_target(qtbot):
@@ -552,7 +553,7 @@ def test_bubble_avoids_a_currently_open_side_dock_next_to_a_near_full_window_tar
     products_dock = _FakeDock(host)
     products_dock.setGeometry(560, 0, 440, 600)
     products_dock.show()
-    host.dock_manager = _FakeDockManager({"Products": products_dock, "Panel": target})
+    host.dock_manager = _FakeDockManager({"Products": products_dock})
     mark = _mark(qtbot, host)
 
     mark.show_step(target, "Add more data", "Body text")
@@ -590,3 +591,60 @@ def test_resizing_the_target_repaints_the_spotlight(qtbot):
 
     assert mark.update_calls > calls_before_resize, \
         "the overlay must repaint itself when its target's geometry changes"
+
+
+def _alpha_at(mark, widget):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QImage
+    image = QImage(mark.size(), QImage.Format.Format_ARGB32)
+    image.fill(0)
+    mark.render(image, QPoint(0, 0), renderFlags=QWidget.RenderFlag(0))
+    return image.pixelColor(widget.mapTo(mark.parentWidget(), widget.rect().center())).alpha()
+
+
+def test_the_dimming_leaves_every_lit_widget_clear(qtbot):
+    from SciQLop.components.onboarding.ui.coach_mark import CoachMark
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.resize(1000, 700)
+    target, other, dark = QPushButton("target", host), QPushButton("other", host), QPushButton("dark", host)
+    for button, x in ((target, 20), (other, 500), (dark, 800)):
+        button.setGeometry(x, 600, 100, 40)
+    host.show()
+    mark = CoachMark(host)
+    try:
+        mark.show_step(target, "Title", "Body", also_lit=[other])
+        assert _alpha_at(mark, target) == 0
+        assert _alpha_at(mark, other) == 0
+        assert _alpha_at(mark, dark) > 0
+    finally:
+        mark.dispose()
+
+
+def test_the_card_starts_beside_the_flyout_that_covers_the_left_of_a_large_target(qtbot):
+    """In a panel the top-right corner holds the legend: with the Products pane open the card must
+    take the top-left corner of the part still visible, not jump to the other side."""
+    from PySide6.QtCore import QRect, QSize
+    from SciQLop.components.onboarding.ui.coach_mark import _bubble_position
+
+    window, panel, flyout = QRect(0, 0, 1600, 900), QRect(50, 50, 1540, 840), QRect(50, 50, 300, 800)
+    position = _bubble_position(panel, QSize(320, 180), window, obstacles=[flyout])
+    assert flyout.right() < position.x() < flyout.right() + 40
+    assert position.y() < 100
+
+
+def test_the_card_stays_off_the_flyout_its_own_target_is_in(qtbot):
+    """The card about the catalogue tree covered the event table beside it, in the same pane."""
+    host, _ = _host(qtbot, size=(1400, 800))
+    pane = _FakeDock(host)
+    pane.setGeometry(40, 20, 520, 760)
+    tree = QPushButton("tree", pane)
+    tree.setGeometry(10, 40, 130, 700)
+    pane.show()
+    host.dock_manager = _FakeDockManager({"Catalogs": pane})
+    mark = _mark(qtbot, host)
+
+    mark.show_step(tree, "Where catalogs come from", "Body text")
+
+    assert not mark.bubble.geometry().intersects(pane.geometry())

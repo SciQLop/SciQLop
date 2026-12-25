@@ -3,6 +3,7 @@ from typing import Callable, Any
 
 TargetResolver = Callable[[Any, dict], object | None]
 CompletionResolver = Callable[[Any, dict], object | None]
+StepAction = Callable[[Any, dict], object | None]
 
 
 @dataclass(frozen=True)
@@ -14,13 +15,19 @@ class TourStep:
     a centered tip without spotlight; a step whose target is missing or
     hidden is skipped. `completion(main_window, context)` returns a Signal,
     or a `(Signal, predicate)` pair, whose firing advances the tour and
-    stores the signal's payload in `context[step_id]`. Next always works.
+    stores the signal's payload in `context[step_id]`. Next always works;
+    with `perform(main_window, context)` it also does what the step asks,
+    for a user who only reads, and what that returns goes in the context.
+    `also_lit` resolvers name other widgets to keep clear of the dimming,
+    such as the panel a product is dragged onto.
     """
     step_id: str
     title: str
     body: str
     resolver: TargetResolver | None = None
     completion: CompletionResolver | None = None
+    also_lit: tuple[TargetResolver, ...] = ()
+    perform: StepAction | None = None
 
 
 @dataclass(frozen=True)

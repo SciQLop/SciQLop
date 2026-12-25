@@ -41,12 +41,12 @@ def test_find_index_by_path_case_insensitive():
     assert result is not None and result._name == "mms"
 
 
-def test_example_product_path_matches_the_speasy_rooted_ace_mfi_node():
-    from SciQLop.components.onboarding.backend.targets import find_index_by_path, EXAMPLE_PRODUCT_PATH
-    model = _fake_model({"speasy": {"amda": {"Parameters": {"ACE": {"MFI": {
-        "final / prelim": {"b_gse": {}}}}}}}})
-    result = find_index_by_path(model, EXAMPLE_PRODUCT_PATH)
-    assert result is not None and result._name == "b_gse"
+def test_example_product_paths_match_the_nodes_amda_has():
+    from SciQLop.components.onboarding.backend.targets import find_index_by_path, FIRST_PRODUCT_PATH, SECOND_PRODUCT_PATH
+    model = _fake_model({"speasy": {"amda": {"Parameters": {"ACE": {
+        "MFI": {"final / prelim": {"b_gse": {}}}, "SWEPAM": {"sw : prelim": {"density": {}}}}}}}})
+    assert find_index_by_path(model, FIRST_PRODUCT_PATH)._name == "b_gse"
+    assert find_index_by_path(model, SECOND_PRODUCT_PATH)._name == "density"
 
 
 from .fixtures import *
@@ -58,14 +58,14 @@ def test_resolve_add_panel_button_returns_the_welcome_areas_button(main_window):
     assert isinstance(resolve_add_panel_button(main_window, {}), QToolButton)
 
 
-def test_resolve_example_product_returns_the_row_when_present(main_window, qtbot):
-    from SciQLop.components.onboarding.backend.targets import resolve_example_product
+def test_resolve_second_product_returns_the_row_when_present(main_window, qtbot):
+    from SciQLop.components.onboarding.backend.targets import resolve_second_product
     from PySide6.QtWidgets import QTreeView
     dw = main_window.dock_manager.findDockWidget("Products")
     dw.toggleView(True)
     qtbot.waitUntil(dw.isVisible, timeout=1000)
     qtbot.wait(100)
-    target = resolve_example_product(main_window, {})
+    target = resolve_second_product(main_window, {})
     if isinstance(target, tuple):
         tree, rect = target
         assert isinstance(tree, QTreeView) and rect.isValid()
@@ -73,11 +73,11 @@ def test_resolve_example_product_returns_the_row_when_present(main_window, qtbot
         assert isinstance(target, QTreeView)
 
 
-def test_resolve_example_product_falls_back_to_the_whole_tree(main_window, monkeypatch):
+def test_resolve_second_product_falls_back_to_the_whole_tree(main_window, monkeypatch):
     from SciQLop.components.onboarding.backend import targets
     from PySide6.QtWidgets import QTreeView
-    monkeypatch.setattr(targets, "EXAMPLE_PRODUCT_PATH", ["speasy", "no", "such", "product"])
-    assert isinstance(targets.resolve_example_product(main_window, {}), QTreeView)
+    monkeypatch.setattr(targets, "SECOND_PRODUCT_PATH", ["speasy", "no", "such", "product"])
+    assert isinstance(targets.resolve_second_product(main_window, {}), QTreeView)
 
 
 def test_in_dock_opens_a_closed_side_dock_before_resolving(main_window, qtbot):
@@ -114,9 +114,9 @@ def test_panel_targets_resolve_the_search_box_chrome_and_catalog_controls(main_w
     panel = main_window.new_plot_panel()
     context = {"create_panel": panel}
     try:
-        assert isinstance(targets.resolve_search_box(main_window, context), QLineEdit)
-        chrome = targets.resolve_panel_chrome(main_window, context)
-        assert chrome is panel.parentWidget().chrome_row
+        assert targets.resolve_search_overlay(main_window, context) is panel.search_overlay
+        chrome = targets.resolve_panel_with_its_bar(main_window, context)
+        assert chrome is panel.parentWidget()
         assert targets.resolve_catalog_chrome(main_window, context) is panel.parentWidget().catalog_chrome
     finally:
         main_window.remove_panel(panel)
@@ -124,8 +124,8 @@ def test_panel_targets_resolve_the_search_box_chrome_and_catalog_controls(main_w
 
 def test_panel_targets_are_none_without_a_panel(main_window):
     from SciQLop.components.onboarding.backend import targets
-    assert targets.resolve_search_box(main_window, {}) is None
-    assert targets.resolve_panel_chrome(main_window, {}) is None
+    assert targets.resolve_search_overlay(main_window, {}) is None
+    assert targets.resolve_panel_with_its_bar(main_window, {}) is None
     assert targets.resolve_catalog_chrome(main_window, {}) is None
 
 
@@ -137,8 +137,8 @@ def test_panel_targets_survive_a_deleted_panel(main_window, qtbot):
     main_window.remove_panel(panel)
     qtbot.waitUntil(lambda: not shiboken6.isValid(panel), timeout=2000)
     assert targets.resolve_panel_widget(main_window, context) is None
-    assert targets.resolve_search_box(main_window, context) is None
-    assert targets.resolve_panel_chrome(main_window, context) is None
+    assert targets.resolve_search_overlay(main_window, context) is None
+    assert targets.resolve_panel_with_its_bar(main_window, context) is None
 
 
 def test_side_tab_resolver(main_window):
@@ -177,7 +177,7 @@ def test_resolve_search_box_gives_the_box_keyboard_focus(main_window, qtbot):
     panel = main_window.new_plot_panel()
     try:
         qtbot.waitUntil(panel.isVisible, timeout=1000)
-        box = targets.resolve_search_box(main_window, {"create_panel": panel})
-        assert main_window.focusWidget() is box
+        overlay = targets.resolve_search_overlay(main_window, {"create_panel": panel})
+        assert main_window.focusWidget() is overlay.search_box
     finally:
         main_window.remove_panel(panel)

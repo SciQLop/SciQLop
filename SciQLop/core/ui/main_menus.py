@@ -69,7 +69,7 @@ def build_help_menu(window) -> QMenu:
     _add(menu, "Guides", window.show_guides,
          "Guides", "Short animations that each show one manipulation: plotting, catalogs, events.")
     _add(menu, "Take a tour…", window.open_tour_picker,
-         "Take a tour", "Pick a guided walkthrough of a SciQLop feature.")
+         "Take a tour", "A guided walk through SciQLop, in this window.")
     window.shortcutsHelpAction = menu.addAction("Keyboard shortcuts", window.show_shortcuts_help)
     bind_shortcut(window.shortcutsHelpAction, "app.shortcuts_help")
     bind_tooltip(window.shortcutsHelpAction, "app.shortcuts_help",

@@ -4,7 +4,7 @@ from PySide6.QtCore import QObject, QTimer
 from SciQLop.components.onboarding.backend.tour import Tour, TourStep
 from SciQLop.components.onboarding.backend.registry import get_tour
 from SciQLop.components.onboarding.backend.settings import OnboardingSettings
-from SciQLop.components.onboarding.ui.coach_mark import CoachMark
+from SciQLop.components.onboarding.ui.coach_mark import CoachMark, open_side_panes
 from SciQLop.components.sciqlop_logging import getLogger
 
 log = getLogger(__name__)
@@ -71,12 +71,13 @@ class TourController(QObject):
         self._main_window = main_window
         self._tour = tour
         self._coach_mark = CoachMark(main_window)
-        self._coach_mark.next_clicked.connect(self._advance)
+        self._coach_mark.next_clicked.connect(self._on_next)
         self._coach_mark.back_clicked.connect(self._go_back)
         self._coach_mark.skip_requested.connect(self.abort)
         self._coach_mark.target_hidden.connect(self._on_target_hidden)
         self._step_index = 0
         self._context: dict = {}
+        self._panes_open_before = open_side_panes(main_window)
         self._active_signal = None
         self._active_slot = None
         self._finished = False
@@ -105,10 +106,16 @@ class TourController(QObject):
         self._finished = True
         self._detach_coach_mark_signals()
         self._coach_mark.hide()
+        self._close_panes_opened_since_the_start()
         if completed:
             with OnboardingSettings() as s:
                 s.completed_tours[self._tour.id] = True
         self._dispose()
+
+    def _close_panes_opened_since_the_start(self) -> None:
+        for pane in open_side_panes(self._main_window):
+            if pane not in self._panes_open_before:
+                pane.autoHideDockContainer().collapseView(True)
 
     def _dispose(self) -> None:
         coach_mark = self._coach_mark
@@ -124,7 +131,7 @@ class TourController(QObject):
 
     def _detach_coach_mark_signals(self) -> None:
         for signal, slot in (
-                (self._coach_mark.next_clicked, self._advance),
+                (self._coach_mark.next_clicked, self._on_next),
                 (self._coach_mark.back_clicked, self._go_back),
                 (self._coach_mark.skip_requested, self.abort),
                 (self._coach_mark.target_hidden, self._on_target_hidden)):
@@ -158,8 +165,10 @@ class TourController(QObject):
 
     def _show_step(self, step: TourStep, widget, rect) -> None:
         index, count = self._step_index, len(self._tour.steps)
+        also_lit = [resolver(self._main_window, self._context) for resolver in step.also_lit]
         self._coach_mark.show_step(
             widget, step.title, step.body, rect=rect,
+            also_lit=[w for w in also_lit if _is_showable(w)],
             progress=f"{index + 1} / {count}",
             can_go_back=index > 0,
             next_label="Done" if index == count - 1 else "Next")
@@ -193,6 +202,23 @@ class TourController(QObject):
     def _leave_step(self) -> None:
         self._disconnect_active_completion()
         self._coach_mark.hide()
+
+    def _on_next(self) -> None:
+        if not self._moving:
+            self._perform(self._current_step())
+        self._advance()
+
+    def _perform(self, step: TourStep) -> None:
+        if step.perform is None:
+            return
+        try:
+            result = step.perform(self._main_window, self._context)
+        except Exception as error:
+            _log_safely(f"Onboarding step {step.step_id!r}: could not do it for the user: {error}", level="warning")
+            return
+        already_completed = self._moving
+        if result is not None and not already_completed:
+            self._context[step.step_id] = result
 
     def _advance(self) -> None:
         self._move(+1)

@@ -455,3 +455,85 @@ def test_target_destroyed_mid_step_keeps_the_tour_going(qapp, sciqlop_resources,
         controller.abort()
     finally:
         mw.close()
+
+
+def test_next_does_the_steps_action_for_the_user(main_window, qtbot):
+    """Pressing Next on "create a panel" without creating one left the rest of the tour with no
+    panel: every later step was skipped or pointed at nothing."""
+    from SciQLop.components.onboarding.backend.tour import TourStep
+    from SciQLop.components.onboarding.ui.tour_controller import TourController
+
+    tour = _make_tour("t_perform", [
+        TourStep("act", "Act", "body", resolver=lambda mw, ctx: _side_tab(mw), perform=lambda mw, ctx: "made"),
+        _make_step("after", lambda mw, ctx: _side_tab(mw)),
+    ])
+    controller = TourController(main_window, tour)
+    controller.start()
+    try:
+        controller._coach_mark.next_clicked.emit()
+        qtbot.waitUntil(lambda: controller._current_step().step_id == "after", timeout=1000)
+        assert controller._context["act"] == "made"
+    finally:
+        controller.abort()
+
+
+def test_an_action_that_completes_the_step_by_itself_moves_one_step_only(main_window, qtbot):
+    from SciQLop.components.onboarding.backend.tour import TourStep
+    from SciQLop.components.onboarding.ui.tour_controller import TourController
+
+    emitter = _Emitter()
+    tour = _make_tour("t_perform_signal", [
+        TourStep("act", "Act", "body", resolver=lambda mw, ctx: _side_tab(mw),
+                 completion=lambda mw, ctx: emitter.fired, perform=lambda mw, ctx: emitter.fired.emit("panel")),
+        _make_step("second", lambda mw, ctx: _side_tab(mw)),
+        _make_step("third", lambda mw, ctx: _side_tab(mw)),
+    ])
+    controller = TourController(main_window, tour)
+    controller.start()
+    try:
+        controller._coach_mark.next_clicked.emit()
+        qtbot.waitUntil(lambda: controller._coach_mark.isVisible(), timeout=1000)
+        assert controller._current_step().step_id == "second"
+        assert controller._context["act"] == "panel"
+    finally:
+        controller.abort()
+
+
+def test_an_action_that_fails_does_not_block_next(main_window, qtbot):
+    from SciQLop.components.onboarding.backend.tour import TourStep
+    from SciQLop.components.onboarding.ui.tour_controller import TourController
+
+    def _fail(mw, ctx):
+        raise RuntimeError("no network")
+
+    tour = _make_tour("t_perform_fail", [
+        TourStep("act", "Act", "body", resolver=lambda mw, ctx: _side_tab(mw), perform=_fail),
+        _make_step("after", lambda mw, ctx: _side_tab(mw)),
+    ])
+    controller = TourController(main_window, tour)
+    controller.start()
+    try:
+        controller._coach_mark.next_clicked.emit()
+        qtbot.waitUntil(lambda: controller._current_step().step_id == "after", timeout=1000)
+    finally:
+        controller.abort()
+
+
+def test_a_step_lights_the_other_widgets_it_talks_about(main_window, qtbot):
+    """"Drag this onto your panel" kept the panel in the dark: both ends of the gesture are lit."""
+    from SciQLop.components.onboarding.backend.tour import TourStep
+    from SciQLop.components.onboarding.ui.tour_controller import TourController
+
+    other = QPushButton("other end", main_window)
+    other.show()
+    tour = _make_tour("t_also", [
+        TourStep("both", "Both", "body", resolver=lambda mw, ctx: _side_tab(mw),
+                 also_lit=(lambda mw, ctx: other, lambda mw, ctx: None)),
+    ])
+    controller = TourController(main_window, tour)
+    controller.start()
+    try:
+        assert controller._coach_mark.also_lit == [other]
+    finally:
+        controller.abort()
+        other.deleteLater()

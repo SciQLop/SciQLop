@@ -1,5 +1,5 @@
 from SciQLop.components.onboarding.backend.tour import Tour, TourStep
-from SciQLop.components.onboarding.backend import targets, completions
+from SciQLop.components.onboarding.backend import actions, completions, targets
 from SciQLop.components.shortcuts import shortcut_text
 from SciQLop.core.ui.shortcuts import modifier_key_name
 
@@ -7,7 +7,7 @@ GETTING_STARTED = Tour(
     id="getting_started",
     title="Getting Started",
     description=(
-        "A two-minute walk through SciQLop: plot real data, navigate it, "
+        "A short walk through SciQLop: plot real data, navigate it, "
         "label events, and find the tools around them."
     ),
     steps=[
@@ -15,98 +15,92 @@ GETTING_STARTED = Tour(
             step_id="welcome",
             title="Welcome to SciQLop",
             body=(
-                "This short tour shows how to plot real data, navigate it, "
-                "label time intervals and find the tools around them. Use "
-                "Next to move on, Escape to leave, and Help → Take a tour "
-                "to replay it later."
+                "This short tour plots real data, moves through it, labels an "
+                "event and shows the tools around them. Try each step in the "
+                "window, or just press Next. Escape leaves the tour; Help → "
+                "Take a tour starts it again."
             ),
         ),
         TourStep(
             step_id="create_panel",
             title="Create a plot panel",
             body=(
-                "Plots live in panels, and every plot in a panel shares the "
-                "same time axis. Click + to create your first panel."
+                "Plots live in panels, and every plot of a panel shares the "
+                "same time axis. Click the chart icon with a + to create your "
+                "first panel, or press Next to have it created."
             ),
             resolver=targets.resolve_add_panel_button,
             completion=completions.panel_created,
+            perform=actions.create_panel,
         ),
         TourStep(
             step_id="search_products",
             title="Search for data",
             body=(
-                "An empty panel offers a search box: type a mission, "
-                "instrument or parameter (ACE MFI, MMS FGM…) and pick a "
-                "result to plot it, or move on to browse the full catalog. "
-                "A Speasy proxy plot link pasted here rebuilds its panel."
+                "Type a mission, instrument or parameter, then click a result "
+                "to plot it. Try ACE MFI final and pick b_gse: the magnetic "
+                "field measured by ACE. Or press Next to have it plotted."
             ),
-            resolver=targets.resolve_search_box,
+            resolver=targets.skip_when_plotted(targets.resolve_search_overlay),
             completion=completions.plot_settled_in("create_panel"),
+            perform=actions.plot_first_product,
+        ),
+        TourStep(
+            step_id="navigate",
+            title="Move through time",
+            body=(
+                "Scroll or drag on a plot to move in time, "
+                f"{modifier_key_name()}+scroll to zoom. The bar under the panel "
+                "sets an exact start and duration; Zoom limit is the longest "
+                "range you can zoom out to. When a product has no data at "
+                "these dates, the plot offers to go to its first or last data."
+            ),
+            resolver=targets.resolve_panel_with_its_bar,
         ),
         TourStep(
             step_id="open_products",
             title="Browse every product",
             body=(
-                "The Products browser lists every data provider — AMDA, "
-                "CDAWeb, CSA, SSCWeb and more — organized by mission and "
-                "instrument. Hover or click the icon to open it."
+                "Products lists everything you can plot. Under speasy are the "
+                "data centres (AMDA, CDAWeb, CSA…), sorted by mission and "
+                "instrument. Hover or click the icon to open it; the pin keeps "
+                "a pane open."
             ),
             resolver=targets.unless_dock_visible(
                 "Products", targets.side_tab_resolver("Products")),
             completion=completions.dock_visible("Products"),
         ),
         TourStep(
-            step_id="plot_product",
-            title="Plot a product",
-            body=(
-                "Drag a product onto your empty panel to plot it — ACE's "
-                "magnetic field, highlighted here, is a good first pick. The "
-                "search box above the tree filters the whole catalog."
-            ),
-            resolver=targets.skip_when_plotted(
-                targets.in_dock("Products", targets.resolve_example_product)),
-            completion=completions.plot_settled_in("create_panel"),
-        ),
-        TourStep(
             step_id="add_more_data",
             title="Add more data",
             body=(
-                "Drop another product in the middle of a plot to overlay it, "
-                "or near the top or bottom edge (a blue highlight appears) to "
-                "stack it as a new plot. Right-clicking a product offers the "
-                "same choices without dragging."
+                "Drag a product onto the panel, such as the ACE solar wind "
+                "density highlighted here. Drop it in the middle of a plot to "
+                "overlay it, or near the top or bottom edge, where a blue area "
+                "opens, for a new plot. Right-clicking a product offers the "
+                "same choices."
             ),
-            resolver=targets.resolve_panel_widget,
-        ),
-        TourStep(
-            step_id="navigate",
-            title="Navigate in time",
-            body=(
-                "Scroll or drag on a plot to move through time and "
-                f"{modifier_key_name()}+scroll to zoom; every plot in the panel "
-                "follows. Down here you can set an exact start time and "
-                "duration, step with the arrows, and toggle the crosshair "
-                f"read-out ({shortcut_text('panel.toggle_crosshair')})."
-            ),
-            resolver=targets.resolve_panel_chrome,
+            resolver=targets.in_dock("Products", targets.resolve_second_product),
+            also_lit=(targets.resolve_panel_widget,),
         ),
         TourStep(
             step_id="properties",
-            title="Tweak a plot",
+            title="Change the look, save the result",
             body=(
-                "Click a plot or a curve, then hover the Properties icon to "
-                "open the inspector and change its color, line style, "
-                "markers and more. There, Delete removes the selected curve "
-                "or plot, and dragging a plot up or down reorders the panel."
+                "Right-click a plot. Properties has the colours of its curves "
+                "and its axes, Export saves an image or the Python code, and "
+                "Panel templates keeps the layout for another day. The "
+                "Properties icon, on the left edge, lists the whole panel."
             ),
-            resolver=targets.side_tab_resolver("Properties"),
+            resolver=targets.resolve_panel_widget,
+            also_lit=(targets.side_tab_resolver("Properties"),),
         ),
         TourStep(
             step_id="open_catalogs",
             title="Label time intervals",
             body=(
                 "Catalogs are lists of time intervals — events — with their "
-                "own attributes. Click to open Catalogs."
+                "own attributes. Hover or click the icon to open Catalogs."
             ),
             resolver=targets.unless_dock_visible(
                 "Catalogs", targets.side_tab_resolver("Catalogs")),
@@ -116,42 +110,42 @@ GETTING_STARTED = Tour(
             step_id="catalog_sources",
             title="Where catalogs come from",
             body=(
-                "'My catalogues' holds your own catalogs: right-click it to "
-                "create one. 'Shared' has the projects you share with "
-                "collaborators, once signed in. 'Reference' has read-only "
-                "lists: public catalogues, AMDA, plugins."
-            ),
-            resolver=targets.in_dock("Catalogs", targets.resolve_catalog_tree),
-        ),
-        TourStep(
-            step_id="overlay_catalog",
-            title="Show events on a plot",
-            body=(
-                "Drag a catalog onto a plot to overlay its events, or "
-                "right-click the panel → Catalogs. Select a catalog here to "
-                "see its events in the table below and edit them in place."
+                "'My catalogues' holds your own: double-click 'New catalogue…' "
+                "to make one. 'Shared' has the projects you share with other "
+                "people, once signed in. 'Reference' has read-only lists, "
+                "such as the ones published on AMDA."
             ),
             resolver=targets.in_dock("Catalogs", targets.resolve_catalog_tree),
         ),
         TourStep(
             step_id="edit_events",
-            title="Create and jump to events",
+            title="Create an event",
             body=(
-                "Switch this panel to Edit mode "
-                f"({shortcut_text('panel.cycle_catalog_mode')} cycles modes), "
-                "then Shift+click on a plot to start a new event and click "
-                "again to finish it. Jump mode moves the panel to whichever "
-                "event you pick in the table."
+                "Set Catalog mode to Edit, then click New catalog… and name "
+                "it. Now Shift+click on a plot where the event starts, and "
+                "click again where it ends. Drag its edges to adjust it."
             ),
             resolver=targets.resolve_catalog_chrome,
+            also_lit=(targets.resolve_panel_widget,),
+        ),
+        TourStep(
+            step_id="browse_events",
+            title="Go from event to event",
+            body=(
+                "Select a catalog to list its events. With Catalog mode on "
+                "Jump, the panel goes to the event you pick in the list. Drag "
+                "a catalog onto a plot to show its events there."
+            ),
+            resolver=targets.in_dock("Catalogs", targets.resolve_catalogs_browser),
+            also_lit=(targets.resolve_panel_with_its_bar,),
         ),
         TourStep(
             step_id="settings",
             title="Make it yours",
             body=(
-                "Themes, plot defaults, plugins and workspaces all live in "
-                "Settings: hover the icon to open it. Appearance changes "
-                "apply instantly."
+                "Colour theme, keyboard shortcuts, plugins and workspaces are "
+                "in Settings: hover or click the icon to open it. A new theme "
+                "applies at once."
             ),
             resolver=targets.side_tab_resolver("Settings"),
         ),
@@ -159,11 +153,11 @@ GETTING_STARTED = Tour(
             step_id="finish",
             title="You're all set",
             body=(
-                f"{shortcut_text('app.command_palette')} opens the command palette: "
-                "every action, searchable. Tools → Open JupyterLab lets you "
-                "drive this very session from Python, and the Plugin Store "
-                "adds data sources and tools. Replay this tour anytime from "
-                "Help → Take a tour."
+                f"{shortcut_text('app.command_palette')} finds any action by "
+                "name. Tools → Open JupyterLab drives this very session from "
+                "Python, and Tools → Plugin Store adds data sources and tools. "
+                "Help → Guides shows each gesture as a short animation; Help → "
+                "Take a tour replays this one."
             ),
         ),
     ],
