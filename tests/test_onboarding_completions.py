@@ -111,3 +111,23 @@ def test_plot_settled_in_waits_for_the_list_to_stop_churning(qtbot):
 
     waiter._timer.timeout.emit()
     assert received == [real_plot], "settled: the last real plot completes the step"
+
+
+def test_only_a_catalog_that_takes_events_completes_the_step_that_shows_one(main_window):
+    """The next step creates an event: a read-only catalog on the panel does not make that possible."""
+    from SciQLop.components.catalogs.backend.dummy_provider import DummyProvider
+    from SciQLop.components.onboarding.backend.completions import editable_catalog_added
+
+    read_only = DummyProvider(num_catalogs=1, events_per_catalog=0, name="TourReadOnly")
+    read_only.capabilities = lambda catalog=None: set()
+    editable = DummyProvider(num_catalogs=1, events_per_catalog=0, name="TourEditable")
+    panel = main_window.new_plot_panel()
+    try:
+        signal, accepts = editable_catalog_added("create_panel")(main_window, {"create_panel": panel})
+        seen = []
+        signal.connect(lambda catalog: seen.append((catalog.provider.name, accepts(catalog))))
+        for provider in (read_only, editable):
+            panel.catalog_manager.add_catalog(provider.catalogs()[0])
+        assert seen == [("TourReadOnly", False), ("TourEditable", True)]
+    finally:
+        main_window.remove_panel(panel)

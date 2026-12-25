@@ -64,3 +64,13 @@ def plot_settled_in(context_key):
             return None
         return _PlotListSettled(panel, parent=panel).ready
     return _completion
+
+
+def editable_catalog_added(context_key):
+    def _completion(main_window, context):
+        panel = context.get(context_key)
+        if panel is None:
+            return None
+        manager = panel.catalog_manager
+        return manager.catalog_added, (lambda catalog: catalog in manager.editable_catalogs())
+    return _completion

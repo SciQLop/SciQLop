@@ -3,7 +3,7 @@ from .fixtures import *
 STEP_IDS = [
     "welcome", "create_panel", "search_products", "navigate", "open_products",
     "add_more_data", "properties",
-    "open_catalogs", "catalog_sources", "edit_events", "browse_events",
+    "open_catalogs", "catalog_sources", "show_catalog", "edit_events", "browse_events",
     "settings", "finish",
 ]
 
@@ -28,7 +28,7 @@ def test_intro_and_outro_are_centered_tips_without_target():
 
 def test_action_steps_auto_advance_and_tips_do_not():
     by_id = _steps()
-    action_steps = {"create_panel", "search_products", "open_products", "open_catalogs"}
+    action_steps = {"create_panel", "search_products", "open_products", "open_catalogs", "show_catalog"}
     for step_id, step in by_id.items():
         assert (step.completion is not None) == (step_id in action_steps), step_id
 

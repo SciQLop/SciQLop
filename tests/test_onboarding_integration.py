@@ -68,6 +68,8 @@ def test_getting_started_walks_end_to_end_headless(main_window, qtbot):
         _open_dock(main_window, "Catalogs")
         at("catalog_sources")
         next_()
+        at("show_catalog")
+        next_()
         at("edit_events")
         next_()
         at("browse_events")
@@ -279,3 +281,37 @@ def test_a_pane_open_before_the_tour_stays_open_after_it(main_window, qtbot):
         assert settings.isVisible() and not products.isVisible()
     finally:
         _close_side_docks(main_window)
+
+
+def test_a_catalog_dragged_onto_the_panel_at_its_step_can_receive_the_event(main_window, qtbot):
+    """Live report: the tour said to make a catalog, then to create an event, and never to put the
+    catalog on the panel. The event step then had nothing to add events to."""
+    from SciQLop.components.catalogs.backend.dummy_provider import DummyProvider
+    from SciQLop.components.onboarding.backend.registry import register_builtin_tours
+    from SciQLop.components.onboarding.ui.tour_controller import run_tour
+
+    register_builtin_tours()
+    _close_side_docks(main_window)
+    provider = DummyProvider(num_catalogs=1, events_per_catalog=0, name="TourProv")
+    controller = run_tour(main_window, "getting_started")
+    try:
+        while controller._current_step().step_id != "show_catalog":
+            step = controller._current_step().step_id
+            _at(controller, qtbot, step)
+            controller._coach_mark.next_clicked.emit()
+            qtbot.waitUntil(lambda: controller._current_step().step_id != step, timeout=3000)
+        _at(controller, qtbot, "show_catalog")
+        panel = main_window.plot_panel(main_window.plot_panels()[0])
+        panel.catalog_manager.add_catalog(provider.catalogs()[0])
+        _at(controller, qtbot, "edit_events")
+        chrome = panel.parentWidget().catalog_chrome
+        chrome.cycle_mode(), chrome.cycle_mode()
+        assert chrome.mode == "edit" and chrome.selected_target() == provider.catalogs()[0].uuid
+        controller._coach_mark.back_clicked.emit()
+        _at(controller, qtbot, "catalog_sources")
+    finally:
+        if shiboken6.isValid(controller):
+            controller.abort()
+        _close_side_docks(main_window)
+        for name in main_window.plot_panels():
+            main_window.remove_panel(main_window.plot_panel(name))

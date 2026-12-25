@@ -269,7 +269,8 @@ class PanelCatalogManager(QObject):
             current = existing
         return current
 
-    def _editable_catalogs(self) -> list[Catalog]:
+    def editable_catalogs(self) -> list[Catalog]:
+        """The panel's catalogs that new events can be added to."""
         result = []
         for overlay in self._overlays.values():
             cat = overlay.catalog
@@ -322,7 +323,7 @@ class PanelCatalogManager(QObject):
         if self._mode != InteractionMode.EDIT:
             chrome.clear_targets()
             return
-        editable = self._editable_catalogs()
+        editable = self.editable_catalogs()
         chrome.set_targets([(c.name, c.uuid) for c in editable])
 
     def _apply_span_creation_state(self) -> None:

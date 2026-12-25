@@ -111,19 +111,34 @@ GETTING_STARTED = Tour(
             title="Where catalogs come from",
             body=(
                 "'My catalogues' holds your own: double-click 'New catalogue…' "
-                "to make one. 'Shared' has the projects you share with other "
+                "and name it to make one. 'Shared' has the projects you share with other "
                 "people, once signed in. 'Reference' has read-only lists, "
                 "such as the ones published on AMDA."
             ),
             resolver=targets.in_dock("Catalogs", targets.resolve_catalog_tree),
         ),
         TourStep(
+            step_id="show_catalog",
+            title="Show the catalog on the panel",
+            body=(
+                "Drag your catalog from the list onto the panel. Its events "
+                "show on the plots, and new ones can be added to it. A new "
+                "catalog is empty, so the plots don't change yet. Any other "
+                "catalog is shown the same way."
+            ),
+            resolver=targets.skip_when_events_can_be_added(
+                targets.in_dock("Catalogs", targets.resolve_catalog_tree)),
+            completion=completions.editable_catalog_added("create_panel"),
+            also_lit=(targets.resolve_panel_widget,),
+        ),
+        TourStep(
             step_id="edit_events",
             title="Create an event",
             body=(
-                "Set Catalog mode to Edit, then click New catalog… and name "
-                "it. Now Shift+click on a plot where the event starts, and "
-                "click again where it ends. Drag its edges to adjust it."
+                "Set Catalog mode to Edit. 'Add to' names the catalog that "
+                "gets the event; if there is none, New catalog… makes one on "
+                "this panel. Shift+click on a plot where the event starts, "
+                "then click where it ends. Drag its edges to adjust it."
             ),
             resolver=targets.resolve_catalog_chrome,
             also_lit=(targets.resolve_panel_widget,),
@@ -133,8 +148,7 @@ GETTING_STARTED = Tour(
             title="Go from event to event",
             body=(
                 "Select a catalog to list its events. With Catalog mode on "
-                "Jump, the panel goes to the event you pick in the list. Drag "
-                "a catalog onto a plot to show its events there."
+                "Jump, the panel goes to the event you pick in the list."
             ),
             resolver=targets.in_dock("Catalogs", targets.resolve_catalogs_browser),
             also_lit=(targets.resolve_panel_with_its_bar,),

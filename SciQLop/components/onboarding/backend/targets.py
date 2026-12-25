@@ -101,6 +101,16 @@ def skip_when_plotted(resolver):
     return _resolver
 
 
+def skip_when_events_can_be_added(resolver):
+    """Skip the "put a catalog on the panel" step once the panel has one that takes events."""
+    def _resolver(main_window, context):
+        panel = _live(context.get("create_panel"))
+        if panel is not None and panel.catalog_manager.editable_catalogs():
+            return None
+        return resolver(main_window, context)
+    return _resolver
+
+
 def resolve_second_product(main_window, context):
     """The row of the second example product inside the tree, or the whole tree when
     that product isn't in the inventory (offline, provider disabled)."""
