@@ -18,15 +18,20 @@ from SciQLopPlots import (
 import SciQLop.components.products.sidebar_smart_search as mod
 
 
+# A search reads every product of the shared main window, and so does each other open view when a product
+# is added: 4 s on one free core, several times that on a CI machine that runs three groups of tests.
+_SEARCH_TIMEOUT = 60000
+
+
 def _type(qtbot, view, text):
     """Types in the query bar, and waits until the view has told its listeners (it does so a little later)."""
-    with qtbot.waitSignal(view.free_text_query_changed, timeout=10000):
+    with qtbot.waitSignal(view.free_text_query_changed, timeout=_SEARCH_TIMEOUT):
         view.findChild(QTextEdit).setPlainText(text)
 
 
 def _wait_until_scored(qtbot, view):
     """The search runs in a background thread, which can start late: keep the fake search in place until then."""
-    qtbot.waitUntil(lambda: view.score_merge_strategy() == ScoreMergeStrategy.Override, timeout=10000)
+    qtbot.waitUntil(lambda: view.score_merge_strategy() == ScoreMergeStrategy.Override, timeout=_SEARCH_TIMEOUT)
 
 
 def _list_view_model(view):
@@ -47,11 +52,8 @@ def _listed(view):
 
 
 def _wait_until_visible(qtbot, view, name):
-    """The flat filter model rebuilds incrementally; with the shared main
-    window's real product inventory loaded, a fixed number of event-loop
-    pumps is not enough for a synthetic leaf to show up. Search for a rare word:
-    a common one takes over 10 s on a busy CI machine."""
-    qtbot.waitUntil(lambda: name in _listed(view), timeout=10000)
+    """The list fills little by little. Search for a rare word: a common one keeps it filling much longer."""
+    qtbot.waitUntil(lambda: name in _listed(view), timeout=_SEARCH_TIMEOUT)
 
 
 def _wait_until_filtered(qtbot, view, shown, hidden):
@@ -59,7 +61,7 @@ def _wait_until_filtered(qtbot, view, shown, hidden):
     def filtered():
         names = _listed(view)
         return shown in names and hidden not in names
-    qtbot.waitUntil(filtered, timeout=10000)
+    qtbot.waitUntil(filtered, timeout=_SEARCH_TIMEOUT)
 
 
 class TestSidebarSmartSearchWiring:
@@ -257,7 +259,7 @@ class TestSidebarSmartSearchWiring:
             assert "abc_good" not in _visible_names(listed)  # still filling
             queued[0].run()
         try:
-            qtbot.waitUntil(lambda: _visible_names(listed) == ["abc_good"], timeout=10000)
+            qtbot.waitUntil(lambda: _visible_names(listed) == ["abc_good"], timeout=_SEARCH_TIMEOUT)
         finally:
             model.remove_node(root.path())
 
