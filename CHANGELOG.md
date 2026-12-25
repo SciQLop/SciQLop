@@ -109,6 +109,10 @@
 
 ### Agent chat
 
+- **Undo what the agent did to your plots.** An answer that changed a panel says so ("Changed Panel0") and has an Undo button. It takes back exactly what the agent did: plots and curves added, removed or moved, the time range, log axes, new panels. What you did since stays. A plot whose data came from Python can't come back, and the chat says so.
+- **Drag things into the chat**: products or folders of the products tree, events, catalogues, files. Each becomes a name such as `@b_gse`, and the agent is told exactly what it is. A text or an image can also be dropped on the conversation, not only in the box.
+- **Times and products in an answer are links.** A click on "2015-10-16 13:00–13:10" shows it in the plot panel you used last. A click on a product offers where to plot it.
+- **"Ask the assistant…"** in the right-click menu of a plot, an event, a catalogue or a product names it in the chat. You write the question. The command palette has it too.
 - **Run the code of an answer where you read it.** Each block of code has Copy. Python code also has Run, which runs it in SciQLop's Python session and shows its output and figures under the block (press Stop to end it), and To notebook, which adds it to a notebook of the workspace. A notebook open in JupyterLab keeps the changes you didn't save.
 - An empty conversation offers up to four things to ask, from what is on screen. A click puts the text in the box, it isn't sent.
 - Fixed: Python code with `await` always failed when an agent ran it.

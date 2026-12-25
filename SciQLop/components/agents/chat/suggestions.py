@@ -51,6 +51,16 @@ def _relative_files(root: str) -> Iterable[str]:
                     for name in sorted(names) if not name.startswith("."))
 
 
+def dropped_file(path: str) -> Suggestion:
+    root = os.path.realpath(current_workspace_dir())
+    path = os.path.realpath(path)
+    relative = os.path.relpath(path, root) if os.path.splitdrive(path)[0] == os.path.splitdrive(root)[0] else ".."
+    if relative.split(os.sep)[0] != "..":
+        return file_suggestion(relative.replace(os.sep, "/"))
+    return Suggestion(_mark("@", os.path.basename(path)), f"the file {quoted(path)}, outside the workspace", "file",
+                      os.path.dirname(path))
+
+
 def file_suggestion(path: str) -> Suggestion:
     folder, _, name = path.rpartition("/")
     return Suggestion(_mark("@", name), f"the file {quoted(path)} of the workspace", "file", folder)
@@ -69,15 +79,19 @@ def catalogue_paths() -> List[str]:
     return catalogs.list()
 
 
-def _catalogue_suggestion(path: str) -> Suggestion:
+def catalogue_suggestion(path: str) -> Suggestion:
     *folders, name = path.split("//")
     return Suggestion(_mark("@", name), f"the catalogue {quoted(path)}: catalogs.get({quoted(path)})", "catalogue",
                       " / ".join(folders))
 
 
 def product_suggestion(path: List[str]) -> Suggestion:
+    from SciQLopPlots import ProductsModel, ProductsModelNodeType
     parts = path[1:] if path[0] == "root" else path
-    return Suggestion(_mark("@", parts[-1]), f"the product {quoted('//'.join(parts))}", "product", " / ".join(parts[:-1]))
+    node, name = ProductsModel.node(path), quoted("//".join(parts))
+    is_folder = node is not None and node.node_type() != ProductsModelNodeType.PARAMETER
+    return Suggestion(_mark("@", parts[-1]), f"the folder {name} of the products tree" if is_folder else f"the product {name}",
+                      "product", " / ".join(parts[:-1]))
 
 
 def _parameters(paths: Iterable[List[str]]) -> List[List[str]]:
@@ -109,25 +123,38 @@ def _short_interval(start: datetime, stop: datetime) -> str:
     return f"{start:%Y-%m-%d %H:%M:%S} – {stop:{'%H:%M:%S' if same_day else '%Y-%m-%d %H:%M:%S'}}"
 
 
-def _panel_suggestion(name: str, is_current: bool) -> Suggestion:
+def time_range_suggestion(start: datetime, stop: datetime, panel: str = "") -> Suggestion:
+    where = f"the time range on screen in {quoted(panel)}" if panel else "the time range"
+    return Suggestion(f"#{_short_interval(start, stop)}", f"{where}: {_iso(start)} to {_iso(stop)}", "time range",
+                      f"on screen in {panel}" if panel else "")
+
+
+def event_suggestion(start: datetime, stop: datetime, catalogue: str, uuid: str) -> Suggestion:
+    return Suggestion(f"#event {start:%Y-%m-%d %H:%M:%S}",
+                      f"the event from {_iso(start)} to {_iso(stop)} of the catalogue {quoted(catalogue)} "
+                      f"(uuid {quoted(uuid)})", "event", f"selected, in {catalogue}")
+
+
+def panel_suggestion(name: str, is_current: bool = False) -> Suggestion:
     return Suggestion(_mark("#", name), f"the plot panel named {quoted(name)}", "panel", "current panel" if is_current else "")
+
+
+def plot_suggestion(panel: str, index: int, curves: List[str]) -> Suggestion:
+    name = ", ".join(curves) or f"plot {index + 1}"
+    shown = f", which shows {', '.join(map(quoted, curves))}" if curves else ""
+    return Suggestion(f"{_mark('#', name)} in {one_line(panel)}",
+                      f"the plot at index {index} of the plot panel named {quoted(panel)}{shown}", "plot", panel)
 
 
 def screen_suggestions(on_screen: Screen) -> List[Suggestion]:
     current, found = on_screen.current, []
     if current:
-        found.append(_panel_suggestion(current, True))
+        found.append(panel_suggestion(current, True))
     if current and on_screen.time_range:
-        start, stop = on_screen.time_range
-        found.append(Suggestion(f"#{_short_interval(start, stop)}",
-                                f"the time range on screen in {quoted(current)}: {_iso(start)} to {_iso(stop)}",
-                                "time range", f"on screen in {current}"))
+        found.append(time_range_suggestion(*on_screen.time_range, current))
     if on_screen.event:
-        start, stop, catalogue, uuid = on_screen.event
-        found.append(Suggestion(f"#event {start:%Y-%m-%d %H:%M:%S}",
-                                f"the event from {_iso(start)} to {_iso(stop)} of the catalogue {quoted(catalogue)} "
-                                f"(uuid {quoted(uuid)})", "event", f"selected, in {catalogue}"))
-    found += [_panel_suggestion(name, False) for name in on_screen.panels if name != current]
+        found.append(event_suggestion(*on_screen.event))
+    found += [panel_suggestion(name, False) for name in on_screen.panels if name != current]
     return found + [Suggestion(f"#{name}", f"the variable `{name}` of the Python session ({summary})", "variable", summary)
                     for name, summary in on_screen.variables.items()]
 
@@ -214,7 +241,7 @@ class Suggestions(QObject):
             return self._commands
         if trigger == "#":
             return screen_suggestions(screen(self._main_window))
-        return [*map(_catalogue_suggestion, catalogue_paths()), *workspace_files()]
+        return [*map(catalogue_suggestion, catalogue_paths()), *workspace_files()]
 
     def _matches(self, token: Token) -> List[Suggestion]:
         if token.trigger == "/":

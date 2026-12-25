@@ -1613,12 +1613,13 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
             self._build_templates_menu(menu)
         self._add_plugin_menus(menu)
         if not self._read_only:
-            add_menu_entries(menu, PANEL, self._menu_context())
+            add_menu_entries(menu, PANEL, self._menu_context(source))
             self._append_knob_reset_actions(menu)
         return menu
 
-    def _menu_context(self) -> dict:
-        return {"panel": self.objectName()}
+    def _menu_context(self, source=None) -> dict:
+        plot = self._plot_containing(source)
+        return {"panel": self.objectName(), **({"plot": str(self.plots().index(plot))} if plot is not None else {})}
 
     def _event_under(self, source, global_pos):
         plot = self._plot_containing(source)

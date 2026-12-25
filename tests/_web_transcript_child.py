@@ -5,6 +5,7 @@ itself runs without WebEngine (SCIQLOP_NO_WEBENGINE=1)."""
 import json
 import os
 import signal
+import sys
 import threading
 import time
 from concurrent.futures import Future
@@ -96,12 +97,49 @@ def check_code_and_starters(view):
             "to_notebook": to_notebook, "starters_after_a_message": hidden, "picked": picked}
 
 
-def main():
-    server = HTTPServer(("127.0.0.1", 0), _Recorder)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+def check_places(view):
+    from SciQLop.components.agents.chat import web_view
+    followed = []
+    web_view.open_link = lambda url: followed.append(url)
+    text = ("At 2015-10-16T13:05 (not 2015-10-16T13:05:30x), 2015-10-16 13:00–13:10, "
+            "[2015-10-16T13:05](https://x.org) and `2015-10-16T13:05`\n\n```\n2015-10-16T13:05\n```")
+    view.render_messages([ChatMessage(role="assistant", done=True, blocks=[TextBlock(text=text)])])
+    view.flush_now()
+    pump(1)
+    linked = js(view, "Array.from(document.querySelectorAll('a.place')).map(a => a.textContent).join('|')")
+    js(view, "document.querySelectorAll('a.place')[1].click()")
+    pump(1)
+    undone = []
+    view.undo_requested.connect(lambda message: undone.append(message.changes.summary()))
+
+    class _Changes:
+        def summary(self):
+            return "Changed <b>Panel0</b>"
+
+    view.render_messages([ChatMessage(role="user", done=True, blocks=[TextBlock(text="q")]),
+                          ChatMessage(role="assistant", done=True, blocks=[TextBlock(text="a")], changes=_Changes())])
+    view.flush_now()
+    pump(1)
+    changes = js(view, "document.querySelector('.changes').innerText")
+    js(view, "document.querySelector('button.undo').click()")
+    pump(1)
+    return {"places": linked, "followed": followed, "changes": changes, "undone": undone}
+
+
+def answers():
     kernel = _Kernel()
     view = WebTranscriptView(kernel=lambda: kernel)
     view.kernel = kernel
+    view.resize(600, 400)
+    view.show()
+    pump(4)
+    print(json.dumps({**check_places(view), **check_code_and_starters(view)}), flush=True)
+
+
+def page():
+    server = HTTPServer(("127.0.0.1", 0), _Recorder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    view = WebTranscriptView()
     view.resize(600, 400)
     view.show()
     pump(4)
@@ -114,6 +152,8 @@ def main():
     view.render_messages(messages)
     view.flush_now()
     pump(2)
+    from PySide6.QtWidgets import QWidget
+    takes_drops = [type(w).__name__ for w in [view._view, *view._view.findChildren(QWidget)] if w.acceptDrops()]
     scroll_bar_colour = js(view, "getComputedStyle(document.documentElement, '::-webkit-scrollbar-thumb').backgroundColor")
     lands_at_bottom = js(view, AT_BOTTOM)
     view.render_messages(messages + [ChatMessage(role="assistant", blocks=[TextBlock(text=text)])])
@@ -195,21 +235,16 @@ def main():
     view.flush_now()
     pump(1)
 
-    code_report = check_code_and_starters(view)
-    view.render_messages([ChatMessage(role="assistant", done=False, blocks=[
-        thinking, TextBlock(text="a b", complete=False)])])
-    view.flush_now()
-    pump(1)
-
     old_pid = view._view.page().renderProcessPid()
     os.kill(old_pid, signal.SIGKILL)
     pump(5)
     new_pid = view._view.page().renderProcessPid()
     renderer_replaced = new_pid not in (0, old_pid)
+    takes_drops += [type(w).__name__ for w in [view._view, *view._view.findChildren(QWidget)] if w.acceptDrops()]
     text_after_crash = js(view, "document.body.innerText.includes('a b')")
 
     print(json.dumps({
-        **code_report,
+        "takes_drops": takes_drops,
         "scroll_bar_colour": scroll_bar_colour,
         "lands_at_bottom": lands_at_bottom,
         "follows_bottom": follows_bottom,
@@ -233,4 +268,4 @@ def main():
     }), flush=True)
 
 
-main()
+{"answers": answers, "page": page}[sys.argv[1]]()

@@ -238,6 +238,9 @@ software engineer, not a generic assistant.
   needs checking against published work.
 - Never invent data, time ranges, event times, or physical values. Say "I don't
   know" or read the live state first.
+- Write times as `2015-10-16T13:05` or `2015-10-16 13:00–13:10` (UTC), and
+  products by their full `//` path in backticks: the user can click them, to see
+  that time in the plots or to plot that product.
 - Write plainly: no filler, no marketing words, short sentences. Cite product
   names and time ranges verbatim. Accuracy and concision over fluency.
 """

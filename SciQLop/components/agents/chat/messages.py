@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import List, Literal, Optional, Union
+from typing import TYPE_CHECKING, List, Literal, Optional, Union
+
+if TYPE_CHECKING:
+    from ..panel_changes import PanelChanges
 
 
 def _new_id() -> str:
@@ -69,6 +72,8 @@ class ChatMessage:
     note: str = ""  # a last word from SciQLop: "Stopped."
     retry: bool = False  # the question before it can be asked again
     references: tuple = ()  # what the names in a question stand for
+    changes: Optional[PanelChanges] = None  # what the answer did to the panels
+    undone: str = ""  # its summary, once taken back
 
 
 DEFAULT_ROLE_LABELS = {"user": "You", "assistant": "Assistant", "error": "Error"}

@@ -45,6 +45,7 @@ from .chat.requests import Answer, Permission, Questions, Requests
 from .chat.conversation import Conversation, Conversations, Message, TurnEnd, unsent_texts
 from .chat.choices import Choices
 from .chat.composer import MODES, Composer
+from .chat.drop_pane import DropPane
 from .chat.header import NEW_CONVERSATION, ConversationHeader
 from .chat.info_bar import ContextBreakdownPopup
 from .chat.popup_placement import place_popup
@@ -54,6 +55,7 @@ from .chat.side_list import SideList
 from .chat.starters import Starter, starters
 from .chat.to_notebook import add_code, notebooks
 from .chat.usage_refresh import UsageRefresher
+from .panel_changes import PanelChanges, recorded
 from .guidance import load_guidance, strip_legacy_alignment
 from .registry import AGENT_BACKENDS, AgentBackendEntry, available_backends, create_backend
 from .settings import AgentChatSettings, AgentSessionMeta, AgentWriteMode
@@ -100,6 +102,7 @@ class _AgentSession:
     stopping: bool = False
     model: Optional[str] = None  # the one the user chose
     load: Optional[asyncio.Task] = None  # opening a stored conversation; messages wait for its end
+    changes: Optional[PanelChanges] = None  # what the answer in progress does to the panels
     left: Optional[tuple] = None  # (resume_id, conversation) the agent still has open during a load
     conversation: Conversation = field(default_factory=Conversation)
 
@@ -348,7 +351,9 @@ class AgentChatDock(QWidget):
 
     def _make_conversation_pane(self) -> QWidget:
         """The conversation, then what waits for the user or the agent, then the message being written."""
-        pane = QWidget(self)
+        pane = self._chat_pane = DropPane(self)
+        pane.input = self._input
+        pane.refused.connect(self._set_status)
         column = QVBoxLayout(pane)
         column.setContentsMargins(0, 0, 0, 0)
         self._transcript = WebTranscriptView(pane, kernel=_kernel_manager)
@@ -356,6 +361,7 @@ class AgentChatDock(QWidget):
         self._transcript.starter_picked.connect(self._on_starter_picked)
         self._transcript.link_refused.connect(self._set_status)
         self._transcript.retry_requested.connect(self._on_try_again)
+        self._transcript.undo_requested.connect(self._on_undo)
         column.addWidget(self._transcript, 1)
         self._request_area = RequestArea(self._input, pane)
         self._request_area.answered.connect(self._requests.answer)
@@ -588,7 +594,7 @@ class AgentChatDock(QWidget):
         guidance = load_guidance(current_workspace_dir())
         ctx = BackendContext(
             main_window=self._main_window,
-            tools=build_sciqlop_tools(self._main_window),
+            tools=recorded(build_sciqlop_tools(self._main_window), lambda: session.changes if session else None),
             tempdir=be_tempdir,
             confirm_cb=confirm,
             write_mode=self._write_mode,
@@ -1165,7 +1171,7 @@ class AgentChatDock(QWidget):
             role="user", blocks=user_blocks, done=True, references=message.references))
         self._answer(session, message)
 
-    def _answer(self, session: _AgentSession, message: Message) -> None:
+    def _answer(self, session: _AgentSession, message: Message, changes: Optional[PanelChanges] = None) -> None:
         session.stopping = False
         session.conversation.paused = False
         if self._is_current(session):
@@ -1173,10 +1179,11 @@ class AgentChatDock(QWidget):
             self._refresh_queue()
             self._refresh_title()
         session.turn = asyncio.ensure_future(
-            self._run_turn(session, with_note(message.text, message.references), list(message.images)))
+            self._run_turn(session, with_note(message.text, message.references), list(message.images),
+                           changes or PanelChanges(self._main_window)))
 
     async def _run_turn(
-        self, session: _AgentSession, prompt: str, image_paths: list
+        self, session: _AgentSession, prompt: str, image_paths: list, changes: Optional[PanelChanges] = None
     ) -> None:
         end = TurnEnd.FAILED
         self._set_turn_state(session, True, "Thinking…")
@@ -1184,8 +1191,9 @@ class AgentChatDock(QWidget):
             prompt = f"{session.version_reminder}{prompt}"
             session.version_reminder = None
         prompt = f"{_memory_reminder(session)}{prompt}"
-        assistant = ChatMessage(role="assistant", blocks=[], done=False)
+        assistant = ChatMessage(role="assistant", blocks=[], done=False, changes=changes)
         session.messages.append(assistant)
+        session.changes = changes
         try:
             async for block in session.backend.ask(prompt, image_paths=image_paths):
                 append_block(assistant, block)
@@ -1221,6 +1229,7 @@ class AgentChatDock(QWidget):
                 self._set_status("")
         finally:
             session.turn = None
+            session.changes = None
             session_id = self._live_session_id(session)
             if session_id is not None:
                 self._conversations.identify(session.agent, session_id, session.conversation)
@@ -1235,9 +1244,22 @@ class AgentChatDock(QWidget):
         messages = session.messages
         if not messages or not messages[-1].retry:
             return
+        changes = None  # the new answer goes on from the panels as the failed one left them
         while messages and messages[-1].role != "user":
-            messages.pop()
-        self._answer(session, _sent_message(messages[-1]))
+            changes = messages.pop().changes or changes
+        self._answer(session, _sent_message(messages[-1]), changes)
+
+    def _on_undo(self, answer: ChatMessage) -> None:
+        told = answer.changes.summary()
+        try:
+            problems = answer.changes.undo()
+        except Exception as error:
+            log.error("undo of what %s changed failed", self._current, exc_info=True)
+            problems = [_error_text(error)]
+        answer.undone = told
+        self._set_status(f"Undone, except this: {'; '.join(problems)}." if problems else "")
+        self._transcript.render_messages(self._sessions[self._current].messages)
+        self._transcript.flush_now()
 
     def _turn_ended(self, session: _AgentSession, end: TurnEnd) -> None:
         conversation = session.conversation
@@ -1517,6 +1539,15 @@ def draft_agent_conversation(main_window, prompt: str, backend: Optional[str] = 
         return False
     _reveal_panel(main_window)
     dock.draft_conversation(prompt, backend)
+    return True
+
+
+def name_in_chat(main_window, things: List[Suggestion]) -> bool:
+    """Reveal the agent panel with *things* named in the input box. False when there is no agent to ask."""
+    if current_agent_backend(main_window) is None:
+        return False
+    _reveal_panel(main_window)
+    getattr(main_window, _DOCK_ATTR)._input.add_names(things)
     return True
 
 

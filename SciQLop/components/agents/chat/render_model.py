@@ -12,7 +12,9 @@ from PySide6.QtGui import QImage
 
 from .code_blocks import CodeBlock, code_blocks
 from .code_runs import Run
+from .go_to import is_product
 from .messages import ChatMessage, ContentBlock, ImageBlock, PlanBlock, TextBlock, ThinkingBlock, ToolActivityBlock
+from .places import places
 from .tool_words import arguments_text, problem_of, step_detail, step_label
 
 RunOf = Callable[[str], Optional[Run]]
@@ -131,7 +133,8 @@ def _code_part(block: TextBlock, index: int, code: CodeBlock, by_agent: bool, ru
 
 def _text_part(block: TextBlock, message: ChatMessage, run_of: RunOf) -> dict:
     codes = code_blocks(block.text) if message.done else ()
-    return {"type": "text", "markdown": block.text,
+    named = places(block.text, is_product) if message.done and message.role == "assistant" else []
+    return {"type": "text", "markdown": block.text, "places": [place._asdict() for place in named],
             "codes": [_code_part(block, i, code, message.role == "assistant", run_of) for i, code in enumerate(codes)]}
 
 
@@ -155,9 +158,24 @@ def _message_parts(message: ChatMessage, opened: Dict[str, bool], run_of: RunOf)
     return parts
 
 
+def last_change(messages: List[ChatMessage]) -> Optional[ChatMessage]:
+    """The one answer whose changes can be undone: the changes before it lie under its own."""
+    if not messages or not messages[-1].done:
+        return None
+    return next((m for m in reversed(messages) if m.changes is not None and m.changes.summary()), None)
+
+
+def _changes_part(message: ChatMessage, last: Optional[ChatMessage]) -> Optional[dict]:
+    if message.undone:
+        return {"text": message.undone, "undo": "done"}
+    summary = message.changes.summary() if message.done and message.changes is not None else ""
+    return {"text": summary, "undo": "possible" if message is last else ""} if summary else None
+
+
 def transcript_model(messages: List[ChatMessage], *, opened: Dict[str, bool],
                      role_labels: Dict[str, str], run_of: RunOf = lambda _id: None) -> List[dict]:
     """``opened``: what the user opened (True) or closed (False), by id. ``run_of``: the run of a code block, by id."""
+    last = last_change(messages)
     return [
         {
             "role": message.role,
@@ -165,6 +183,7 @@ def transcript_model(messages: List[ChatMessage], *, opened: Dict[str, bool],
             "done": message.done,
             "note": message.note,
             "retry": message.retry and message is messages[-1],
+            "changes": _changes_part(message, last),
             "parts": _message_parts(message, opened, run_of),
         }
         for message in messages

@@ -108,10 +108,10 @@ def _graph_axis_name(plot, graph) -> str:
     return "y2" if graph.y_axis() is plot.y2_axis() else "y"
 
 
-def _restore_timeseries(panel, plot_model: PlotModel, not_found: list):
+def restore_timeseries(panel, plot_model: PlotModel, not_found: list, subplot=None):
+    """In a new plot of the panel, or in *subplot*."""
     from SciQLop.components.plotting.ui.time_sync_panel import plot_product, _graph_from_result
     from SciQLopPlots import PlotType as _PlotType
-    subplot = None
     for product in plot_model.products:
         if not product.path:
             log.warning(f"Not reproducible from a product, skipping: {product.label}")
@@ -270,7 +270,7 @@ class PanelTemplate(BaseModel):
             return PanelTemplate._foreign(panel.windowTitle() or panel.objectName(), _description_of(panel),
                                           panel_tree(panel))
         from SciQLop.components.plotting.panel_introspection import ordered_panel_plots
-        models = (_saved_plot(plot) for plot in ordered_panel_plots(panel))
+        models = (saved_plot(plot) for plot in ordered_panel_plots(panel))
         plots = [m for m in models if m is not None]
         return PanelTemplate(
             name=panel.windowTitle() or panel.objectName(),
@@ -314,7 +314,7 @@ class PanelTemplate(BaseModel):
         if self.time_range is not None:
             panel.set_time_axis_range(self._time_range())
         self._not_found = []
-        restored = [_restore_plot(panel, plot_model, self._not_found) for plot_model in self.plots]
+        restored = [restore_plot(panel, plot_model, self._not_found) for plot_model in self.plots]
         self._apply_zoom_limit(panel)
         return restored
 
@@ -392,7 +392,7 @@ def _timeseries_model(plot) -> Optional[PlotModel]:
     )
 
 
-def _saved_plot(plot) -> Optional[PlotModel]:
+def saved_plot(plot) -> Optional[PlotModel]:
     from SciQLop.components.plotting.placeholder import placeholder_model
     kept = placeholder_model(plot)
     if kept is not None:
@@ -410,11 +410,11 @@ def _saved_plot(plot) -> Optional[PlotModel]:
         return None
 
 
-def _restore_plot(panel, model: PlotModel, not_found: list):
+def restore_plot(panel, model: PlotModel, not_found: list):
     """A plot kind that is not registered, or whose from_config fails, leaves a placeholder that keeps the node."""
     from SciQLop.components.plotting.placeholder import add_placeholder
     if model.kind == TIMESERIES:
-        return _restore_timeseries(panel, model, not_found)
+        return restore_timeseries(panel, model, not_found)
     kind = PLOT_KINDS.get(model.kind) if model.kind in PLOT_KINDS else None
     if kind is None or kind.from_config is None:
         return add_placeholder(panel, model)

@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -16,11 +17,17 @@ pytestmark = pytest.mark.skipif(os.environ.get("SCIQLOP_WEBENGINE_TESTS") != "1"
 def report():
     env = {k: v for k, v in os.environ.items() if k != "SCIQLOP_NO_WEBENGINE"} | {"PYTHONFAULTHANDLER": "1"}
     child = Path(__file__).with_name("_web_transcript_child.py")
-    run = subprocess.run([sys.executable, str(child)], env=env, capture_output=True,
-                         text=True, timeout=120, cwd=Path(__file__).parent.parent)
-    lines = [line for line in run.stdout.splitlines() if line.startswith("{")]
-    assert lines, f"exit code {run.returncode}\n{run.stdout}{run.stderr}"
-    return json.loads(lines[-1])
+
+    def run_part(part):
+        run = subprocess.run([sys.executable, str(child), part], env=env, capture_output=True,
+                             text=True, timeout=120, cwd=Path(__file__).parent.parent)
+        lines = [line for line in run.stdout.splitlines() if line.startswith("{")]
+        assert lines, f"{part}: exit code {run.returncode}\n{run.stdout}{run.stderr}"
+        return json.loads(lines[-1])
+
+    with ThreadPoolExecutor() as pool:
+        page, answers = pool.map(run_part, ("page", "answers"))
+    return page | answers
 
 
 def test_a_markdown_image_does_not_fetch_a_remote_url(report):
@@ -114,3 +121,18 @@ def test_a_run_shows_its_output_under_the_block_as_text(report):
 def test_the_starters_of_an_empty_conversation_can_be_picked(report):
     assert report["starters_after_a_message"] == 0
     assert report["picked"] == ["Two <b>"]
+
+
+def test_times_in_an_answer_are_links_but_not_in_code_or_other_links(report):
+    assert report["places"] == "2015-10-16T13:05|2015-10-16 13:00–13:10|2015-10-16T13:05"
+    assert report["followed"] == ["sciqlop:time?start=2015-10-16T13:00:00Z&stop=2015-10-16T13:10:00Z"]
+
+
+def test_an_answer_that_changed_a_panel_can_be_undone(report):
+    assert report["changes"].split("\n")[0].startswith("Changed <b>Panel0</b>")
+    assert report["undone"] == ["Changed <b>Panel0</b>"]
+
+
+def test_the_page_leaves_drops_to_the_chat(report):
+    """A page would open a dropped file in place of the conversation."""
+    assert report["takes_drops"] == []

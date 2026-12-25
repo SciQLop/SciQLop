@@ -8,13 +8,14 @@ from typing import Callable, Dict, List, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QWidget
 
 from SciQLop.core.web_channel_page import WebChannelPage
 
 from .code_runs import CodeRuns, Run
 from .links import open_link
 from .messages import DEFAULT_ROLE_LABELS, ChatMessage
-from .render_model import find_code, message_text, transcript_model
+from .render_model import find_code, last_change, message_text, transcript_model
 from .starters import Starter
 
 _RENDER_INTERVAL_MS = 80
@@ -55,6 +56,10 @@ class TranscriptBridge(QObject):
     def pick_starter(self, index: int) -> None:
         self._view._pick_starter(index)
 
+    @Slot(int)
+    def undo(self, index: int) -> None:
+        self._view._undo(index)
+
     @Slot()
     def try_again(self) -> None:
         self._view.retry_requested.emit()
@@ -75,6 +80,7 @@ class WebTranscriptView(WebChannelPage):
     retry_requested = Signal()
     notebook_requested = Signal(str)     # this code
     starter_picked = Signal(object)      # a Starter
+    undo_requested = Signal(object)      # the ChatMessage whose changes to take back
     resources_dir = os.path.join(os.path.dirname(__file__), "..", "resources", "web")
     template_name = "transcript.html.j2"
     allows_remote_content = False
@@ -89,6 +95,9 @@ class WebTranscriptView(WebChannelPage):
         self._opened: Dict[str, bool] = {}
         self._starters: List[Starter] = []
         super().__init__("Agent Transcript", parent)
+        if self._view is not None:
+            self._refuse_drops()
+            self._view.loadFinished.connect(self._refuse_drops)  # a reload may bring a new inner widget
         self._runs = CodeRuns(kernel, self)
         self._runs.changed.connect(self._redraw)
         self._render_timer = QTimer(self)
@@ -98,6 +107,11 @@ class WebTranscriptView(WebChannelPage):
 
     def _create_backend(self) -> QObject:
         return TranscriptBridge(self)
+
+    def _refuse_drops(self, _loaded: bool = True) -> None:
+        """The pane around takes them: a page would open a dropped file in place of the conversation."""
+        for widget in (self._view, *self._view.findChildren(QWidget)):
+            widget.setAcceptDrops(False)
 
     def set_assistant_label(self, label: str) -> None:
         self._role_labels["assistant"] = label or "Assistant"
@@ -126,6 +140,11 @@ class WebTranscriptView(WebChannelPage):
         block = find_code(self._last_messages, code_id)
         if block is not None:
             QGuiApplication.clipboard().setText(block.code)
+
+    def _undo(self, index: int) -> None:
+        last = last_change(self._last_messages)
+        if last is not None and 0 <= index < len(self._last_messages) and self._last_messages[index] is last:
+            self.undo_requested.emit(last)
 
     def _run_code(self, code_id: str) -> None:
         block = find_code(self._last_messages, code_id)

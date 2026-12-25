@@ -1,8 +1,9 @@
 """What a click on a link in the agent transcript does.
 
 Shared by the native and the web transcript views: web links go to the system
-browser, files in the workspace open in the JupyterLab pane, anything else is
-refused with a message the dock shows in its status line.
+browser, files in the workspace open in the JupyterLab pane, times and products
+go to the plots, anything else is refused with a message the dock shows in its
+status line.
 """
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ from typing import Literal, Optional
 from urllib.parse import unquote, urlsplit
 
 from ..tools.notebooks import workspace_dir
+from .go_to import go_to
+from .places import SCHEME
 
 _WEB_SCHEMES = ("http", "https")
 
@@ -73,13 +76,19 @@ def _open_in_browser(url: str) -> None:
     QDesktopServices.openUrl(QUrl(url))
 
 
-def _open_in_lab(rel_path: str) -> None:
+def _main_window():
     from SciQLop.core.sciqlop_application import sciqlop_app
-    sciqlop_app().main_window.open_in_jupyterlab(rel_path)
+    return sciqlop_app().main_window
+
+
+def _open_in_lab(rel_path: str) -> None:
+    _main_window().open_in_jupyterlab(rel_path)
 
 
 def open_link(href: str) -> Optional[str]:
     """Open ``href``; return a message for the user when nothing was opened."""
+    if urlsplit(href).scheme == SCHEME:
+        return go_to(href, _main_window())
     try:
         action = classify_link(href, workspace_dir())
     except RuntimeError as error:

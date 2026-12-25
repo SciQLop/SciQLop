@@ -232,6 +232,19 @@ summary:hover {
     font-style: italic;
 }
 
+.changes {
+    margin: 6px 0;
+    color: var(--UnselectedText);
+}
+
+.changes button, .changes span {
+    margin-left: 0.8em;
+}
+
+.changes span {
+    font-style: italic;
+}
+
 ul.plan {
     margin: 6px 0;
     padding: 6px 10px;

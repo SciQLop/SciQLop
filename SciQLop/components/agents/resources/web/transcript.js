@@ -205,6 +205,37 @@
         }
     }
 
+    // The times and products of an answer (places.py), wherever its text has
+    // them: not in a code block, a formula or another link.
+    function linkPlaces(el, places) {
+        const byText = new Map(places.map(function (place) { return [place.text, place]; }));
+        const longestFirst = Array.from(byText.keys()).sort(function (a, b) { return b.length - a.length; });
+        const re = new RegExp("(?<![\\w/])(" + longestFirst.map(function (text) {
+            return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        }).join("|") + ")(?!\\w|[.:/]\\w)");
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const texts = [];
+        while (walker.nextNode()) {
+            if (!walker.currentNode.parentElement.closest("a, pre, .katex, .code-bar")) texts.push(walker.currentNode);
+        }
+        texts.forEach(function (node) {
+            const pieces = node.data.split(re);
+            if (pieces.length === 1) return;
+            node.replaceWith.apply(node, pieces.map(function (piece, i) {
+                return i % 2 ? placeLink(byText.get(piece)) : document.createTextNode(piece);
+            }));
+        });
+    }
+
+    function placeLink(place) {
+        const link = document.createElement("a");
+        link.className = "place";
+        link.href = place.href;
+        link.title = place.tip;
+        link.textContent = place.text;
+        return link;
+    }
+
     function createElementFromHtml(html) {
         const wrapper = document.createElement("div");
         wrapper.innerHTML = html;
@@ -258,9 +289,11 @@
                 updateFold(el, part);
             } else {
                 const html = plainPartHtml(part);
-                if (!existing || existing.sourceHtml !== html) {
+                const source = html + JSON.stringify(part.places || []);
+                if (!existing || existing.sourceHtml !== source) {
                     el = createElementFromHtml(html);
-                    el.sourceHtml = html;
+                    if (part.places && part.places.length) linkPlaces(el, part.places);
+                    el.sourceHtml = source;
                 }
             }
             if (!existing) holder.appendChild(el);
@@ -274,6 +307,17 @@
         );
     }
 
+    function changesHtml(changes) {
+        if (!changes) return "";
+        return '<p class="changes">' + escapeHtml(changes.text) +
+            (changes.undo === "possible" ? '<button class="undo" title="Put these plots back as they were">Undo</button>' : "") +
+            (changes.undo === "done" ? "<span>Undone</span>" : "") + "</p>";
+    }
+
+    function messageIndex(button) {
+        return Array.prototype.indexOf.call(container.children, button.closest(".message"));
+    }
+
     function updateMessageSection(section, message) {
         const head = section.children[0];
         section.className = "message message-" + message.role;
@@ -282,6 +326,7 @@
         updateParts(section.children[1], message.parts);
         setHtml(section.children[2],
             (message.note ? '<p class="note">' + escapeHtml(message.note) + "</p>" : "") +
+            changesHtml(message.changes) +
             (message.retry ? '<button class="retry">Try again</button>' : "") +
             (copies ? '<button class="copy" title="Copy this message">Copy</button>' : ""));
     }
@@ -339,8 +384,7 @@
     }
 
     function onCopyClick(button) {
-        const section = button.closest(".message");
-        backend.copy_message(Array.prototype.indexOf.call(container.children, section));
+        backend.copy_message(messageIndex(button));
         sayCopied(button);
     }
 
@@ -360,6 +404,7 @@
         ["button.code-copy", onCodeCopyClick],
         ["button.code-run", function (button) { backend.run_code(codeOf(button)); }],
         ["button.code-notebook", function (button) { backend.code_to_notebook(codeOf(button)); }],
+        ["button.undo", function (button) { backend.undo(messageIndex(button)); }],
         ["button.retry", function () { backend.try_again(); }],
     ];
 

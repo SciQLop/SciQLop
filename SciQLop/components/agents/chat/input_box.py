@@ -28,7 +28,9 @@ from SciQLop.core.ui.shortcuts import native_shortcut_text
 from SciQLop.core.ui.tooltips import rich_tooltip
 from .conversation import Message
 from .history import PromptHistory
+from .dropped import is_from_sciqlop
 from .references import Token, free_mark, mentioned, token_at
+from .suggestions import Suggestion, dropped_file
 
 
 _MOST_LINES = 8
@@ -93,6 +95,15 @@ class ChatInput(QTextEdit):
         cursor = self.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         cursor.insertText(f"\n{text}" if self.toPlainText().strip() else text)
+        self.setTextCursor(cursor)
+        self.setFocus()
+
+    def add_names(self, things: Iterable[Suggestion]) -> None:
+        """Name them at the cursor."""
+        names = ", ".join(self.add_reference(thing.mark, thing.meaning) for thing in things)
+        cursor = self.textCursor()
+        before = _text_before(cursor)
+        cursor.insertText(f"{' ' if before[-1:].strip() else ''}{names} ")
         self.setTextCursor(cursor)
         self.setFocus()
 
@@ -183,6 +194,8 @@ class ChatInput(QTextEdit):
         return cursor.atEnd()
 
     def canInsertFromMimeData(self, source: QMimeData) -> bool:
+        if is_from_sciqlop(source):  # the pane around takes it: a text box would take its text only
+            return False
         if source.hasImage() or source.hasUrls():
             return True
         return super().canInsertFromMimeData(source)
@@ -194,12 +207,11 @@ class ChatInput(QTextEdit):
                 self._attach_image(image)
                 return
         if source.hasUrls():
-            handled = False
-            for url in source.urls():
-                if url.isLocalFile():
-                    path = url.toLocalFile()
-                    handled |= self._looks_like_image(path) and self.attach_file(path)
-            if handled:
+            paths = [url.toLocalFile() for url in source.urls() if url.isLocalFile()]
+            others = [path for path in paths if not (self._looks_like_image(path) and self.attach_file(path))]
+            if others:
+                self.add_names(map(dropped_file, others))
+            if paths:
                 return
         super().insertFromMimeData(source)
 
