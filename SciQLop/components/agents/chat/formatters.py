@@ -31,8 +31,9 @@ def fmt_cost(cost: Optional[Cost]) -> str:
 
 
 def billed_cost(snapshot: Optional[UsageSnapshot]) -> str:
-    """Empty for an estimate: next to the chat, a price reads as money spent."""
-    return fmt_cost(snapshot.cost) if snapshot and snapshot.cost and not snapshot.cost.estimated else ""
+    """Empty for an estimate, or when it was free: next to the chat, a price reads as money spent."""
+    cost = snapshot.cost if snapshot else None
+    return fmt_cost(cost) if cost and cost.amount and not cost.estimated else ""
 
 
 def cost_sentence(snapshot: Optional[UsageSnapshot]) -> str:

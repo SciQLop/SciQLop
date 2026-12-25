@@ -245,6 +245,12 @@ def _snapshot(**kw):
     return UsageSnapshot(model="m", context_tokens=50_000, context_max=200_000, **kw)
 
 
+def test_a_free_answer_shows_no_price(dock):
+    from SciQLop.components.agents.backend import Cost
+    dock._info_bar.set_snapshot(_snapshot(cost=Cost(0.0)))
+    assert dock._info_bar.cost_text() == "" and "$" not in dock._info_bar.text()
+
+
 def test_only_a_billed_cost_shows_next_to_the_chat(dock):
     from SciQLop.components.agents.backend import Cost
     dock._info_bar.set_snapshot(_snapshot(cost=Cost(3.42)))
