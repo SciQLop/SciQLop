@@ -11,10 +11,18 @@ body {
     margin: 0;
     padding: 8px 12px 24px;
     font-family: system-ui, -apple-system, sans-serif;
-    font-size: 0.95em;
     background-color: var(--Base);
     color: var(--Text);
     overflow-wrap: break-word;
+}
+
+/* Monospaced letters look bigger than the others at the same size. */
+code, pre {
+    font-size: 0.92em;
+}
+
+pre code {
+    font-size: inherit;
 }
 
 /* Same scroll bars as the Qt ones: resources/stylesheets/QWidgets/QScrollArea.qss.j2 */
@@ -98,6 +106,32 @@ h4.role {
     margin: 4px 0;
 }
 
+.text ul, .text ol {
+    margin: 4px 0;
+    padding-left: 1.6em;
+}
+
+.text li {
+    margin: 2px 0;
+}
+
+.text h1, .text h2, .text h3, .text h4, .text h5, .text h6 {
+    margin: 0.8em 0 0.3em;
+    font-size: 1em;
+}
+
+.text h1 {
+    font-size: 1.35em;
+}
+
+.text h2 {
+    font-size: 1.2em;
+}
+
+.text h3 {
+    font-size: 1.1em;
+}
+
 .text a, .text a:visited {
     color: var(--Link);
 }
@@ -154,13 +188,17 @@ summary:hover {
 
 /* The arrow of what opens into more lines; a step has its mark instead. */
 .thinking > summary::before, .group > summary::before {
-    content: "▸";
+    content: "";
     display: inline-block;
-    width: 1.2em;
+    width: 0.5em;
+    height: 0.7em;
+    margin-right: 0.6em;
+    background: currentColor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
 
 .thinking[open] > summary::before, .group[open] > summary::before {
-    content: "▾";
+    transform: rotate(90deg);
 }
 
 .step > summary {

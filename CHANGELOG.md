@@ -150,6 +150,7 @@
 - The conversation is always drawn as a web page; the plainer Qt version and its "Transcript renderer" setting are gone.
 - The conversation's scroll bar follows the theme. It was bright grey, also in the dark themes.
 - "Chat settings…" in the chat's ⋯ menu opens the settings on the chat's section. How many recent conversations are listed, and the NASA ADS token, no longer need "Show advanced settings".
+- The chat has one text size, the application's: the conversation was bigger, and on macOS the title and the names of the agent and mode were smaller. Its symbols are drawn icons, big enough to see.
 
 ### Batch mode
 - `sciqlop --batch script.py [args...]` runs a Python script inside SciQLop with no window, then exits with the script's exit code. The script uses the usual API: build panels, set the time range, `panel.save("ql.png")`, in a loop if needed. Relative paths are relative to the folder you ran the command from. It needs no display: Qt renders offscreen unless `QT_QPA_PLATFORM` says otherwise, so it runs in a container or a cron job. Arguments after the script name are passed to it in `sys.argv`; `-w` picks the workspace as usual.

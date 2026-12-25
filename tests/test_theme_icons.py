@@ -144,3 +144,29 @@ def test_spin_arrows_are_baked_without_their_empty_margins(qapp, sciqlop_resourc
         edges = [tight.pixelColor(x, y).alpha() for x in range(tight.width()) for y in (0, tight.height() - 1)]
         assert any(edges), "the drawing touches the top and bottom edges"
         assert (out / f"{name}_tight@2x.png").exists()
+
+
+def _strongest(pixmap):
+    image = pixmap.toImage()
+    pixels = [image.pixelColor(x, y) for x in range(image.width()) for y in range(image.height())]
+    return max(pixels, key=lambda color: color.alpha())
+
+
+def test_an_icon_can_take_the_colour_of_a_palette_role(qapp, sciqlop_resources):
+    from PySide6.QtGui import QPalette
+    from PySide6.QtWidgets import QApplication
+    from SciQLop.components.theming import theme_icon
+
+    role = QPalette.ColorRole.Highlight
+    drawn = _strongest(QIcon(theme_icon("delete", role)).pixmap(QSize(24, 24)))
+    wanted = QApplication.palette().color(role)
+    assert all(abs(a - b) <= 2 for a, b in zip(drawn.getRgb()[:3], wanted.getRgb()[:3]))
+
+
+def test_the_icon_of_a_disabled_button_is_faint(qapp, sciqlop_resources):
+    from SciQLop.components.theming import theme_icon
+
+    icon = theme_icon("delete")
+    normal, disabled = (_strongest(icon.pixmap(QSize(24, 24), mode)).alpha()
+                        for mode in (_NORMAL, QIcon.Mode.Disabled))
+    assert 0 < disabled < 0.6 * normal

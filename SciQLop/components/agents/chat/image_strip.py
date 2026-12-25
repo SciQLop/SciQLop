@@ -37,7 +37,7 @@ class ImageStrip(QScrollArea):
         row.setContentsMargins(0, 0, 0, 0)
         for index, path in enumerate(paths):
             row.addWidget(self._thumbnail(path))
-            remover = tool_button("✕", "Remove this image", "Remove this image", lambda i=index: self.removed.emit(i))
+            remover = tool_button("close", "Remove this image", "Remove this image", lambda i=index: self.removed.emit(i))
             self._removers.append(remover)
             row.addWidget(remover, 0, Qt.AlignmentFlag.AlignTop)
         row.addStretch(1)

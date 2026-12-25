@@ -5,10 +5,11 @@ import os
 import time
 
 from PySide6.QtCore import QObject, Qt, QUrl
+from PySide6.QtGui import QFontInfo
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from jinja2 import Environment, FileSystemLoader
 
@@ -124,7 +125,8 @@ class WebChannelPage(QWidget):
         from SciQLop.components.theming.palette import SCIQLOP_PALETTE
         env = Environment(loader=FileSystemLoader(self.resources_dir))
         template = env.get_template(self.template_name)
-        return template.render(palette=SCIQLOP_PALETTE)
+        return template.render(palette=SCIQLOP_PALETTE,
+                               text_pixels=QFontInfo(QApplication.font()).pixelSize())
 
     @property
     def backend(self):

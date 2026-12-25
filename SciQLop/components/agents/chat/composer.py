@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Signal
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QMenu, QToolButton, QVBoxLayout
 
 from SciQLop.core.ui.tooltips import rich_tooltip
@@ -56,7 +57,7 @@ class Composer(QFrame):
         self._name_mode()
 
     def _make_buttons(self) -> None:
-        self.attach_button = tool_button("＋", "Add to the message", rich_tooltip(
+        self.attach_button = tool_button("add", "Add to the message", rich_tooltip(
             "Add to the message", "An image, a product, a catalogue, a file, or what is on screen."))
         self.attach_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.attach_button.setMenu(self._make_attach_menu())
@@ -67,8 +68,10 @@ class Composer(QFrame):
         self.mode_button.setObjectName("agentModeButton")
         self.mode_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.mode_button.setMenu(QMenu(self))
-        self.send_button = tool_button("↑", "Send", rich_tooltip("Send", shortcut="Return"), self.send_requested.emit)
-        self.stop_button = tool_button("■", "Stop", rich_tooltip("Stop the answer"), self.stop_requested.emit)
+        self.send_button = tool_button("arrow_upward", "Send", rich_tooltip("Send", shortcut="Return"),
+                                       self.send_requested.emit, QPalette.ColorRole.HighlightedText)
+        self.stop_button = tool_button("stop", "Stop", rich_tooltip("Stop the answer"),
+                                       self.stop_requested.emit, QPalette.ColorRole.HighlightedText)
         self.send_button.setObjectName("agentSendButton")
         self.stop_button.setObjectName("agentSendButton")
         self.stop_button.hide()

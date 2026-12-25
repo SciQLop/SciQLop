@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from SciQLop.core.ui.tooltips import rich_tooltip
 
 from ..backend import UsageSnapshot
+from .buttons import use_application_text_size
 from .formatters import billed_cost, cost_sentence, fmt_carbon, fmt_duration, fmt_quota, fmt_tokens, info_segments
 
 
@@ -38,6 +39,7 @@ class _Dial(QToolButton):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAutoRaise(True)
+        use_application_text_size(self)
         self._percent: Optional[float] = None
 
     def set_percent(self, percent: Optional[float]) -> None:

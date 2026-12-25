@@ -137,22 +137,31 @@ def _app_base_color() -> QColor:
     return QColor(255, 255, 255)
 
 
+_DISABLED_OPACITY = 0.4
+
+
 class _ThemeIconEngine(QIconEngine):
     """Tints a registered icon to contrast the current palette. All rendering
     flows through paint(), which draws the source at the painter's device
     resolution — so a scalable (SVG) source stays crisp at any DPI, per the
     QIconEngine contract (Qt 6.11)."""
 
-    def __init__(self, name: str):
+    def __init__(self, name: str, role: QPalette.ColorRole | None = None):
         super().__init__()
         self._name = name
+        self._role = role
+
+    def _color(self) -> QColor:
+        return opposite_color(_app_base_color()) if self._role is None else QApplication.palette().color(self._role)
 
     def paint(self, painter: QPainter, rect: QRect, mode, state):
         dpr = painter.device().devicePixelRatioF()
         device = QSize(round(rect.width() * dpr), round(rect.height() * dpr))
         source = Icons.get_icon(self._name).pixmap(device)
-        tinted = _tinted(source, opposite_color(_app_base_color()))
+        tinted = _tinted(source, self._color())
         tinted.setDevicePixelRatio(dpr)
+        if mode == QIcon.Mode.Disabled:
+            painter.setOpacity(painter.opacity() * _DISABLED_OPACITY)
         painter.drawPixmap(rect, tinted)
 
     def pixmap(self, size: QSize, mode, state) -> QPixmap:
@@ -169,13 +178,14 @@ class _ThemeIconEngine(QIconEngine):
         return pixmap
 
     def clone(self) -> QIconEngine:
-        return _ThemeIconEngine(self._name)
+        return _ThemeIconEngine(self._name, self._role)
 
 
-def theme_icon(name: str) -> QIcon:
+def theme_icon(name: str, role: QPalette.ColorRole | None = None) -> QIcon:
     """Return an icon that re-tints to the current palette on every paint and
-    stays crisp at any DPI."""
-    return QIcon(_ThemeIconEngine(name))
+    stays crisp at any DPI. It contrasts with the base colour, or takes the
+    colour of *role*, for one drawn on something else."""
+    return QIcon(_ThemeIconEngine(name, role))
 
 
 def theme_adapted_icon(name: str) -> QIcon:

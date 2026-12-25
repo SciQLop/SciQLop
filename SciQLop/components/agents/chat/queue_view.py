@@ -6,6 +6,7 @@ from typing import Sequence
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from .buttons import use_application_text_size
 from .conversation import Message
 
 _ON_HOLD = "Not sent yet"
@@ -21,6 +22,7 @@ def _summary(message: Message) -> str:
 def _button(text: str, tooltip: str, on_click) -> QToolButton:
     button = QToolButton()
     button.setText(text)
+    use_application_text_size(button)
     button.setToolTip(tooltip)
     button.setAutoRaise(True)
     button.clicked.connect(lambda _checked=False: on_click())

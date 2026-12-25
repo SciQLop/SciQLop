@@ -1,13 +1,35 @@
 """Small buttons of the chat that never push the dock wider."""
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QSizePolicy, QStyle, QStyleOptionToolButton, QStylePainter, QToolButton
+from PySide6.QtGui import QFontInfo, QIcon, QPalette
+from PySide6.QtWidgets import (
+    QApplication, QSizePolicy, QStyle, QStyleOptionToolButton, QStylePainter, QToolButton)
+
+import SciQLop
+from SciQLop.components.theming import register_icon, theme_icon
+from SciQLop.core.ui import Metrics
+
+# Material icons (Apache 2.0), like the other theme icons.
+for _name in ("menu", "more_horiz", "arrow_upward", "stop"):
+    register_icon(_name, lambda file=f"{_name}.svg": QIcon(
+        os.path.join(SciQLop.sciqlop_root, "resources", "icons", file)))
 
 
-def tool_button(text: str, name: str, tooltip: str, on_click=None) -> QToolButton:
+def use_application_text_size(button: QToolButton) -> None:
+    """macOS writes smaller in tool buttons than anywhere else."""
+    font = button.font()
+    font.setPointSizeF(QFontInfo(QApplication.font()).pointSizeF())
+    button.setFont(font)
+
+
+def tool_button(icon: str, name: str, tooltip: str, on_click=None,
+                color: QPalette.ColorRole | None = None) -> QToolButton:
     button = QToolButton()
-    button.setText(text)
+    button.setIcon(theme_icon(icon, color))
+    button.setIconSize(QSize(Metrics.ex(1.2), Metrics.ex(1.2)))
     button.setAccessibleName(name)
     button.setToolTip(tooltip)
     button.setAutoRaise(True)
@@ -23,6 +45,7 @@ class ShrinkingButton(QToolButton):
         super().__init__(parent)
         self.full_text = ""
         self._can_shrink = can_shrink
+        use_application_text_size(self)
         self.setToolTip(tooltip)
         self.setAutoRaise(True)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)

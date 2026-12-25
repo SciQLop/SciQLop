@@ -23,14 +23,14 @@ class ConversationHeader(QWidget):
         self.setObjectName("agentHeader")
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        self.list_button = tool_button("☰", "Conversations", rich_tooltip(
+        self.list_button = tool_button("menu", "Conversations", rich_tooltip(
             "Conversations", "Shows or hides the list of your conversations with this agent."), self.list_requested.emit)
         self._title_button = ShrinkingButton(rich_tooltip("Conversation", "Click to rename it."), self)
         self._title_button.clicked.connect(lambda _checked=False: self.rename_requested.emit())
-        self.new_button = tool_button("＋", NEW_CONVERSATION, rich_tooltip(
+        self.new_button = tool_button("add", NEW_CONVERSATION, rich_tooltip(
             NEW_CONVERSATION, "This one stays in the list, and goes on if the agent is answering."),
             self.new_requested.emit)
-        self.menu_button = tool_button("⋯", "More", "Rename, export, settings")
+        self.menu_button = tool_button("more_horiz", "More", "Rename, export, settings")
         self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu_button.setMenu(self._make_menu())
         row.addWidget(self.list_button)
