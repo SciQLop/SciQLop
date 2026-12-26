@@ -238,7 +238,10 @@ def test_a_real_tscat_database_comes_in_at_the_first_start(start, tmp_path, qtbo
 
 def test_closing_sciqlop_while_tscat_is_read_leaves_no_start_half_done(qapp, tmp_path):
     """Seen in batch mode: SciQLop quit before the read ended, and the start was destroyed pending."""
+    being_read = asyncio.Event()
+
     async def never_ends():
+        being_read.set()
         await asyncio.Event().wait()
 
     p = CocatRsProvider(author="me", session=FakeSession(signed_in=False), cache_dir=tmp_path / "cache",
@@ -246,7 +249,7 @@ def test_closing_sciqlop_while_tscat_is_read_leaves_no_start_half_done(qapp, tmp
 
     async def start_then_close():
         p.start()
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(being_read.wait(), 10)  # the local project opens in a thread before
         starting = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
         await p.close()
         return [task.done() for task in starting]  # asked here: asyncio.run ends what is left itself
