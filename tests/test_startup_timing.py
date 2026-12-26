@@ -1,6 +1,7 @@
 """SCIQLOP_STARTUP_TIMINGS=1 prints how long each startup phase took and every stall of the GUI thread
 after the window shows, with where it was: what to ask for when startup feels slow on someone's machine."""
 import re
+import sys
 import time
 
 from SciQLop.core import startup_timing
@@ -39,6 +40,18 @@ def test_a_mark_says_how_much_memory_the_process_holds(monkeypatch, capsys):
     startup_timing.mark("window shown")
     [line] = capsys.readouterr().err.splitlines()
     assert re.fullmatch(r"\[startup\] window shown \(\d+\.\d\ds from start, \d+ MB\)", line)
+
+
+def test_the_launcher_times_its_phases_without_psutil(monkeypatch, capsys):
+    """The installed launcher has none of the application's packages: a phase there failed the whole start."""
+    monkeypatch.setitem(sys.modules, "psutil", None)
+    monkeypatch.setenv(startup_timing.ENV, "1")
+    with startup_timing.phase("workspace uv sync"):
+        pass
+    startup_timing.mark("ready")
+    synced, ready = capsys.readouterr().err.splitlines()
+    assert re.fullmatch(r"\[startup\] workspace uv sync: \d+\.\d\ds \(\d+\.\d\ds from start\)", synced)
+    assert re.fullmatch(r"\[startup\] ready \(\d+\.\d\ds from start\)", ready)
 
 
 def test_a_gui_stall_after_show_is_reported_with_where_it_was(monkeypatch, capsys, qtbot, qapp):

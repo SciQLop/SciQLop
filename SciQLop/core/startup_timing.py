@@ -27,26 +27,34 @@ def say(message: str) -> None:
         print(f"[startup] {message}", file=sys.stderr, flush=True)
 
 
-def _resident_mb() -> int:
-    import psutil
+def _resident_mb() -> int | None:
+    try:
+        import psutil
+    except ModuleNotFoundError:  # the launcher, installed without the application's packages
+        return None
     return psutil.Process().memory_info().rss // 1024 ** 2
+
+
+def _memory(resident: int | None, held: int | None = None) -> str:
+    if resident is None:
+        return ""
+    return f", {resident} MB" if held is None else f", {resident} MB, {resident - held:+d} MB"
 
 
 def mark(name: str) -> None:
     if enabled():
-        say(f"{name} ({time.perf_counter() - _START:.2f}s from start, {_resident_mb()} MB)")
+        say(f"{name} ({time.perf_counter() - _START:.2f}s from start{_memory(_resident_mb())})")
 
 
 @contextmanager
 def phase(name: str):
-    start, held = time.perf_counter(), _resident_mb() if enabled() else 0
+    start, held = time.perf_counter(), _resident_mb() if enabled() else None
     try:
         yield
     finally:
         if enabled():
-            now, resident = time.perf_counter(), _resident_mb()
-            say(f"{name}: {now - start:.2f}s ({now - _START:.2f}s from start, {resident} MB, "
-                f"{resident - held:+d} MB)")
+            now = time.perf_counter()
+            say(f"{name}: {now - start:.2f}s ({now - _START:.2f}s from start{_memory(_resident_mb(), held)})")
 
 
 IN_QT = "in Qt (no Python running)"

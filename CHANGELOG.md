@@ -61,6 +61,7 @@
 
 ### Fixes before the release
 
+- Starting the installed SciQLop with `SCIQLOP_STARTUP_TIMINGS=1`, to see where the start spends its time, no longer fails with "No module named 'psutil'".
 - Properties: the adjustable inputs of a virtual product show their names again. In a pane of the usual width only the values were left.
 - Drop-down lists with many entries open at once. Filling one of 1000 entries froze the window for 2 s, 5000 for a minute. A very long entry, such as a catalogue's path, now widens the list that opens and no longer the whole panel.
 - `catalogs.list()` stays fast with many projects.
