@@ -1,7 +1,7 @@
 # Big catalogues: 20 s of frozen window at start, 13 GB of memory
 
 Found on 2026-12-26 with a real account, SciQLop main and cocat-rs 0.13.27. The freeze is fixed in
-SciQLop. The memory is not fixed yet.
+SciQLop. A closed project gives its memory back since cocat-rs 0.13.33. An open one still takes as much.
 
 ## What people saw
 
@@ -32,11 +32,14 @@ is selected.
 | Cause | Where | Measured | State |
 |---|---|---|---|
 | Followed catalogues opened and read at every start | SciQLop, `sciqlop_cocat/public.py`, `provider.py` | 26 s frozen, 4.5 GB with three followed; now 1.1 s, 0.76 GB | fixed |
-| A closed project is never freed | cocat-rs, `cocat-client/src/room.rs`, `Drop for Inner` | 471, 941, 1410, 1880 MB after opening and closing one catalogue 1 to 4 times | open |
-| Opening a project blocks all of Python | cocat-rs, `cocat-py/src/lib.rs`, `Project.open` keeps the GIL | 0.9 s for a 50 MB file | open |
+| A closed project is never freed | cocat-rs, `cocat-client/src/room.rs`, `Drop for Inner` | 471, 941, 1410, 1880 MB after opening and closing one catalogue 1 to 4 times; now flat | fixed in 0.13.33 |
+| Opening a project blocks all of Python | cocat-rs, `cocat-py/src/lib.rs`, `Project.open` kept the GIL; SciQLop opened on the window's thread | 0.9 s for a 50 MB file; now the window stops 3 ms at most (60,000 events) | fixed in 0.13.33 and `sciqlop_cocat/opening.py` |
 | Read-only catalogues are loaded as editable documents, then copied | both | 126,883 events, a 38 MB file: 427 MB in cocat-rs, about 440 MB more in SciQLop | open |
 
 ### The leak
+
+Fixed in cocat-rs 0.13.33: the document is destroyed first, which takes it out of the undo manager.
+What happened before:
 
 A project keeps an undo manager. Dropping it can panic (yrs 0.28 unwraps a lock it does not wait
 for), so the code forgets it on purpose. The comment beside it says this "costs a few small maps per
