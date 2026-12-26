@@ -11,8 +11,10 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from tempfile import TemporaryDirectory
 from typing import Callable
 
+import cocat_rs
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QLabel, QListWidget, QListWidgetItem, QVBoxLayout
 
@@ -46,9 +48,16 @@ def found(answer: dict) -> Found:
     return Found(dict(Counter(c for c in answer["catalogue"] if c)), answer["count"], bool(answer.get("capped")))
 
 
-def search(room, start: datetime, stop: datetime) -> Found:
-    """Blocks on the server: run it off the GUI thread. Any project of the account can ask."""
-    return found(room.preview(touching(start, stop), public=True))
+def search(url: str, cookie: str, start: datetime, stop: datetime) -> Found:
+    """Blocks on the server: run it off the GUI thread. cocat-rs searches only through a project: an
+    empty one, thrown away, so that none of the account's needs to be open."""
+    with TemporaryDirectory(prefix="sciqlop-public-search-") as folder:
+        project = cocat_rs.Project.open(folder, "public-search")
+        try:
+            project.use_server(url, cookie)
+            return found(project.preview(touching(start, stop), public=True))
+        finally:
+            project.close()
 
 
 def show_on(panel, provider, row: dict, on: bool) -> None:

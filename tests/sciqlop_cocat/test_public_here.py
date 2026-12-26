@@ -26,19 +26,59 @@ def test_the_events_found_are_counted_by_catalogue():
     assert found == ph.Found(counts={"a": 2, "b": 1}, total=12000, capped=True)
 
 
-class _Room:
-    def __init__(self, answer):
-        self.answer, self.asked = answer, None
+@pytest.fixture
+def public_server():
+    """Answers every public search with three events, none sent; ``asked`` keeps the requests."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from urllib.parse import parse_qs, urlparse
+    asked = []
 
-    def preview(self, text, public=False, limit=None):
-        self.asked = (text, public)
-        return self.answer
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            url = urlparse(self.path)
+            asked.append((url.path, parse_qs(url.query)))
+            events = url.path == "/api/public/events"  # else the list of the public catalogues
+            body = json.dumps({"total": 3, "events": []} if events else []).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    http = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{http.server_port}", asked
+    http.shutdown()
+    http.server_close()
 
 
-def test_the_search_is_the_server_s_public_one():
-    room = _Room({"catalogue": ["a"], "count": 1})
-    assert ph.search(room, START, STOP) == ph.Found({"a": 1}, 1, False)
-    assert room.asked == (ph.touching(START, STOP), True)
+def test_the_search_is_the_server_s_public_one(public_server):
+    url, asked = public_server
+    assert ph.search(url, "token", START, STOP) == ph.Found({}, 3, True)
+    path, query = asked[-1]
+    assert path == "/api/public/events" and set(query) == {"where", "limit"}
+
+
+def test_it_works_with_no_project_open(make_provider, public_server):
+    """It went through an open project, so an account with none of its own could not search."""
+    session = server()
+    session._rooms, session.url = [], public_server[0]
+
+    async def call(function, *args, **kwargs):
+        if function is ph.search:
+            return function(session.url, session.cookie, *args, **kwargs)
+        return await type(session).call(session, function, *args, **kwargs)
+    session.call = call
+    provider = make_provider(session)
+    run(provider.connect())
+    for room_id in list(provider._rooms):
+        provider.leave_room(room_id)
+    assert not provider._rooms and provider.can_search_public()
+    assert run(provider.public_here(START, STOP)).total == 3
 
 
 @pytest.fixture

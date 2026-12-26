@@ -95,13 +95,12 @@ class Following:
         return list(self._public_views.values())
 
     def can_search_public(self) -> bool:
-        return self._online() and bool(self._rooms)
+        return self._online()
 
     async def public_here(self, start, stop):
         """The public catalogues with events between ``start`` and ``stop``: a ``public_here.Found``."""
         from . import public_here
-        room = next(iter(self._rooms.values()))
-        return await asyncio.to_thread(public_here.search, room, start, stop)
+        return await self._session.call(public_here.search, start, stop)
 
     def _public_room_id(self, catalog: Catalog) -> str | None:
         row = self._public_views.get(catalog.uuid)
