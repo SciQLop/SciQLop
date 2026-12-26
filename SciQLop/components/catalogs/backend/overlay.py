@@ -51,6 +51,9 @@ def _disconnect_all_events(connections: dict[str, list[tuple]]) -> None:
     connections.clear()
 
 
+LAZY_FROM = 5000  # events: from there, only those around the panel's range are drawn
+
+
 class CatalogOverlay(QObject):
     """Draws events from one Catalog as vertical spans on a TimeSyncPanel."""
 
@@ -82,22 +85,16 @@ class CatalogOverlay(QObject):
         # React to event list changes
         catalog.provider.events_changed.connect(self._on_events_changed)
 
-        # Decide: lazy or eager
-        all_events = self._shown_events()
-        self._event_colors = self._mapper(all_events, self._color)
-        if len(all_events) >= 5000:
-            self._lazy = True
-            self._debounce = QTimer(self)
-            self._debounce.setSingleShot(True)
-            self._debounce.setInterval(200)
-            self._debounce.timeout.connect(self._refresh_visible)
-            # Connect to panel time range changes
-            if hasattr(panel, 'time_range_changed'):
-                panel.time_range_changed.connect(self._on_time_range_changed)
-            self._refresh_visible()
-        else:
-            for event in all_events:
-                self._add_span(event)
+        self._resync()
+
+    def _draw_only_around_the_panel_range(self) -> None:
+        self._lazy = True
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.setInterval(200)
+        self._debounce.timeout.connect(self._refresh_visible)
+        if hasattr(self._panel, 'time_range_changed'):
+            self._panel.time_range_changed.connect(self._on_time_range_changed)
 
     def clear(self) -> None:
         try:
@@ -330,6 +327,10 @@ class CatalogOverlay(QObject):
             return
         current_uuids = set(self._event_by_span_id.keys())
         new_events = self._shown_events()
+        if len(new_events) >= LAZY_FROM:  # here too: events loaded in the background arrive after the overlay
+            self._draw_only_around_the_panel_range()
+            self._refresh_visible()
+            return
         new_uuids = {e.uuid for e in new_events}
         self._event_colors = self._mapper(new_events, self._color)
 

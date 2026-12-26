@@ -342,3 +342,70 @@ def test_offline_a_followed_one_keeps_the_server_s_span_and_tags(make_provider, 
     again = make_provider(server(reachable=False))
     run(again.connect())
     assert "SOHO, STEREO A" in again.node_tooltip(NodeType.CATALOG, catalog=listed(again))
+
+
+# ---- the browser, while catalogues leave its list ----
+
+@pytest.fixture
+def three(make_provider):
+    """Three public catalogues side by side, none opened."""
+    session = FakeSession(rooms=ROOMS)
+    session.public = [{**DONKI, "id": f"public.donki.{name}", "name": name} for name in ("aaa", "bbb", "ccc")]
+    provider = make_provider(session)
+    run(provider.connect())
+    return provider
+
+
+@pytest.fixture
+def browser_on_aaa(qtbot, three):
+    """The catalogue browser, with the first of the three selected, so opened."""
+    from SciQLop.components.catalogs.ui.catalog_browser import CatalogBrowser
+    browser = CatalogBrowser()
+    qtbot.addWidget(browser)
+
+    async def select():
+        node = browser._tree_model._find_catalog_node(three, listed(three, "aaa"))
+        browser._catalog_tree.setCurrentIndex(browser._proxy_model.mapFromSource(browser._tree_model._index_of(node)))
+        await asyncio.sleep(0)
+    run(select())
+    return browser
+
+
+async def _reconnect(p, browser):
+    await p.reconnect()
+
+
+async def _sign_out(p, browser):
+    p.disconnect()
+
+
+async def _unfollow(p, browser):
+    p.unfollow("public.donki.aaa")
+
+
+async def _search_another(p, browser):
+    browser._filter_bar.setText("ccc")
+
+
+@pytest.mark.parametrize("act", [_reconnect, _sign_out, _unfollow, _search_another])
+def test_a_selected_one_that_leaves_the_list_opens_no_neighbour(three, browser_on_aaa, opened, act):
+    """Qt selects the next row when the selected one goes: each was opened, and followed, in turn."""
+    async def scenario():
+        await act(three, browser_on_aaa)
+        await asyncio.sleep(0)
+    run(scenario())
+    assert {name for name in opened if name.startswith("public.")} == {"public.donki.aaa"}
+    assert {row["id"] for row in three._remembered.followed} <= {"public.donki.aaa"}
+    assert browser_on_aaa._current_catalog is None and not browser_on_aaa._catalog_tree.selectedIndexes()
+
+
+def test_one_listed_again_while_it_loads_does_not_look_loading(three, browser_on_aaa):
+    from SciQLop.components.catalogs.ui.catalog_tree import LOADING_ROLE
+    model = browser_on_aaa._tree_model
+
+    def looks_loading():
+        return model.data(model._index_of(model._find_catalog_node(three, listed(three, "aaa"))), LOADING_ROLE)
+
+    assert looks_loading()
+    run(three.reconnect())
+    assert not three.is_loading(listed(three, "aaa")) and not looks_loading()

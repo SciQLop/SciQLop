@@ -15,6 +15,18 @@ Memory went to 4.6 GB. With the six biggest public catalogues open, it reached 1
 3. It read all their events, on the same thread.
 4. Each sync read them all again.
 
+Many of the followed catalogues had never been chosen by anyone:
+
+1. A public catalogue is selected in the catalogue tree.
+2. Its row leaves the list: sign-out, reconnection, "Unfollow", or a search typed above the tree.
+3. Qt selects the row below instead.
+4. Selecting a catalogue opens it, and opening it follows it for good.
+5. That row leaves too, and so on down the folder.
+
+This was found while checking a review of the first fix, by running the real browser: neither the
+review nor the tests had seen it. Fixed in `catalog_browser.py`: when the selected row leaves, nothing
+is selected.
+
 ## The four causes
 
 | Cause | Where | Measured | State |

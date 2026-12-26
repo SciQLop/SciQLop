@@ -62,6 +62,9 @@
 ### Fixes before the release
 
 - **SciQLop no longer freezes at start for people who follow public catalogues.** Every public catalogue ever opened was opened and read again at each start: 20 s of frozen window and several GB of memory with a few big ones. They are now opened when you use them, from the copy on your computer, and read in the background. Links to catalogues of shared projects too.
+- **Public catalogues you never opened are no longer downloaded.** With one selected, signing out, a reconnection, "Unfollow" or a search in the catalogue tree opened the ones below it one after the other, and followed them for good. If you follow some you never chose, right-click them and take "Unfollow".
+- A big catalogue put on a panel while its events were still loading no longer freezes the window when they arrive.
+- A catalogue listed again after a reconnection no longer looks like it is loading for ever, and the comparison window shows its events.
 - Starting the installed SciQLop with `SCIQLOP_STARTUP_TIMINGS=1`, to see where the start spends its time, no longer fails with "No module named 'psutil'".
 - Properties: the adjustable inputs of a virtual product show their names again. In a pane of the usual width only the values were left.
 - Drop-down lists with many entries open at once. Filling one of 1000 entries froze the window for 2 s, 5000 for a minute. A very long entry, such as a catalogue's path, now widens the list that opens and no longer the whole panel.

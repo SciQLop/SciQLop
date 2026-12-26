@@ -329,3 +329,30 @@ def test_an_event_filter_draws_only_the_kept_events_and_none_draws_all(qtbot, qa
     assert set(overlay._event_by_span_id) == {first.uuid} and overlay.span_count == 1
     overlay.set_event_filter(None)
     assert overlay.span_count == 3
+
+
+def test_a_big_catalog_whose_events_arrive_later_draws_only_around_the_panel(qtbot, qapp):
+    """A catalogue loading in the background is empty when dropped on a panel: it drew every event
+    on arrival, freezing the window."""
+    from SciQLop.components.catalogs.backend.overlay import CatalogOverlay
+    from SciQLop.components.catalogs.backend.dummy_provider import DummyProvider
+    from SciQLop.components.plotting.ui.time_sync_panel import TimeSyncPanel
+    from SciQLop.core import TimeRange
+
+    panel = TimeSyncPanel("late-panel")
+    base = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    panel.time_range = TimeRange(base.timestamp(), (base + timedelta(days=200)).timestamp())
+    provider = DummyProvider(num_catalogs=1, events_per_catalog=5000)
+    catalog = provider.catalogs()[0]
+    events = provider.events(catalog)
+    provider._set_events(catalog, [])
+    overlay = CatalogOverlay(catalog=catalog, panel=panel)
+    provider._set_events(catalog, events)
+
+    provider.events_changed.emit(catalog)
+
+    assert 0 < overlay.span_count < 1000
+    first_day = {e.uuid for e in events[:1]}
+    assert first_day <= set(overlay._event_by_span_id)
+    panel.time_range = TimeRange((base + timedelta(days=3000)).timestamp(), (base + timedelta(days=3200)).timestamp())
+    qtbot.waitUntil(lambda: overlay.span_count and not first_day & set(overlay._event_by_span_id), timeout=3000)

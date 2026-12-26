@@ -450,6 +450,7 @@ class CatalogTreeModel(QAbstractItemModel):
         self._place_catalog(provider, catalog)
 
     def _on_catalog_removed(self, provider: CatalogProvider, catalog: object) -> None:
+        self._loading_uuids.discard(catalog.uuid)  # it may be listed again, under the same uuid
         node = self._find_catalog_node(provider, catalog)
         if node is not None:
             self._remove_catalog_node(node)

@@ -144,6 +144,22 @@ def test_time_picker_shows_events_that_arrive_after_the_catalog_is_picked(qtbot)
     assert len(picker.variants()) == 1, "the event ticked before the refresh stays ticked"
 
 
+def test_time_picker_fills_when_the_picked_catalog_was_listed_again(qtbot):
+    """A provider that lists its catalogues again (reconnect) makes a new object of the same uuid."""
+    from SciQLop.components.catalogs.backend.provider import Catalog
+    from SciQLop.components.comparison.ui.pickers import PICKERS
+    provider, catalog = _catalog_with("CmpWizAgain", _event("one", 0))
+    picker = PICKERS["time"](_template(), None)
+    qtbot.addWidget(picker)
+    _check_events(picker, catalog, 0)
+    picker.event_list.clear()
+
+    again = Catalog(uuid=catalog.uuid, name=catalog.name, provider=provider)
+    provider.events_changed.emit(again)
+
+    assert picker.event_list.count() == 1
+
+
 def test_time_picker_says_events_are_loading(qtbot, monkeypatch):
     from SciQLop.components.comparison.ui.pickers import PICKERS
     provider, catalog = _catalog_with("CmpWizLoading")

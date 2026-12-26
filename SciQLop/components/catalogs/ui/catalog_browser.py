@@ -251,7 +251,11 @@ class CatalogBrowser(QWidget):
         self._proxy_model = _CatalogFilterProxy()
         self._proxy_model.setSourceModel(self._tree_model)
         self._catalog_tree = QTreeView()
+        self._rows_leaving = self._selection_was_lost = False
+        # Before setModel: Qt's own slot on this signal moves the selection to a neighbour.
+        self._proxy_model.rowsAboutToBeRemoved.connect(self._on_rows_leaving)
         self._catalog_tree.setModel(self._proxy_model)
+        self._proxy_model.rowsRemoved.connect(self._on_rows_left)
         self._proxy_model.rowsInserted.connect(self._expand_new_sections)
         self._expand_new_sections(QModelIndex(), 0, self._proxy_model.rowCount() - 1)
         self._catalog_tree.setHeaderHidden(True)
@@ -532,21 +536,31 @@ class CatalogBrowser(QWidget):
                 self._tree_model.flags(source_index) & Qt.ItemFlag.ItemIsEditable):
             self._catalog_tree.edit(proxy_index)
 
+    def _on_rows_leaving(self, *_) -> None:
+        self._rows_leaving = True
+
+    def _on_rows_left(self, *_) -> None:
+        """The selected row left (or its folder): nothing is selected, instead of the neighbour Qt chose,
+        which selecting would open, so download, then the next one as the list empties."""
+        self._rows_leaving = False
+        if self._selection_was_lost:
+            self._selection_was_lost = False
+            self._catalog_tree.selectionModel().clear()
+            self._show_no_catalog(None)
+            self._update_toolbar()
+
     def _on_catalog_selected(self, current: QModelIndex, previous: QModelIndex) -> None:
+        if self._rows_leaving:
+            self._selection_was_lost = True
+            return
         source_index = self._proxy_model.mapToSource(current)
         node = self._tree_model.node_from_index(source_index)
         if node is self._tree_model._root or node.is_placeholder:
             return
         if node.catalog is not None and node.catalog is self._current_catalog:
             return
-        # Disconnect from previously connected provider
-        if self._events_changed_provider is not None:
-            try:
-                self._events_changed_provider.events_changed.disconnect(self._on_events_changed)
-            except RuntimeError:
-                pass
-            self._events_changed_provider = None
         if node.catalog is not None:
+            self._stop_following_events()
             self._current_provider = node.provider
             self._current_catalog = node.catalog
             self._event_model.set_context(node.provider, node.catalog)
@@ -557,12 +571,24 @@ class CatalogBrowser(QWidget):
             node.provider.events_changed.connect(self._on_events_changed)
             self._events_changed_provider = node.provider
         else:
-            self._current_provider = node.provider
-            self._current_catalog = None
-            self._event_model.set_context(None, None)
-            self._event_model.clear()
-            self._install_event_filter(None, None, [])
+            self._show_no_catalog(node.provider)
         self._update_toolbar()
+
+    def _stop_following_events(self) -> None:
+        if self._events_changed_provider is not None:
+            try:
+                self._events_changed_provider.events_changed.disconnect(self._on_events_changed)
+            except RuntimeError:
+                pass
+            self._events_changed_provider = None
+
+    def _show_no_catalog(self, provider) -> None:
+        self._stop_following_events()
+        self._current_provider = provider
+        self._current_catalog = None
+        self._event_model.set_context(None, None)
+        self._event_model.clear()
+        self._install_event_filter(None, None, [])
 
     def _on_event_selected(self, current: QModelIndex, previous: QModelIndex) -> None:
         if not self._highlighting:

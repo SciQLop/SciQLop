@@ -106,7 +106,7 @@ class TimePicker(VariantPicker):
 
     def _on_catalog_changed(self, catalog) -> None:
         picked = self._picked()
-        if picked is not None and picked[1] is catalog:
+        if picked is not None and picked[1].uuid == catalog.uuid:
             self._show_catalog(self.catalog_combo.currentIndex())
 
     def _show_catalog(self, index: int) -> None:
