@@ -136,6 +136,23 @@ def run(coroutine):
     return asyncio.run(coroutine)
 
 
+def test_the_window_gets_its_turn_between_two_projects(make_provider, opened):
+    """Opening a project of 100 000 events takes a second: ten of them in one go froze SciQLop."""
+    p = make_provider(FakeSession(rooms=ROOMS))
+    seen = []
+
+    async def scenario():
+        async def window():
+            while len(opened) < len(ROOMS):
+                seen.append(len(opened))
+                await asyncio.sleep(0)
+        turns = asyncio.ensure_future(window())
+        await p.connect()
+        await turns
+    run(scenario())
+    assert 1 in seen
+
+
 def test_connect_lists_rooms_with_personal_first(make_provider):
     p = make_provider(FakeSession(rooms=ROOMS))
     folders = []

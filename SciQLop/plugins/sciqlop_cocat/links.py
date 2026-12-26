@@ -43,15 +43,16 @@ class Linking:
                 {link["id"] for link in self._links.values()}:
             self.show_links()
         for catalog in self._links_from(room_id):
-            self.reload_catalog(catalog)
+            self.reread(catalog)
 
     def _wrap_link(self, home: str, link: dict) -> None:
         catalog = Catalog(uuid=VIEW_PREFIX + link["id"], name=f"{link['name']} (from {link['project_name']})",
                           provider=self, path=[home, LINKED])
         self._links[catalog.uuid] = link
         self._catalogs[catalog.uuid] = catalog
-        source = self._linked_catalogue(catalog)
-        self._set_events(catalog, self._readable_members(catalog, source) if source is not None else [])
+        if self._linked_catalogue(catalog) is not None:
+            self._unread.add(catalog.uuid)
+        self._set_events(catalog, [])
         self.catalog_added.emit(catalog)
 
     def _linked_catalogue(self, catalog: Catalog):

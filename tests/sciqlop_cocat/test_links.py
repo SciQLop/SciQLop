@@ -4,7 +4,7 @@ import pytest
 
 from SciQLop.components.catalogs import CatalogEvent
 from SciQLop.components.catalogs.backend.provider import NodeType
-from .conftest import HOUR, T0
+from .conftest import HOUR, T0, wait_until_read
 from .test_provider_rooms import FakeSession, make_provider, opened, run  # noqa: F401
 
 PROJECTS = [cocat_rs.ProjectInfo("a", "My catalogues", "owner", personal=True),
@@ -28,6 +28,13 @@ def named(p, name):
     return next((c for c in p.catalogs() if c.name == name), None)
 
 
+def shown(p, view):
+    """A link's events: asked for once, then shown when the background read ends."""
+    p.events(view)
+    wait_until_read(p, view)
+    return p.events(view)
+
+
 def link(p, catalog):
     [action] = [a for a in p.actions(catalog) if a.name == "Link into My catalogues"]
     action.callback(catalog)
@@ -38,7 +45,7 @@ def test_a_catalogue_of_another_project_can_be_linked_into_my_catalogues(p):
     original = shocks_in_shared(p)
     view = link(p, original)
     assert view.path == ["a", "Linked"]
-    assert [e.uuid for e in p.events(view)] == ["e1"]
+    assert [e.uuid for e in shown(p, view)] == ["e1"]
     assert p.events(view)[0] is p.events(original)[0]  # one event, shown twice
     assert p.capabilities(view) == set()
 
@@ -73,7 +80,8 @@ def test_links_are_shown_again_at_the_next_start(p, make_provider):
     again = make_provider(FakeSession(rooms=PROJECTS))
     run(again.connect())
     view = named(again, "shocks (from Shared)")
-    assert view is not None and [e.uuid for e in again.events(view)] == ["e1"]
+    assert view is not None and not again._events.get(view.uuid)  # read when used, not at every start
+    assert [e.uuid for e in shown(again, view)] == ["e1"]
 
 
 def test_a_link_to_a_left_project_is_empty_and_says_how_to_see_it(p):
@@ -123,6 +131,19 @@ def test_a_link_made_elsewhere_shows_after_the_next_remote_changes(p, opened):
 def test_a_link_whose_catalogue_arrives_later_fills_in(p):
     from SciQLop.plugins.sciqlop_cocat.remote import RoomListener
     view = link(p, shocks_in_shared(p))
+    shown(p, view)
     p._set_events(view, [])  # as before its catalogue reached this computer
     RoomListener(p, "c").changes_done()
-    assert [e.uuid for e in p.events(named(p, "shocks (from Shared)"))] == ["e1"]
+    assert [e.uuid for e in shown(p, named(p, "shocks (from Shared)"))] == ["e1"]
+
+
+def test_a_link_nobody_opened_is_not_read_when_its_project_changes(p, monkeypatch):
+    from SciQLop.plugins.sciqlop_cocat import rereading
+    from SciQLop.plugins.sciqlop_cocat.remote import RoomListener
+    original = shocks_in_shared(p)
+    view = link(p, original)
+    monkeypatch.setattr(rereading, "read_change", lambda *a: pytest.fail("read, though nobody opened it"))
+    p.add_event(original, CatalogEvent(uuid="e2", start=T0 + HOUR, stop=T0 + 2 * HOUR))
+    p.refresh_smart_catalogs()
+    RoomListener(p, "c").changes_done()
+    assert p._reading is None and view.uuid in p._unread

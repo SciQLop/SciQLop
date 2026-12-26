@@ -170,3 +170,13 @@ def no_connect_retry_after_the_test(monkeypatch):
     for p in made:
         if shiboken6.isValid(p):
             p._retry_timer.stop()
+
+
+def wait_until_read(provider, catalog, timeout_ms=5000):
+    """Pumps Qt until the background worker's reads are shown."""
+    from PySide6.QtTest import QTest
+    for _ in range(timeout_ms // 5):
+        if not provider.is_loading(catalog) and provider._reading is None:
+            return
+        QTest.qWait(5)
+    raise AssertionError(f"{catalog.name} is still loading after {timeout_ms} ms")

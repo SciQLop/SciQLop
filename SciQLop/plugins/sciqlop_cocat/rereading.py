@@ -167,8 +167,7 @@ class Rereading:
 
     def mark_smart_dirty(self, room_id: str) -> None:
         """Any event edit can change a smart catalogue's members; re-read the ones in use shortly."""
-        if any(c.uuid in self._smart and self._read_once_used(c) for c in self._catalogs_of(room_id)) \
-                or self._links_from(room_id):
+        if self._following_events_of(room_id):
             self._smart_dirty.add(room_id)
             self._smart_timer.start()
 
@@ -176,9 +175,12 @@ class Rereading:
         self._smart_timer.stop()
         dirty, self._smart_dirty = self._smart_dirty, set()
         for room_id in dirty:
-            self._queue_rereads([c for c in self._catalogs_of(room_id)
-                                 if c.uuid in self._smart and self._read_once_used(c)])
-            self._queue_rereads(self._links_from(room_id))
+            self._queue_rereads(self._following_events_of(room_id))
+
+    def _following_events_of(self, room_id: str) -> list[Catalog]:
+        """The project's smart catalogues and the links to it, those in use."""
+        smart = [c for c in self._catalogs_of(room_id) if c.uuid in self._smart]
+        return [c for c in [*smart, *self._links_from(room_id)] if self._read_once_used(c)]
 
     def _reread_public_smart(self) -> None:
         """cocat-rs keeps each search's answer a minute: a re-read here asks the server again,
@@ -263,6 +265,8 @@ class Rereading:
             self._changed_in_first_read.add(catalog.uuid)
 
     def _end_first_read(self, catalog: Catalog) -> None:
+        if catalog.uuid in self._reread_queue:  # asked again meanwhile: that read ends it
+            return
         if catalog.uuid in self._first_reads:
             self._first_reads.discard(catalog.uuid)
             self.loading_finished.emit(catalog)

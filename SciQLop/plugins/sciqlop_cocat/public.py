@@ -1,7 +1,8 @@
 """Public catalogues. Each one is a project of one catalogue that every signed-in account reads and
 the server keeps up to date (curators, or a relay from DONKI, AMDA, ...). All of them are listed
 under "Public catalogues", read-only; one is downloaded the first time it is opened, then followed
-live: kept in sync, and joined again at the next start."""
+live. The next start only lists the followed ones: each is opened from its copy on this computer, and
+brought up to date, when first used. (Opening and reading them all at start froze SciQLop for 20 s.)"""
 from __future__ import annotations
 
 import asyncio
@@ -81,8 +82,9 @@ class Following:
                           path=[PUBLIC, *folder_path(row.get("folder"))])
         self._public_views[catalog.uuid] = row
         self._catalogs[catalog.uuid] = catalog
-        source = self._public_source(catalog)
-        self._set_events(catalog, self._readable_members(catalog, source) if source is not None else [])
+        if self._public_source(catalog) is not None:
+            self._unread.add(catalog.uuid)
+        self._set_events(catalog, [])
         self.catalog_added.emit(catalog)
 
     def public_view(self, public_id: str) -> Catalog | None:
@@ -118,18 +120,22 @@ class Following:
         """After remote changes or a sync: the catalogue may just have arrived."""
         synced = self.room_status(room_id) == "synced"
         for catalog in self._public_views_of(room_id):
-            if self._public_source(catalog) is not None:
-                self.reload_catalog(catalog)
-            if synced:
-                self._loaded(catalog)
+            if synced and catalog.uuid in self._public_loading:
+                self._read_then_loaded(catalog)
+            else:
+                self.reread(catalog)
 
     # ---- loading on first open ----
 
     def events(self, catalog: Catalog, start=None, stop=None):
         row = self._public_views.get(catalog.uuid)
-        if row is not None and row["id"] not in self._rooms and self._online():
+        if row is not None and row["id"] not in self._rooms and self._can_load(row):
             self._start_loading(catalog, row)
         return super().events(catalog, start, stop)
+
+    def _can_load(self, row: dict) -> bool:
+        """Without the server, only from the copy a followed one has here, if this window may open it."""
+        return self._online() or (row["id"] in self._public_ids and row["id"] not in self._elsewhere)
 
     def is_loading(self, catalog: Catalog) -> bool:
         return catalog.uuid in self._public_loading
@@ -145,6 +151,14 @@ class Following:
         await self.follow(row)
         if row["id"] not in self._rooms:  # joining failed, and said why
             self._loaded(catalog)
+        elif self._offline or self._public_source(catalog) is not None:
+            self._read_then_loaded(catalog)  # the copy kept here shows now; the sync reads what is new
+
+    def _read_then_loaded(self, catalog: Catalog) -> None:
+        """Its loading ends with the background read that shows its events."""
+        self._public_loading.discard(catalog.uuid)
+        self._first_reads.add(catalog.uuid)
+        self._queue_rereads([catalog])
 
     def _loaded(self, catalog: Catalog) -> None:
         if catalog.uuid in self._public_loading:
@@ -158,7 +172,6 @@ class Following:
         self._public_ids.add(row["id"])
         self._room_infos[row["id"]] = as_info(row)
         await self.join_room(row["id"])
-        self.public_may_have_changed(row["id"])
         self.status_changed.emit()
 
     def unfollow(self, room_id: str) -> None:

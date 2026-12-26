@@ -5,7 +5,7 @@ import pytest
 
 from SciQLop.components.catalogs.backend.provider import NodeType
 from SciQLop.plugins.sciqlop_cocat.remote import RoomListener
-from .conftest import HOUR, T0
+from .conftest import HOUR, T0, wait_until_read
 from .test_provider_rooms import PUBLIC, ROOMS, FakeSession, make_provider, opened, run  # noqa: F401
 
 DONKI = {"id": "public.donki.cme", "name": "CMEs", "folder": "DONKI", "source": "", "description": "",
@@ -41,6 +41,19 @@ def publish_one_event(room):
     cmes.add_events([room.create_event(start=T0, stop=T0 + HOUR, author="curator").uuid])
 
 
+def shown(p, view=None):
+    """Its events, as the browser gets them: asked for once, then shown when the background read ends."""
+    view = view or listed(p)
+    run(_ask_for(p, view))
+    wait_until_read(p, view)
+    return p.events(view)
+
+
+async def _ask_for(p, view):
+    p.events(view)
+    await asyncio.sleep(0)
+
+
 def opened_once(p, opened):
     """Selects it, as the catalogue browser does, and lets the server's copy arrive."""
     async def scenario():
@@ -50,6 +63,7 @@ def opened_once(p, opened):
         RoomListener(p, DONKI["id"]).changes_done()
         p.room_status_changed(DONKI["id"], "synced")
     run(scenario())
+    wait_until_read(p, listed(p))
     return listed(p)
 
 
@@ -89,7 +103,50 @@ def test_an_opened_one_is_kept_up_to_date_from_the_next_start(p, opened, make_pr
     run(p.close())
     again = make_provider(server())
     run(again.connect())
-    assert DONKI["id"] in again._rooms and len(again.events(listed(again))) == 1
+    assert len(shown(again)) == 1 and DONKI["id"] in again._rooms
+
+
+def opened_in_an_earlier_session(p, opened, make_provider, reachable=True):
+    opened_once(p, opened)
+    run(p.close())
+    opened.clear()
+    again = make_provider(server(reachable))
+    run(again.connect())
+    return again
+
+
+def test_the_next_start_opens_none_of_them_before_it_is_used(p, opened, make_provider):
+    """Every one ever opened was opened and read again at each start: 20 s of frozen window."""
+    again = opened_in_an_earlier_session(p, opened, make_provider)
+    assert DONKI["id"] not in opened and not again.is_loading(listed(again))
+    assert "Unfollow" in [a.name for a in again.actions(listed(again))]
+
+
+def test_one_kept_from_an_earlier_session_can_be_unfollowed_unopened(p, opened, make_provider, tmp_path):
+    again = opened_in_an_earlier_session(p, opened, make_provider)
+    [unfollow] = [a for a in again.actions(listed(again)) if a.name == "Unfollow"]
+    unfollow.callback(listed(again))
+    assert not list((tmp_path / "cache").glob(f"{DONKI['id']}.*")) and not again._remembered.followed
+
+
+def test_its_events_are_never_read_on_the_gui_thread(p, opened, monkeypatch):
+    import threading
+    from SciQLop.plugins.sciqlop_cocat import provider as provider_module, rereading
+    threads = []
+    monkeypatch.setattr(provider_module.CocatRsProvider, "_read_now",
+                        lambda *a: pytest.fail("read on the GUI thread"))
+    read = rereading.read_change
+    monkeypatch.setattr(rereading, "read_change",
+                        lambda *a: threads.append(threading.current_thread()) or read(*a))
+    assert len(p.events(opened_once(p, opened))) == 1
+    assert threads and threading.main_thread() not in threads
+
+
+def test_it_is_loading_until_its_events_are_shown(p, opened):
+    counts = []
+    p.loading_finished.connect(lambda c: counts.append(len(p._events[c.uuid])))
+    opened_once(p, opened)
+    assert counts == [1]
 
 
 def test_a_listed_one_offers_a_copy_and_once_opened_what_a_reader_can_do(p, opened):
@@ -131,7 +188,7 @@ def test_offline_only_the_opened_ones_are_listed(p, opened, make_provider):
     again = make_provider(server(reachable=False))
     run(again.connect())
     assert [c.name for c in again.catalogs() if c.path[0] == "public"] == ["CMEs"]
-    assert again.events(listed(again)) and not again.is_loading(listed(again))
+    assert len(shown(again)) == 1
 
 
 def test_one_no_longer_public_leaves_the_list(p, opened):

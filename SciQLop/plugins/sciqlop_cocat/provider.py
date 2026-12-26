@@ -41,7 +41,7 @@ from .merging import Brought, bring_into, conflicts
 from .conflicts_dialog import ask_conflicts
 from .history import ProjectHistory
 from .remembered import Remembered
-from .public import PUBLIC, PUBLIC_FOLDER, Following, as_info
+from .public import PUBLIC, PUBLIC_FOLDER, Following
 from .links import Linking
 from .searches import Searching
 from .all_events import ShowingAllEvents
@@ -493,9 +493,10 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
             if room_id not in self._public_ids:
                 self.folder_added.emit([room_id])
         left = self._remembered.left
-        for room_id in self._room_infos:
-            if room_id not in left:
+        for room_id in list(self._room_infos):
+            if room_id in self._room_infos and room_id not in left:  # signed out meanwhile: none of them
                 await self.join_room(room_id)
+                await asyncio.sleep(0)  # opening a big one takes a second: the window gets its turn
         self.show_links()
         self.status_changed.emit()
 
@@ -561,11 +562,13 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         await self._learn_author()
         local = self._local_with_catalogues()
         self._local_ids = {i.id for i in local}
-        followed = [as_info(row) for row in self._remembered.followed]
-        self._public_ids = {info.id for info in followed}
+        self._public_ids = {row["id"] for row in self._remembered.followed}  # opened when first used
         self._connected = True
-        await self._show_projects([*infos, *local, *followed], _default_project(infos))
-        self.show_public(await self._public_rows())
+        await self._show_projects([*infos, *local], _default_project(infos))
+        public = await self._public_rows()
+        if not self._connected:  # signed out meanwhile
+            return False
+        self.show_public(public)
         await self._offer_move()
         return True
 
@@ -1082,9 +1085,9 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         row = self._public_views[catalog.uuid]
         copy = action("Copy into a project…", lambda c: asyncio.ensure_future(self.copy_public_catalogue(row)))
         online = [copy] if self._online() else []
-        if row["id"] not in self._rooms:
-            return online
         unfollow = action("Unfollow", lambda c: self.unfollow(row["id"]))
+        if row["id"] not in self._rooms:
+            return [*([unfollow] if row["id"] in self._public_ids else []), *online]
         history = [action("History…", lambda c: self._show_history(row["id"]))] if self._online() else []
         return [unfollow, *history, action("Export…", self._ask_and_export), *online]
 
