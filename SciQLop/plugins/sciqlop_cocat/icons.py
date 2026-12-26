@@ -10,9 +10,10 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, 
 from PySide6.QtWidgets import QApplication
 
 GREEN, AMBER, RED, GREY, BLUE, SLATE = "#3fa34d", "#e0a526", "#d0453a", "#9a9a9a", "#4a7fc1", "#55606e"
-BADGES = {  # state -> (shape, colour): one shape per state, the colour only a second cue
+BADGES = {  # state -> (shape, colour): one shape per state to tell apart, the colour only a second cue
     "synced": ("dot", GREEN),                 # all sent and received
     "connecting": ("ring", AMBER),            # on its way
+    "opening": ("ring", AMBER),               # its copy here is being read; "connecting" follows
     "offline": ("triangle", AMBER),           # server unreachable: changes wait
     "unauthorized": ("cross", RED),           # the sign-in ended
     "no_access": ("no entry", RED),           # the person was removed from the project

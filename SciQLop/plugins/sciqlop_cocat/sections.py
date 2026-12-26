@@ -79,7 +79,7 @@ class Placing:
 
     def _my_catalogues_note(self) -> str | None:
         mine = next((r for r in self._room_infos if self._is_my_catalogues(r)), None)
-        if mine is None or mine in self._rooms or mine not in self._local_ids:
+        if mine is None or mine in self._rooms or mine in self._opening or mine not in self._local_ids:
             return None
         if mine in self._elsewhere:
             return ("Open in another SciQLop window: release it there, then right-click "
@@ -88,6 +88,8 @@ class Placing:
 
     def project_state(self, room_id: str) -> str:
         """The word its icon and tooltip show."""
+        if room_id in self._opening:
+            return "opening"
         if room_id in self._elsewhere:
             return "elsewhere"
         if room_id in self._local_ids:

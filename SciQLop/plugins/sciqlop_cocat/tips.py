@@ -21,6 +21,7 @@ ACTIONS = {
     "Sign in…": "Sign in through your browser: your catalogues follow you, and you see projects shared with you",
     "Sign out": "Stop syncing; My catalogues stays usable from this computer",
     "Connecting…": "SciQLop is loading your projects from CoCat",
+    "Opening…": "SciQLop is reading its copy on this computer",
     "Try again": "Load your projects from CoCat now. SciQLop also tries again by itself every 30 seconds",
     "Open CoCat in browser": "The CoCat web app, which also manages groups",
     "Leave": "Hide this project here; Join brings it back",
@@ -100,6 +101,10 @@ def project_tip(info, *, state: str | None, local: bool, default: bool, catalogu
     notes = ["Right-click > Join to load it"] * (not loaded)
     notes += ["New catalogues go here unless you choose a project"] * default
     return _html(info.name, rows, notes)
+
+
+def opening_tip(name: str) -> str:
+    return _html(name, [("State", "Opening…")], [])
 
 
 def closed_local_tip(name: str, elsewhere: bool) -> str:

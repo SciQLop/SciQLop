@@ -7,7 +7,7 @@ from SciQLop.components.catalogs import CatalogEvent, CatalogRegistry
 from SciQLop.components.catalogs.backend.provider import Section
 from SciQLop.plugins.sciqlop_cocat import provider as provider_module
 from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
-from .conftest import HOUR, T0, loaded, own_catalogs, project_actions
+from .conftest import HOUR, T0, loaded, openings_ended, own_catalogs, project_actions
 
 
 class FakeSignIn:
@@ -592,7 +592,13 @@ def test_start_connects_only_when_signed_in(make_provider, opened):
     run(_call_and_settle(signed_out.start))
     assert errors == [] and signed_out._rooms == {}
     signed_in = make_provider(FakeSession(rooms=ROOMS))
-    run(_call_and_settle(signed_in.start))
+
+
+    async def start():
+        signed_in.start()
+        await openings_ended(signed_in)
+        await signed_in._starting
+    run(start())
     assert sorted(signed_in._rooms) == ["a", "b"]
 
 

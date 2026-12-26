@@ -49,6 +49,7 @@ from .submission import Submitting
 from .tscat_first_start import ImportingTscat
 from .sections import Placing
 from .rereading import Rereading, Snapshot
+from .opening import Opening
 from .discussions import Discussing
 from .sharing_dialog import describe, show_sharing_dialog
 from .convert import (
@@ -218,7 +219,7 @@ def _default_project(infos) -> str | None:
     return next((i.id for i in infos if i.personal), infos[0].id if infos else None)
 
 
-class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvents, Following, Linking, Submitting, ImportingTscat, CatalogProvider):
+class CocatRsProvider(Discussing, Placing, Opening, Rereading, Searching, ShowingAllEvents, Following, Linking, Submitting, ImportingTscat, CatalogProvider):
     NAME = PROVIDER_NAME
     FORMER_NAMES = ("My Catalogs", "Tscat Catalogs")  # the tscat provider and plugin: imported at first start
     CATALOG_WORD = "catalogue"
@@ -269,6 +270,7 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         self._links: dict[str, dict] = {}      # a link's uuid in SciQLop -> the link, as cocat-rs lists it
         self._offline = False                  # the projects shown are the last session's
         self._versions_provider = None         # past versions, made on the first View
+        self._start_opening()
         super().__init__(name=self.NAME, parent=parent, description=self.DESCRIPTION)
         self._range_timer = QTimer(self)
         self._range_timer.setSingleShot(True)
@@ -496,7 +498,7 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         for room_id in list(self._room_infos):
             if room_id in self._room_infos and room_id not in left:  # signed out meanwhile: none of them
                 await self.join_room(room_id)
-                await asyncio.sleep(0)  # opening a big one takes a second: the window gets its turn
+                await asyncio.sleep(0)  # showing a big one takes a while too: the window gets its turn
         self.show_links()
         self.status_changed.emit()
 
@@ -559,8 +561,11 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
                                          f"every {CONNECT_RETRY_S} s (right-click My catalogues > Try again)")
             return False
         self._clear_shown()  # the signed-out view, if shown
+        await self._openings_ended()
         await self._learn_author()
-        local = self._local_with_catalogues()
+        local = await self._local_with_catalogues()
+        if not self._session.signed_in:  # signed out meanwhile
+            return False
         self._local_ids = {i.id for i in local}
         self._public_ids = {row["id"] for row in self._remembered.followed}  # opened when first used
         self._connected = True
@@ -572,16 +577,18 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         await self._offer_move()
         return True
 
-    def _local_with_catalogues(self) -> list:
+    async def _local_with_catalogues(self) -> list:
         """An empty project kept on this computer has nothing to move: forgotten at sign-in."""
-        return [info for info in self._local_infos() if not self._dropped_as_empty(info.id)]
+        return [info for info in self._local_infos() if not await self._dropped_as_empty(info.id)]
 
-    def _dropped_as_empty(self, room_id: str) -> bool:
+    async def _dropped_as_empty(self, room_id: str) -> bool:
         """Never one that another SciQLop window has open."""
         if not self._hold(room_id):
             return False
         try:
-            room = open_room(str(self._local_dir), room_id)
+            room = await self._open_wanted(room_id, lambda: open_room(str(self._local_dir), room_id))
+            if room is None:  # signed out meanwhile
+                return False
             try:
                 empty = not room.catalogues()
             finally:
@@ -777,7 +784,7 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         self.status_changed.emit()
 
     def _clear_shown(self) -> None:
-        for room_id in list(self._rooms):
+        for room_id in [*self._rooms, *self._opening]:
             self.leave_room(room_id)
         for room_id in self._room_infos:
             if room_id not in self._public_ids:
@@ -790,14 +797,21 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         self._default_room_id = None
 
     async def join_room(self, room_id: str) -> None:
-        if room_id in self._rooms or not self._may_open(room_id):
-            return
-        try:
-            room = open_room(str(self._local_dir if room_id in self._local_ids else self._server_cache()), room_id)
-        except Exception as error:
-            self._let_go(room_id)
-            self.error_occurred.emit(f"Cannot open project '{room_id}': {error}")
-            return
+        async with self._turns[room_id]:
+            if room_id in self._rooms or room_id not in self._room_infos or not self._may_open(room_id):
+                return
+            folder = str(self._local_dir if room_id in self._local_ids else self._server_cache())
+            try:
+                room = await self._open_wanted(room_id, lambda: open_room(folder, room_id))
+            except Exception as error:
+                self._let_go(room_id)
+                self.error_occurred.emit(f"Cannot open project '{room_id}': {error}")
+                return
+            if room is not None:
+                self._show_opened(room_id, room)
+            self.status_changed.emit()  # no longer "opening"
+
+    def _show_opened(self, room_id: str, room) -> None:
         try:
             self._give_server(room)
             self._set_identity(room, self._room_infos[room_id])
@@ -831,6 +845,8 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
             self._watch_for_stall(room_id)
 
     def leave_room(self, room_id: str) -> None:
+        if self._give_up_opening(room_id):
+            return
         only_copy = self._own_cache is not None and room_id not in self._local_ids and self._can_write(room_id)
         room = self.detach_room(room_id)
         if room is not None:
@@ -863,8 +879,9 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
             await self._versions_provider.close()
         self._stop_rereading()
         self._stop_discussions()
-        for room_id in list(self._rooms):
+        for room_id in [*self._rooms, *self._opening]:
             self.leave_room(room_id)
+        await self._openings_ended()
         self._give_cache_back()
 
     # ---- tree decorations and actions ----
@@ -1031,7 +1048,9 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
     def _project_actions(self, path: list[str]) -> list[ProviderAction]:
         if path[0] in self._local_ids:
             return self._local_actions(path[0])
-        if path[0] in self._rooms:
+        if path[0] in self._opening:
+            membership = action("Opening…", lambda _: None, enabled=False)
+        elif path[0] in self._rooms:
             membership = action("Leave", lambda p: self._choose_to_leave(p[0]))
         else:
             membership = action("Join",
@@ -1047,6 +1066,8 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         return [membership, *server, *self._import_actions(path[0]), browse]
 
     def _local_actions(self, room_id: str) -> list[ProviderAction]:
+        if room_id in self._opening:
+            return [action("Opening…", lambda _: None, enabled=False)]
         if room_id not in self._rooms:
             return [action("Open here", lambda p: asyncio.ensure_future(self.open_here(p[0])))]
         return [*self._move_actions(room_id), *self._import_actions(room_id),
@@ -1085,6 +1106,8 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
         row = self._public_views[catalog.uuid]
         copy = action("Copy into a project…", lambda c: asyncio.ensure_future(self.copy_public_catalogue(row)))
         online = [copy] if self._online() else []
+        if row["id"] in self._opening:  # its copy cannot be deleted while a thread reads it
+            return online
         unfollow = action("Unfollow", lambda c: self.unfollow(row["id"]))
         if row["id"] not in self._rooms:
             return [*([unfollow] if row["id"] in self._public_ids else []), *online]
@@ -1170,6 +1193,8 @@ class CocatRsProvider(Discussing, Placing, Rereading, Searching, ShowingAllEvent
 
     def _project_tip(self, room_id: str) -> str:
         joined = room_id in self._rooms
+        if room_id in self._opening:
+            return tips.opening_tip(self._room_infos[room_id].name)
         if room_id in self._local_ids and not joined:
             return tips.closed_local_tip(self._room_infos[room_id].name, room_id in self._elsewhere)
         catalogs = [c for c in self._catalogs_of(room_id) if not self._is_all_events(c)]

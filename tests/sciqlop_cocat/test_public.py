@@ -5,7 +5,7 @@ import pytest
 
 from SciQLop.components.catalogs.backend.provider import NodeType
 from SciQLop.plugins.sciqlop_cocat.remote import RoomListener
-from .conftest import HOUR, T0, wait_until_read
+from .conftest import HOUR, T0, openings_ended, wait_until_read
 from .test_provider_rooms import PUBLIC, ROOMS, FakeSession, make_provider, opened, run  # noqa: F401
 
 DONKI = {"id": "public.donki.cme", "name": "CMEs", "folder": "DONKI", "source": "", "description": "",
@@ -51,14 +51,14 @@ def shown(p, view=None):
 
 async def _ask_for(p, view):
     p.events(view)
-    await asyncio.sleep(0)
+    await openings_ended(p)
 
 
 def opened_once(p, opened):
     """Selects it, as the catalogue browser does, and lets the server's copy arrive."""
     async def scenario():
         p.events(listed(p))
-        await asyncio.sleep(0)
+        await openings_ended(p)
         publish_one_event(opened[DONKI["id"]])
         RoomListener(p, DONKI["id"]).changes_done()
         p.room_status_changed(DONKI["id"], "synced")
@@ -208,8 +208,7 @@ def dropped(p, catalog, path):
     """As SciQLop's tree does for a drop inside the provider, then lets the server calls run."""
     async def scenario():
         p.move_catalog(catalog, path)
-        for _ in range(3):
-            await asyncio.sleep(0)
+        await openings_ended(p)
     run(scenario())
 
 
@@ -366,7 +365,7 @@ def browser_on_aaa(qtbot, three):
     async def select():
         node = browser._tree_model._find_catalog_node(three, listed(three, "aaa"))
         browser._catalog_tree.setCurrentIndex(browser._proxy_model.mapFromSource(browser._tree_model._index_of(node)))
-        await asyncio.sleep(0)
+        await openings_ended(three)
     run(select())
     return browser
 
@@ -392,7 +391,7 @@ def test_a_selected_one_that_leaves_the_list_opens_no_neighbour(three, browser_o
     """Qt selects the next row when the selected one goes: each was opened, and followed, in turn."""
     async def scenario():
         await act(three, browser_on_aaa)
-        await asyncio.sleep(0)
+        await openings_ended(three)
     run(scenario())
     assert {name for name in opened if name.startswith("public.")} == {"public.donki.aaa"}
     assert {row["id"] for row in three._remembered.followed} <= {"public.donki.aaa"}

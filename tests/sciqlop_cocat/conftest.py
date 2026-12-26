@@ -1,5 +1,6 @@
 """Fixtures of the cocat-rs plugin's tests. The sandboxed settings and data folders, and the Qt
 application, come from tests/conftest.py."""
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import cocat_rs
@@ -85,6 +86,16 @@ def loaded(provider, catalog, qtbot):
     provider.events(catalog)
     qtbot.waitUntil(lambda: not provider.is_loading(catalog), timeout=5000)
     return provider.events(catalog)
+
+
+async def openings_ended(provider):
+    """Lets what was just asked for start, then waits until every project being opened (in a thread) is
+    shown, or given up."""
+    for _ in range(10):
+        await asyncio.sleep(0)
+    await provider._openings_ended()
+    for _ in range(3):
+        await asyncio.sleep(0)
 
 
 def own_catalogs(provider):
