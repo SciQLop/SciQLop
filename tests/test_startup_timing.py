@@ -57,13 +57,13 @@ def test_the_launcher_times_its_phases_without_psutil(monkeypatch, capsys):
 def test_a_gui_stall_after_show_is_reported_with_where_it_was(monkeypatch, capsys, qtbot, qapp):
     from PySide6.QtCore import QTimer
     monkeypatch.setenv(startup_timing.ENV, "1")
-    watch = startup_timing.watch_gui(seconds=2)
+    watch = startup_timing.watch_gui(seconds=5)
 
     def stall_the_gui_thread():
-        time.sleep(0.3)
+        time.sleep(1)  # long enough to outweigh what earlier tests left for Qt to do
 
     QTimer.singleShot(100, stall_the_gui_thread)
-    qtbot.waitUntil(lambda: any(stall >= 0.3 for stall in watch.stalls), timeout=3000)
+    qtbot.waitUntil(lambda: any(stall >= 1 for stall in watch.stalls), timeout=5000)
     watch.stop()
     err = capsys.readouterr().err
     assert "[startup] GUI blocked" in err and "stall_the_gui_thread" in err
