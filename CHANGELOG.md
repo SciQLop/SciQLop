@@ -49,6 +49,7 @@
 
 ### Products
 
+- For now SciQLop's main requires Speasy's main, to try its new inventory before Speasy 1.12 is released. It is installed with git, so a workspace that follows SciQLop's main needs git on the computer, on Windows too.
 - SciQLop starts with far less memory, and its products are ready sooner: the products tree now reads Speasy's inventory in place instead of copying it. On a Linux machine with every archive on, the memory after the start goes from 3.5 GB to 0.9 GB, and the products are complete 3.5 s after the start instead of 11.4 s (inventories already in Speasy's cache). Paths, names and tooltips are the same.
 - The products tree follows Speasy: an inventory refreshed or a Speasy virtual product registered in a notebook shows at once. Plots keep working and open folders stay open.
 - Searching the products no longer freezes the window: the search runs in the background, and creates no node. Products with the same score can come in another order than before.

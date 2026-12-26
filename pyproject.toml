@@ -5,6 +5,9 @@ requires = ["hatchling"]
 [tool.hatch.build.targets.wheel]
 packages = ["SciQLop"]
 
+[tool.hatch.metadata]
+allow-direct-references = true
+
 [project]
 name = "SciQLop"
 version = "0.15.0.dev0"
@@ -54,7 +57,10 @@ all = [
     "SciQLopPlots==0.54.0",
     "cloudpickle",
     "defusedxml",
-    "speasy[blosc]>=1.11.0",
+    # Until Speasy 1.12 is on PyPI: its main, to try the native inventory. Then "speasy[native-inventory]>=1.12.0",
+    # and drop allow-direct-references: PyPI refuses a package that requires a git address.
+    "speasy[native-inventory] @ git+https://github.com/SciQLop/speasy@main",
+    "speasy-inventory-store>=0.4.0",
     "qtconsole",
     "humanize",
     "seaborn",
