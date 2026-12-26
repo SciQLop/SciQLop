@@ -70,7 +70,8 @@ def test_a_re_read_runs_off_the_gui_thread_and_does_not_block_it(attached, room,
     [(_, on_main, began)] = [entry for entry in log if entry[0] == "start"]
     ended = next(t for kind, _, t in log if kind == "end")
     assert not on_main
-    assert len([t for t in ticks if began < t < ended]) >= 10  # the GUI kept running meanwhile
+    # The GUI kept running meanwhile: blocked, it gets none. A busy CI Mac gave 6 of a possible 40.
+    assert len([t for t in ticks if began < t < ended]) >= 3
 
 
 def test_one_read_at_a_time_and_marks_made_meanwhile_read_next(attached, room, smart, monkeypatch, qtbot):
