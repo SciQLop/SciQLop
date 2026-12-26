@@ -135,15 +135,29 @@ def _is_plot_config(config) -> bool:
     return any(isinstance(p, dict) and p.get("products") for p in config["plots"])
 
 
+_MAX_SAME_ID = 20
+
+
 def speasy_product_paths(speasy_ids: Iterable[str]) -> dict[str, list[str]]:
     """Map each speasy id (``provider/uid``) to its product-tree path. Ids not in the tree are absent from the result.
 
     The search answers from the inventory: walking the tree would create its 85,000 nodes. The user's clicks wait, so
     the panel being rebuilt can't be closed meanwhile."""
     flat = ProductsFlatFilterModel(ProductsModel.instance())
-    found = {i: matching_paths(flat, f'speasy_id:"{i}"', 1, flags=QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
-             for i in set(speasy_ids)}
-    return {i: paths[0] for i, paths in found.items() if paths}
+    found = {i: _path_of_speasy_id(flat, i) for i in set(speasy_ids)}
+    return {i: path for i, path in found.items() if path}
+
+
+def _path_of_speasy_id(flat, speasy_id: str) -> Optional[list[str]]:
+    """The search ignores case, and AMDA has both `aa` and `Aa`."""
+    paths = matching_paths(flat, f'speasy_id:"{speasy_id}"', _MAX_SAME_ID,
+                           flags=QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+    return next((path for path in paths if _speasy_id_at(path) == speasy_id), None)
+
+
+def _speasy_id_at(path: list[str]) -> Optional[str]:
+    node = ProductsModel.node(path[1:])  # without the tree's root
+    return node.metadata("speasy_id") if node is not None else None
 
 
 def apply_proxy_config(panel, config: dict) -> list[str]:

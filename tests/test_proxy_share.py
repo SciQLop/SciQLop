@@ -213,6 +213,23 @@ def test_speasy_product_paths_resolves_ids(qapp):
         ProductsModel.instance().remove_node(["proxy_share_test"])
 
 
+def test_a_speasy_id_is_found_exactly_as_written(qapp):
+    """AMDA has both `aa` and `Aa`: the search takes one for the other."""
+    from SciQLopPlots import ProductsModel, ProductsModelNode, ProductsModelNodeType, ParameterType
+    from SciQLop.components.plotting.ui.proxy_share import speasy_product_paths
+    folder = ProductsModelNode("proxy_share_case")
+    for name, uid in (("lower", "psc_aa"), ("upper", "psc_Aa"), ("only_upper", "psc_Bb")):
+        folder.add_child(ProductsModelNode(name, "Speasy", {"speasy_id": f"amda/{uid}"},
+                                           ProductsModelNodeType.PARAMETER, ParameterType.Scalar))
+    ProductsModel.instance().add_node([], folder)
+    try:
+        assert speasy_product_paths(["amda/psc_aa", "amda/psc_Aa", "amda/psc_bb"]) == {
+            "amda/psc_aa": ["root", "proxy_share_case", "lower"],
+            "amda/psc_Aa": ["root", "proxy_share_case", "upper"]}
+    finally:
+        ProductsModel.instance().remove_node(["proxy_share_case"])
+
+
 def test_apply_proxy_config_sets_range_and_plots_products(qtbot, monkeypatch):
     from SciQLop.components.plotting.ui import proxy_share, time_sync_panel
     from SciQLop.components.plotting.ui.proxy_share import apply_proxy_config
