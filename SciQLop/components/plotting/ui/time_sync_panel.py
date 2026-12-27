@@ -1,5 +1,6 @@
 from typing import Optional, List, Union
 
+import contextvars
 import functools
 import math
 import threading
@@ -272,6 +273,15 @@ def shift_buffers(result, offset: float):
     return type(result)([np.asarray(t) - offset, *rest])
 
 
+_fetching: contextvars.ContextVar = contextvars.ContextVar("fetching", default=None)
+
+
+def fetching_callback() -> Optional["_ProductCallbackBase"]:
+    """Inside a provider's get_data: the callback of the graph the data is for. One virtual product serves
+    every panel it is plotted in."""
+    return _fetching.get()
+
+
 class _ProductCallbackBase:
     """Shared state for product-fetch callbacks: provider, node, optional
     post-fetch hints applier, knob state. Subclasses override ``__call__``
@@ -324,11 +334,15 @@ class _ProductCallbackBase:
 
     def _fetch(self, start, stop):
         observer = self._post_fetch.observe if self._post_fetch is not None else None
-        result = self.provider._get_data(self.node, start + self.time_offset,
-                                         stop + self.time_offset,
-                                         on_variable=observer,
-                                         knobs=self._knob_values(), reduce=self.reduce,
-                                         on_source_axes=self._remember_source_axes)
+        outer = _fetching.set(self)
+        try:
+            result = self.provider._get_data(self.node, start + self.time_offset,
+                                             stop + self.time_offset,
+                                             on_variable=observer,
+                                             knobs=self._knob_values(), reduce=self.reduce,
+                                             on_source_axes=self._remember_source_axes)
+        finally:
+            _fetching.reset(outer)
         return shift_buffers(result, self.time_offset)
 
 

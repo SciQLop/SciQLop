@@ -24,6 +24,7 @@ def handle_debug(args, func, func_name: str, entry: RegistryEntry, type_info,
 
     def _do_debug_ui():
         from SciQLop.components.plotting.ui.diagnostic_overlay import DiagnosticOverlay
+        from SciQLop.components.plotting.ui.time_sync_panel import fetching_callback
 
         panel = entry.panel
         if panel is None or not _panel_is_alive(panel):
@@ -36,7 +37,7 @@ def handle_debug(args, func, func_name: str, entry: RegistryEntry, type_info,
             panel._vp_overlay = overlay
 
         from SciQLop.core import TimeRange
-        _plot_on_debug_panel(panel, args.path or func_name)
+        callback = _plot_on_debug_panel(panel, args.path or func_name)
         panel.time_range = TimeRange(start, stop)
 
         if eval_error is not None:
@@ -55,7 +56,7 @@ def handle_debug(args, func, func_name: str, entry: RegistryEntry, type_info,
             overlay.show_diagnostics(result.diagnostics)
 
         def _on_data_fetched(data, elapsed, start=None, stop=None):
-            if data is None:
+            if data is None or callback is None or fetching_callback() is not callback:
                 return
             vr = validate_with_data(data, type_info.product_type, type_info.labels,
                                     elapsed, start=start, stop=stop)
@@ -97,14 +98,15 @@ def _restore_knob_values(panel, snapshot):
 
 
 def _plot_on_debug_panel(panel, func_name: str):
-    """Clear and re-plot the virtual product on the debug panel."""
-    from SciQLop.components.plotting.ui.time_sync_panel import plot_product
+    """Clear and re-plot the virtual product on the debug panel. Returns the callback its graph fetches with."""
+    from SciQLop.components.plotting.ui.time_sync_panel import plot_product, _graph_from_result
     from SciQLopPlots import PlotType
     snapshot = _snapshot_knob_values(panel)
     panel.clear()
     path = func_name.split('/')
-    plot_product(panel, path, plot_type=PlotType.TimeSeries)
+    plotted = plot_product(panel, path, plot_type=PlotType.TimeSeries)
     _restore_knob_values(panel, snapshot)
+    return getattr(_graph_from_result(plotted), "_product_callback_keepalive", None)
 
 
 def _auto_scale_plots(panel):
