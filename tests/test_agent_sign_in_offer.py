@@ -7,7 +7,7 @@ from SciQLop.components.agents.backend import SignInNeeded
 
 from .fixtures import qapp_cls, sciqlop_resources  # noqa: F401 — fixtures
 from .test_agent_parallel_sessions import (  # noqa: F401 — fixtures
-    _AGENT, _OTHER, _GatedBackend, _run, _send, _shown, _texts, dock, loop)
+    _AGENT, _OTHER, _GatedBackend, _OtherBackend, _run, _send, _shown, _texts, dock, loop)
 
 
 @pytest.fixture
@@ -140,3 +140,17 @@ def test_a_sign_in_that_ends_after_its_tab_is_closed_sends_nothing(dock, loop, s
     dock._try_again(session)
     _run(loop)
     assert not session.running
+
+
+def test_an_agent_that_is_not_installed_does_not_stop_the_chat(dock, loop, monkeypatch, caplog):
+    """Nobody can ask its program who is signed in. The chat still opens on it: that is where the install is offered."""
+    activated = []
+
+    def not_installed(self):
+        raise RuntimeError("vibe-acp not found")
+
+    monkeypatch.setattr(_OtherBackend, "signed_out", not_installed, raising=False)
+    monkeypatch.setattr(_OtherBackend, "on_activated", lambda self: activated.append(True), raising=False)
+    dock._agents.select(_OTHER)
+    _run(loop)
+    assert dock._current == _OTHER and activated == [True] and _offer(dock) is None

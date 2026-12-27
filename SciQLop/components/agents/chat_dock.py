@@ -84,6 +84,14 @@ log = getLogger(__name__)
 _NOTEBOOKS_IN_MENU = 8
 
 
+def is_signed_out(backend) -> bool:
+    try:
+        return bool(getattr(backend, "signed_out", lambda: False)())
+    except Exception as error:  # its program is not installed, and the chat must open to offer the install
+        log.debug("%s can't say who is signed in: %r", backend.display_name, error)
+        return False
+
+
 def deletes_sessions(backend) -> bool:
     """A backend deletes sessions when it implements delete_session and, if it can tell, says it can: an ACP
     backend has the method whether or not its agent supports session/delete (opencode 2 does, opencode 1 not)."""
@@ -735,8 +743,7 @@ class AgentChatDock(QWidget):
             self._set_status(told)
 
     def _offer_known_sign_in(self, session: _AgentSession) -> None:
-        signed_out = getattr(session.backend, "signed_out", None)
-        if session.notice is None and signed_out is not None and signed_out():
+        if session.notice is None and is_signed_out(session.backend):
             self._offer_sign_in(session)
         else:
             self._tell(session, session.notice)
