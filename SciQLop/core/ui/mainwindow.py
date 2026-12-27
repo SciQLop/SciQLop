@@ -184,7 +184,7 @@ def _new_dock_widget(dock: Dock, widget: QWidget) -> QtAds.CDockWidget:
         dock_widget.setWidget(widget)
     else:
         dock_widget.setWidget(widget, QtAds.CDockWidget.ForceNoScrollArea)
-    dock_widget.setMinimumSizeHintMode(QtAds.CDockWidget.MinimumSizeHintFromContent)
+        dock_widget.setMinimumSizeHintMode(QtAds.CDockWidget.MinimumSizeHintFromContent)
     icon = _dock_icon(dock.icon, widget)
     if not icon.isNull():
         dock_widget.setIcon(icon)
@@ -274,7 +274,7 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
             (datetime.utcnow() - timedelta(days=360)).timestamp())
 
         self.welcome = WelcomePage()
-        self._add_web_page(self.welcome)
+        self.addWidgetIntoDock(QtAds.DockWidgetArea.TopDockWidgetArea, self.welcome)
 
         self.setWindowTitle("SciQLop")
         self.follow_docks()
@@ -685,7 +685,7 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
         if self._appstore is None:
             from SciQLop.components.appstore import AppStorePage
             self._appstore = AppStorePage()
-            self._add_web_page(self._appstore)
+            self.addWidgetIntoDock(QtAds.DockWidgetArea.TopDockWidgetArea, self._appstore)
         else:
             dw = self.dock_manager.findDockWidget(self._appstore.windowTitle())
             if dw:
@@ -886,8 +886,10 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
             self._notify_panels_list_changed()
 
     def addWidgetIntoDock(self, allowed_area, widget, area=None, delete_on_close: bool = False,
-                          size_hint_from_content: bool = True, custom_close_callback=None, index: int = -1) -> Optional[
+                          size_hint_from_content: bool = False, custom_close_callback=None, index: int = -1) -> Optional[
         QtAds.CDockAreaWidget]:
+        """*size_hint_from_content* keeps the whole dock area at least as wide as *widget* needs, even while its
+        tab is closed: QtAds counts every tab. By default a widget wider than its area scrolls."""
         if widget is not None:
             doc = QtAds.CDockWidget(widget.windowTitle())
             doc.setWidget(widget)
@@ -914,10 +916,6 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
                 _apply_dock_view_tooltip(doc, action)
             return dock_area
         return None
-
-    def _add_web_page(self, page: QWidget) -> None:
-        """A page scrolls: its size must not hold the width of the dock area it shares, seen or hidden."""
-        self.addWidgetIntoDock(QtAds.DockWidgetArea.TopDockWidgetArea, page, size_hint_from_content=False)
 
     def new_plot_panel(self, backend: str = "native", name: Optional[str] = None) -> Union[TimeSyncPanel, None]:
         if backend == "native":
@@ -1276,7 +1274,7 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
             return
         if jupyter_widget is not None:
             jupyter_widget.setWindowTitle("SciQLop JupyterLab")
-            self._add_web_page(jupyter_widget)
+            self.addWidgetIntoDock(QtAds.DockWidgetArea.TopDockWidgetArea, jupyter_widget)
 
     def _notify_panels_list_changed(self):
         self.panels_list_changed.emit(self.plot_panels())

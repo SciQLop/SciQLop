@@ -1,5 +1,5 @@
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from SciQLop.components.plotting.ui.catalog_chrome import CatalogChrome
 from SciQLop.components.plotting.ui.crosshair_toggle import CrosshairToggle
@@ -9,6 +9,18 @@ from SciQLop.components.plotting.ui.time_sync_panel import TimeSyncPanel
 from SciQLop.components.shortcuts import add_shortcut
 from SciQLop.core import TimeRange
 from SciQLop.core.ui import Metrics
+
+
+def _slides_sideways(row: QWidget) -> QScrollArea:
+    """In a narrow panel the row is cut, never the plots: a content wider than its dock scrolls as a whole."""
+    area = QScrollArea()
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setWidgetResizable(True)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(row)
+    area.setFixedHeight(min(row.sizeHint().height(), row.maximumHeight()))
+    return area
 
 
 class PanelContainer(QWidget):
@@ -35,7 +47,7 @@ class PanelContainer(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(panel, 1)
-        layout.addWidget(self.chrome_row, 0)
+        layout.addWidget(_slides_sideways(self.chrome_row), 0)
 
         self.setWindowTitle(panel.windowTitle())
         self.setObjectName(panel.objectName())

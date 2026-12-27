@@ -128,16 +128,38 @@ def test_renamed_debug_panel_updates_its_tab_and_lookups(qtbot, qapp, main_windo
     main_window.remove_panel(panel)
 
 
-@pytest.mark.parametrize("open_page", [lambda mw: mw.welcome, lambda mw: mw._show_appstore() or mw._appstore],
-                         ids=["welcome", "store"])
-def test_a_web_page_does_not_hold_the_width_of_its_dock_area(qtbot, qapp, main_window, open_page):
-    """Seen on macOS: Welcome, hidden behind JupyterLab, kept the debug plot beside them narrow."""
+def _wide_page(title="Wide tool"):
+    from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+    page, content = QWidget(), QLabel()
+    page.setWindowTitle(title)
+    content.setMinimumWidth(1200)
+    QVBoxLayout(page).addWidget(content)
+    return page
+
+
+def _dock_a_closed_tool(mw):
+    import PySide6QtAds as QtAds
+    mw.addWidgetIntoDock(QtAds.DockWidgetArea.TopDockWidgetArea, _wide_page(), area=mw.central_area())
+    mw.dock_manager.findDockWidget("Wide tool").toggleView(False)
+
+
+def _contribute_a_closed_tool(mw):
+    from SciQLop.core.docks import DOCKS, Dock
+    DOCKS.contribute(Dock(id="test.wide", title="Wide tool", build=_wide_page,
+                          placement="center", visible=False), owner="test", replace=True)
+    assert mw.dock_manager.findDockWidget("Wide tool") is not None
+
+
+@pytest.mark.parametrize("open_tab", [_dock_a_closed_tool, _contribute_a_closed_tool, lambda mw: mw.new_plot_panel()],
+                         ids=["closed plugin tab", "closed contributed dock", "plot panel"])
+def test_the_debug_plot_can_be_widened_whatever_the_tabs_beside_it(qtbot, qapp, main_window, request, open_tab):
+    """Seen on macOS: the MSA Fit Inspector, a closed tab beside Welcome, kept the debug plot narrow."""
+    from SciQLop.core.docks import DOCKS
     from SciQLop.user_api.virtual_products.magic import vp_magic
 
-    open_page(main_window).layout().itemAt(0).widget().setMinimumWidth(1200)
-    main_window.remove_panel(main_window.new_plot_panel())  # the area measures its tabs again when one closes
+    request.addfinalizer(lambda: DOCKS.remove_owner("test"))
+    open_tab(main_window)
     qtbot.wait(100)
-
     vp_magic("--debug --start 0 --stop 10", VP_SCALAR_A)
     splitter = main_window.dock_manager.rootSplitter()
     splitter.setSizes([1, 5000])

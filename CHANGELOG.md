@@ -69,7 +69,7 @@
 - A catalogue listed again after a reconnection no longer looks like it is loading for ever, and the comparison window shows its events.
 - Starting the installed SciQLop with `SCIQLOP_STARTUP_TIMINGS=1`, to see where the start spends its time, no longer fails with "No module named 'psutil'".
 - `%%vp --debug`: the message on the debug plot is about that plot only. With the same virtual product in another panel, moving that panel replaced it.
-- The Welcome page and the Plugin Store no longer limit how narrow their part of the window can get. Even hidden behind JupyterLab, they could keep a plot beside them from being widened.
+- A plot can be widened whatever the tabs beside it. Every tab of the area counted, closed ones too: a plugin's tool never opened, such as the MSA Fit Inspector, could keep a plot narrow. In a narrow plot panel, the time bar is cut and the plots still fit.
 - Properties: the adjustable inputs of a virtual product show their names again. In a pane of the usual width only the values were left.
 - Drop-down lists with many entries open at once. Filling one of 1000 entries froze the window for 2 s, 5000 for a minute. A very long entry, such as a catalogue's path, now widens the list that opens and no longer the whole panel.
 - `catalogs.list()` stays fast with many projects.

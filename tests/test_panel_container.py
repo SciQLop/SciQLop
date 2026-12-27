@@ -324,3 +324,14 @@ def test_template_range_beyond_zoom_limit_raises_the_limit(container, monkeypatc
     assert abs(span - 7 * 86400.0) < 1.0, f"range clamped to {span / 86400:.1f} days"
     assert container.time_range_bar.max_range_seconds >= 7 * 86400.0 or \
         container.time_range_bar.max_range_seconds == 0.0
+
+
+def test_in_a_narrow_panel_the_plots_fit_and_the_time_bar_keeps_its_size(container, qtbot):
+    needed = container.chrome_row.minimumSizeHint().width()
+    assert needed > 400, "else this checks nothing"
+    container.resize(300, 400)
+    container.show()
+    qtbot.waitExposed(container)
+    assert container.minimumSizeHint().width() < 300
+    assert container.panel.width() == 300
+    assert container.chrome_row.width() == needed
