@@ -17,7 +17,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, NamedTuple, Sequence
 
-PYTEST = [sys.executable, "-m", "pytest"]
+# The long format prints the arguments of a failed test: with a widget that PySide has broken, that crashes pytest
+# and hides the failure (PYSIDE-3524).
+PYTEST = [sys.executable, "-m", "pytest", "--tb=short"]
 _NO_TESTS_COLLECTED = 5
 _COUNTS = re.compile(r"\d+ \w+.* in [\d.]+s")
 
