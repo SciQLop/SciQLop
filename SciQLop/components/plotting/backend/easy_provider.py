@@ -1,3 +1,4 @@
+import re
 import functools
 import inspect
 import warnings
@@ -341,6 +342,10 @@ def {self.name}(start: float, stop: float) -> Optional[SpeasyVariable]:
     def path(self):
         return self._path
 
+    def drawn_as(self) -> tuple:
+        """Two products with the same answer can be drawn by the same graph."""
+        return self._parameter_type, self._color_axis is not None, len(self._columns or ())
+
     def labels(self, node) -> List[str]:
         return node.metadata().get("components", "").split(';')
 
@@ -396,11 +401,22 @@ def {self.name}(start: float, stop: float) -> Optional[SpeasyVariable]:
         )
         return {"Reproduce in SciQLop": snippet}
 
+    def _corrected_if_computed(self, variable, meta: dict) -> dict:
+        """Speasy names a calculation's result after its operations, and gives it its first input's metadata: the
+        label is then the one this product declares, and the unit is dropped unless every operation keeps it."""
+        operations = _operations_in(variable.name or "")
+        if not operations:
+            return meta
+        declared = self._columns[0] if self._columns and len(self._columns) == 1 else self._path[-1]
+        if not operations <= _KEEP_THE_UNIT:
+            meta.pop("UNITS", None)
+        return {**meta, "LABLAXIS": declared}
+
     def plot_hints_from_variable(self, node, variable) -> PlotHints:
         if not isinstance(variable, SpeasyVariable):
             return PlotHints()
         try:
-            meta = variable_as_istp_meta(variable)
+            meta = self._corrected_if_computed(variable, variable_as_istp_meta(variable))
             if self._parameter_type == ParameterType.Spectrogram:
                 meta.setdefault("DISPLAY_TYPE", "spectrogram")
             return istp_metadata_to_hints(meta)
@@ -426,6 +442,16 @@ def {self.name}(start: float, stop: float) -> Optional[SpeasyVariable]:
                 for s in self._dependency_specs
             ],
         }
+
+
+_KEEP_THE_UNIT = frozenset({"norm", "add", "subtract", "negative", "absolute", "fabs", "maximum", "minimum", "fmax",
+                            "fmin", "mean", "nanmean", "median", "nanmedian", "max", "min", "nanmax", "nanmin", "sum",
+                            "nansum", "std", "nanstd", "clip", "abs"})
+
+
+def _operations_in(name: str) -> set:
+    """The numpy functions in a name like "divide(norm(imf), 2)"; none in a plain name, even "Bz(GSE)"."""
+    return {f for f in re.findall(r"(\w+)\(", name) if hasattr(np, f) or hasattr(np.linalg, f)}
 
 
 def _vp_key(provider) -> str:

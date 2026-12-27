@@ -127,3 +127,29 @@ def test_non_speasy_return_yields_empty_hints():
     assert h.y.label is None
     assert h.y.unit is None
     assert h.display_type is None
+
+
+def _field():
+    return SpeasyVariable(
+        axes=[_time_axis()], columns=["bx", "by", "bz"],
+        values=DataContainer(values=np.ones((4, 3)), meta={"UNITS": "nT", "LABLAXIS": "B gse"}, name="imf"))
+
+
+def test_a_computed_quantity_takes_the_declared_label_and_not_its_input_s_unit():
+    """Speasy names a result after the operations and hands it its first input's unit: a speed read as nT."""
+    from SciQLop.user_api.virtual_products import VirtualScalar
+    vp = _make(VirtualScalar, lambda s, e: None, label="V_A (km/s)")
+    speed = 21.8 * np.linalg.norm(_field(), axis=1) / np.sqrt(_scalar_variable("n", "cm^-3"))
+    assert _hints(vp, speed).y.composed_label() == "V_A (km/s)"
+
+
+def test_a_norm_keeps_its_input_s_unit():
+    from SciQLop.user_api.virtual_products import VirtualScalar
+    vp = _make(VirtualScalar, lambda s, e: None, label="|B|")
+    assert _hints(vp, np.linalg.norm(_field(), axis=1)).y.composed_label() == "|B| [nT]"
+
+
+def test_a_name_with_brackets_is_not_taken_for_a_computation():
+    from SciQLop.user_api.virtual_products import VirtualScalar
+    vp = _make(VirtualScalar, lambda s, e: None)
+    assert _hints(vp, _scalar_variable("Bz(GSE)", "nT")).y.composed_label() == "Bz(GSE) [nT]"

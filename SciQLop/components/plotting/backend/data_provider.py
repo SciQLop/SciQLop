@@ -100,7 +100,7 @@ def _node_label(node) -> str:
     try:
         return str(node.name())
     except Exception:
-        return repr(node)
+        return object.__repr__(node)  # not repr(): it raises for a node that left the tree
 
 
 def _variable_volume(v) -> tuple:

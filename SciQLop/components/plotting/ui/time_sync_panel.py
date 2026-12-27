@@ -282,6 +282,10 @@ def fetching_callback() -> Optional["_ProductCallbackBase"]:
     return _fetching.get()
 
 
+class _Stopped(Exception):
+    """The graph's product is gone, or is now drawn another way: it asks for no more data."""
+
+
 class _ProductCallbackBase:
     """Shared state for product-fetch callbacks: provider, node, optional
     post-fetch hints applier, knob state. Subclasses override ``__call__``
@@ -302,6 +306,17 @@ class _ProductCallbackBase:
         self.error_reporter = _PlotErrorReporter(
             node.display_name() if hasattr(node, "display_name") else str(node))
         self.reduction_request = ReductionRequest()
+        self._stopped: Optional[str] = None
+
+    def stop(self, why: str) -> None:
+        """No more fetches: the graph keeps its data and its plot says why."""
+        self._stopped = why
+        self.error_reporter.report(why, OverlayLevel.Info)
+
+    def follow(self, provider: DataProvider, node) -> None:
+        """Fetch from another version of the product from now on."""
+        self.provider, self.node = provider, node
+        self._stopped = None
 
     def _remember_source_axes(self, axes) -> None:
         self.source_axes = axes
@@ -311,10 +326,12 @@ class _ProductCallbackBase:
         # (e.g. setProperty) on the graph.
         if isinstance(exc, NeedsReduction):
             return self._record_needs_reduction(exc)
+        if isinstance(exc, _Stopped):
+            return self.error_reporter.report(str(exc), OverlayLevel.Info)
         self.last_error = describe_fetch_error(exc)
         self.error_reporter.report(self.last_error)
         backtrace = "".join(traceback.format_exception(exc))
-        log.error(f"Error getting data for {self.node}: {exc}\n\n{backtrace}")
+        log.error(f"Error getting data for {self.error_reporter.name}: {exc}\n\n{backtrace}")
 
     def _record_needs_reduction(self, exc: NeedsReduction) -> None:
         self.last_error = str(exc)
@@ -333,6 +350,8 @@ class _ProductCallbackBase:
         return self.knob_state.values if self.knob_state is not None else None
 
     def _fetch(self, start, stop):
+        if self._stopped is not None:
+            raise _Stopped(self._stopped)
         observer = self._post_fetch.observe if self._post_fetch is not None else None
         outer = _fetching.set(self)
         try:
@@ -474,6 +493,10 @@ def _with_y_axis(result):
 class _specgram_callback(_ProductCallbackBase):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._y_is_descending_ = None
+
+    def follow(self, provider: DataProvider, node) -> None:
+        super().follow(provider, node)
         self._y_is_descending_ = None
 
     def _y_is_descending(self, y):
@@ -685,7 +708,19 @@ def _install_knob_ui(graph, plot, state) -> None:
         ext = KnobInspectorExtension(state, parent=graph)
         graph._knob_inspector_ext = ext
         graph.add_inspector_extension(ext)
-        ext.destroyed.connect(lambda *_: _dispose_graph_knobs(graph))
+        graph._knob_ui_gone = ext.destroyed.connect(lambda *_: _dispose_graph_knobs(graph))
+
+
+def _remove_knob_ui(graph) -> None:
+    """Take the inputs' section and handles away, keeping the state and its re-fetch for the next ones."""
+    dispose, ext = getattr(graph, "_visual_knob_dispose", None), getattr(graph, "_knob_inspector_ext", None)
+    if dispose is not None:
+        dispose()
+    graph._visual_knob_dispose = graph._knob_inspector_ext = None
+    if ext is not None and shiboken6.isValid(ext):
+        QObject.disconnect(graph._knob_ui_gone)
+        graph.remove_inspector_extension(ext)
+        ext.deleteLater()
 
 
 def _attach_knob_state(provider, node, callback, r, target=None):

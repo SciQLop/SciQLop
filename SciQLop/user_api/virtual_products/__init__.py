@@ -201,7 +201,7 @@ def create_virtual_product(path: str, callback: VirtualProductCallback,
     -----
         - The callback can be a function, a partial function, a lambda, or a callable object. It must take two arguments, the start and stop times with type annotations. It can return a SpeasyVariable, a tuple of numpy arrays, or None.
         - SciQLop will inspect the callback function to determine the input and output types to ensure it is called with the correct arguments.
-        - If a virtual product already exists at the given path, it will be replaced with the new one.
+        - If a virtual product already exists at the given path, it will be replaced with the new one, and the open plots of that path show it at once. A plot drawn another way (a scalar that became a spectrogram) keeps its data and asks to be plotted again.
         - A callback parameter annotated ``Annotated[SpeasyVariable, Depends("a//b", pad=...)]`` declares a dependency: SciQLop resolves that product over the (optionally padded) time range and injects the result as that argument. The target may be a product path, a VirtualProduct, or a callable(start, stop).
     """
     _validate_path(path)
@@ -258,7 +258,8 @@ def list_virtual_products() -> List[str]:
 @on_main_thread
 def remove_virtual_product(path: str) -> None:
     """Remove the virtual product at `path` ("a/b" or "a//b"): its product-tree
-    node and its provider. Graphs already plotted keep the data they have.
+    node and its provider. Graphs already plotted keep the data they have, and their
+    plot says that the product was removed.
 
     Raises
     ------
