@@ -28,7 +28,7 @@ from SciQLop.components.sciqlop_logging import getLogger
 from SciQLop.components.theming import get_icon
 from SciQLop.core import memory_watch
 
-from .backend import AgentBackend, BackendContext
+from .backend import AgentBackend, BackendContext, SignInNeeded
 from .chat import (
     ChatMessage,
     ImageBlock,
@@ -48,6 +48,7 @@ from .chat.composer import MODES, Composer
 from .chat.drop_pane import DropPane
 from .chat.header import NEW_CONVERSATION, ConversationHeader
 from .chat.info_bar import ContextBreakdownPopup
+from .chat.notice import Notice
 from .chat.popup_placement import place_popup
 from .chat.session_panel import SessionListPanel
 from .chat.sessions_view import grouped_sessions, all_groups, all_tags, claimed_ids
@@ -112,6 +113,7 @@ class _AgentSession:
     changes: Optional[PanelChanges] = None  # what the answer in progress does to the panels
     left: Optional[tuple] = None  # (resume_id, conversation) the agent still has open during a load
     conversation: Conversation = field(default_factory=Conversation)
+    notice: Optional[Notice] = None  # what the user has to do before this agent can answer
 
     @property
     def running(self) -> bool:
@@ -465,6 +467,48 @@ class AgentChatDock(QWidget):
         self._notice_action = action
         self._notice.show()
 
+    def _tell(self, session: _AgentSession, notice: Optional[Notice]) -> None:
+        """A notice of one conversation: shown with it, and only then."""
+        session.notice = notice
+        if not self._is_current(session):
+            return
+        if notice is None:
+            self._notice.hide()
+        else:
+            self._show_notice(*notice)
+
+    def _offer_known_sign_in(self, session: _AgentSession) -> None:
+        signed_out = getattr(session.backend, "signed_out", None)
+        if session.notice is None and signed_out is not None and signed_out():
+            self._offer_sign_in(session)
+        else:
+            self._tell(session, session.notice)
+
+    def _offer_sign_in(self, session: _AgentSession) -> None:
+        self._tell(session, Notice(
+            f"{session.agent} needs you to sign in.", "Sign in", lambda: self._sign_in(session)))
+
+    def _sign_in(self, session: _AgentSession) -> None:
+        signing_in = self._spawn(self._signing_in(session))
+        self._tell(session, Notice(
+            f"Finish signing in to {session.agent} in your browser.", "Cancel", signing_in.cancel))
+
+    async def _signing_in(self, session: _AgentSession) -> None:
+        try:
+            await session.backend.sign_in()
+        except asyncio.CancelledError:
+            self._offer_sign_in(session)
+            raise
+        except Exception as error:
+            log.error("signing in to %s failed", session.agent, exc_info=error)
+            self._tell(session, Notice(f"Signing in to {session.agent} failed: {_error_text(error)}", "Try again",
+                                       lambda: self._sign_in(session)))
+            return
+        self._tell(session, None)
+        if self._is_current(session):
+            self._show_models(session)
+        self._try_again(session)
+
     def _on_notice_button(self) -> None:
         if self._notice_action is not None:
             self._notice_action()
@@ -634,14 +678,14 @@ class AgentChatDock(QWidget):
         self._show_requests()
         self._clear_effort()
         self._transcript.set_assistant_label(be.display_name)
-        self._populate_models(be)
-        self._models.show(session.model)
+        self._show_models(session)
         self._spawn(self._prepare_session(be))
         self._populate_session_list(be)
         self._transcript.render_messages(session.messages)
         self._transcript.flush_now()
         self._offer_starters()
         self._set_running(session.running)
+        self._offer_known_sign_in(session)
         on_activated = getattr(be, "on_activated", None)
         if on_activated is not None:
             try:
@@ -712,7 +756,11 @@ class AgentChatDock(QWidget):
         session = self._sessions.get(self._current)
         if session is None:
             return
+        self._show_models(session)
+
+    def _show_models(self, session: _AgentSession) -> None:
         self._populate_models(session.backend)
+        self._models.show(session.model)
 
     def _populate_models(self, backend: AgentBackend) -> None:
         self._models.set_entries(backend.model_choices)
@@ -1219,6 +1267,7 @@ class AgentChatDock(QWidget):
                 AgentSessionMeta().set_sciqlop_version(
                     session.backend.display_name, session_id, _SCIQLop_VERSION)
             end = TurnEnd.STOPPED if session.stopping else TurnEnd.DONE
+            self._tell(session, None)
             if self._is_current(session):
                 self._set_status("Stopped." if session.stopping else "Ready.")
                 # An ACP agent announces its slash commands once the turn has opened its session.
@@ -1238,6 +1287,8 @@ class AgentChatDock(QWidget):
             if self._is_current(session):
                 self._transcript.render_messages(session.messages)
                 self._set_status("")
+            if isinstance(e, SignInNeeded):
+                self._offer_sign_in(session)
         finally:
             session.turn = None
             session.changes = None
@@ -1248,9 +1299,13 @@ class AgentChatDock(QWidget):
             self._turn_ended(session, end)
 
     def _on_try_again(self) -> None:
-        """Ask the last question again, in place of its failed answer. Messages that wait come after it."""
         session = self._sessions.get(self._current)
-        if session is None or session.running or session.load is not None:
+        if session is not None:
+            self._try_again(session)
+
+    def _try_again(self, session: _AgentSession) -> None:
+        """Ask the last question again, in place of its failed answer. Messages that wait come after it."""
+        if session.running or session.load is not None:
             return
         messages = session.messages
         if not messages or not messages[-1].retry:

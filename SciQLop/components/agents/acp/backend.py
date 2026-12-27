@@ -22,10 +22,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import shutil
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, Awaitable, Callable, List, Optional
 
-from ..backend import BackendContext, Cost, SessionEntry, StreamBlock, UsageSnapshot
+from ..backend import BackendContext, Cost, SessionEntry, SignInNeeded, StreamBlock, UsageSnapshot
 from ..chat import ChatMessage, ToolActivityBlock
 from ..settings import AgentWriteMode
 from . import sessions as _acp_sessions
@@ -112,6 +113,7 @@ class AcpAgentBackend:
         self._calls = ToolCalls()
         self._slash_commands: List[str] = []
         self._usage = None
+        self._sign_in_methods: list = []
 
     # -------------------------------------------------------- subclass hooks
 
@@ -161,6 +163,7 @@ class AcpAgentBackend:
             client_info=Implementation(name="sciqlop", title="SciQLop", version="1.0"),
         )
         _acp_sessions.remember_capabilities(self.acp_command(), initialized)
+        self._sign_in_methods = initialized.auth_methods or []
 
     async def _apply_model(self) -> None:
         if self._model and self._conn is not None and self._session_id is not None:
@@ -191,6 +194,51 @@ class AcpAgentBackend:
             await self._make_it_ask(resp.session_id, resp)
             self._session_id = resp.session_id
         await self._apply_model()
+        self._list_models(resp)
+
+    def _list_models(self, opened) -> None:
+        """The models of an agent that could not name them when its plugin loaded: nobody was signed in."""
+        _acp_sessions.remember_signed_in(self.acp_command(), True)
+        if any(value for _label, value in self.model_choices):
+            return
+        found = [(label, value) for label, value in _acp_sessions.option_choices(opened).get("model", []) if value]
+        type(self).model_choices = [*self.model_choices, *found]
+
+    # -------------------------------------------------------------- sign-in
+
+    def signed_out(self) -> bool:
+        return _acp_sessions.acp_signed_out(self.acp_command())
+
+    async def sign_in(self) -> None:
+        """The agent opens the browser itself and answers once the user is done there."""
+        async with self._lock:
+            await self._ensure_connection()
+            if not self._sign_in_methods:
+                raise RuntimeError(f"{self.cli_label} has no sign-in SciQLop can start.")
+            method = self._sign_in_methods[0]
+            try:
+                await self._conn.authenticate(method.id)
+                await self._ensure_session()
+            except asyncio.CancelledError:
+                await self._disconnect()  # the agent would go on waiting for the browser
+                raise
+            except acp.RequestError as error:
+                raise RuntimeError(". ".join(filter(None, [str(error), method.description]))) from error
+
+    @asynccontextmanager
+    async def _noticing_signed_out(self):
+        """Vibe remembers "signed out" for as long as it runs. Its process is dropped, so that a sign-in done
+        elsewhere counts at the next message; the conversation is taken up again there."""
+        try:
+            yield
+        except acp.RequestError as error:
+            if error.code != _acp_sessions.SIGN_IN_NEEDED:
+                raise
+            _acp_sessions.remember_signed_in(self.acp_command(), False)
+            conversation = self._session_id or self._resume
+            await self._disconnect()
+            self._resume = conversation
+            raise SignInNeeded(str(error)) from error
 
     async def _make_it_ask(self, session_id: str, opened) -> None:
         """SciQLop answers for the user, by the mode of the chat: an agent that approves its own edits (Vibe's
@@ -291,7 +339,7 @@ class AcpAgentBackend:
     async def ask(
         self, prompt: str, image_paths: Optional[List[str]] = None
     ) -> AsyncIterator[StreamBlock]:
-        async with self._lock:
+        async with self._lock, self._noticing_signed_out():
             await self._ensure_session()
             queue: asyncio.Queue = asyncio.Queue()
             self._updates = queue

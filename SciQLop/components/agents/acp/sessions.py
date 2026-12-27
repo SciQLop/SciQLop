@@ -107,6 +107,29 @@ def acp_probed_commands(command: List[str]) -> List[str]:
     return list(_PROBED_COMMANDS.get(tuple(command), []))
 
 
+# What ACP answers when nobody is signed in to the agent, and the agent commands that last answered it.
+SIGN_IN_NEEDED = -32000
+_SIGNED_OUT: set[tuple] = set()
+
+
+def remember_signed_in(command: List[str], signed_in: bool) -> None:
+    (_SIGNED_OUT.discard if signed_in else _SIGNED_OUT.add)(tuple(command))
+
+
+def acp_signed_out(command: List[str]) -> bool:
+    return tuple(command) in _SIGNED_OUT
+
+
+def option_choices(opened) -> dict[str, list[tuple[str, str]]]:
+    """`{config_id: [(label, value), …]}` of a session just opened."""
+    listed = {
+        str(getattr(option, "id", "")): [
+            (str(getattr(o, "name", "") or getattr(o, "value", "")), str(getattr(o, "value", "")))
+            for o in getattr(option, "options", None) or []]
+        for option in getattr(opened, "config_options", None) or []}
+    return {name: choices for name, choices in listed.items() if choices}
+
+
 async def _wait_for_commands(command: List[str], timeout: float = 1.0) -> None:
     """opencode announces its commands just after session/new returns; an agent that announces none costs the
     timeout once, at plugin load."""
@@ -264,23 +287,18 @@ def acp_config_options(
             await _wait_for_commands(command)
             if deletes:
                 await _delete_probe(conn, resp.session_id)
-            options: dict[str, list[tuple[str, str]]] = {}
-            for opt in getattr(resp, "config_options", None) or []:
-                choices = [
-                    (str(getattr(o, "name", "") or getattr(o, "value", "")),
-                     str(getattr(o, "value", "")))
-                    for o in getattr(opt, "options", None) or []
-                ]
-                if choices:
-                    options[str(getattr(opt, "id", ""))] = choices
-            return options
+            return option_choices(resp)
         finally:
             await _kill(proc, conn)
 
     try:
-        return _run_async(_read, timeout=30.0)
-    except Exception:
+        choices = _run_async(_read, timeout=30.0)
+    except Exception as error:
+        if getattr(error, "code", None) == SIGN_IN_NEEDED:
+            remember_signed_in(command, False)
         return {}
+    remember_signed_in(command, True)
+    return choices
 
 
 async def async_acp_load_session_messages(

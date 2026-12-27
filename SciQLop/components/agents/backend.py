@@ -225,6 +225,24 @@ class ClosableBackend(Protocol):
         ...
 
 
+class SignInNeeded(RuntimeError):
+    """Raised by `ask` when nobody is signed in to the agent: the chat offers `SigningInBackend.sign_in`."""
+
+
+@runtime_checkable
+class SigningInBackend(Protocol):
+    """OPTIONAL companion to `AgentBackend`; the dock probes with `getattr`."""
+
+    def signed_out(self) -> bool:
+        """Whether the agent is known to need a sign-in, from what it said last. No I/O."""
+        ...
+
+    async def sign_in(self) -> None:
+        """Returns once signed in, with `model_choices` up to date. Raises with what to tell the user;
+        cancelled when the user gives up."""
+        ...
+
+
 @runtime_checkable
 class AgentBackend(Protocol):
     display_name: str

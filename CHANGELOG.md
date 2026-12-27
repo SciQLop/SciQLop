@@ -141,6 +141,7 @@
 
 ### Agent chat
 
+- **Sign in to an agent from the chat.** When Mistral Vibe needs you to sign in, the chat says so with a "Sign in" button: your browser opens Mistral's page, then your models are listed and the message that was refused is sent by itself. No terminal, and no restart of SciQLop. A sign-in done in a terminal counts at your next message. Any agent that speaks ACP and offers a sign-in gets this.
 - **Undo what the agent did to your plots.** An answer that changed a panel says so ("Changed Panel0") and has an Undo button. It takes back exactly what the agent did: plots and curves added, removed or moved, the time range, log axes, new panels. What you did since stays. A plot whose data came from Python can't come back, and the chat says so.
 - **Drag things into the chat**: products or folders of the products tree, events, catalogues, files. Each becomes a name such as `@b_gse`, and the agent is told exactly what it is. A text or an image can also be dropped on the conversation, not only in the box.
 - **Times and products in an answer are links.** A click on "2015-10-16 13:00–13:10" shows it in the plot panel you used last. A click on a product offers where to plot it.

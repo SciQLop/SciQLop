@@ -475,6 +475,7 @@ class _Sessions:
 def _open(conn, resume=None):
     backend = _backend([])
     backend.display_name = "Vibe"
+    backend.acp_command, backend.model_choices = lambda: ["vibe-acp"], [("Default", "default")]
     backend._conn, backend._resume, backend._session_id, backend._model = conn, resume, None, None
     backend._mcp_servers, backend._lock = [], asyncio.Lock()
     return backend
