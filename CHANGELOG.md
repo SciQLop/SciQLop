@@ -149,6 +149,8 @@
 - To save memory, the program of a conversation left alone for ten minutes is stopped. It starts again when you come back.
 - **Undo what the agent did to your plots.** An answer that changed a panel says so ("Changed Panel0") and has an Undo button. It takes back exactly what the agent did: plots and curves added, removed or moved, the time range, log axes, new panels. What you did since stays. A plot whose data came from Python can't come back, and the chat says so.
 - **Drag things into the chat**: products or folders of the products tree, events, catalogues, files. Each becomes a name such as `@b_gse`, and the agent is told exactly what it is. A text or an image can also be dropped on the conversation, not only in the box.
+- macOS: a file copied in Finder and pasted into the chat is given to the agent. The chat took the picture of the file's icon instead, for image files too.
+- A name in your message, such as `@notes.md` or `#Panel0`, tells what it stands for when the mouse is on it: for a file, where it is.
 - **Times and products in an answer are links.** A click on "2015-10-16 13:00–13:10" shows it in the plot panel you used last. A click on a product offers where to plot it.
 - **"Ask the assistant…"** in the right-click menu of a plot, an event, a catalogue or a product names it in the chat. You write the question. The command palette has it too.
 - The question before an agent runs or deletes a notebook cell shows the code of that cell, not only its number.

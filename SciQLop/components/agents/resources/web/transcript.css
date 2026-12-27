@@ -84,6 +84,13 @@ h4.role {
     border-left: 3px solid var(--Failure);
 }
 
+/* A name in a question: the mouse on it tells what it stands for. */
+.name {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    cursor: help;
+}
+
 /* A wide table scrolls alone, the page never sideways. */
 .text table {
     display: block;

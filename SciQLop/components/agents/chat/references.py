@@ -66,6 +66,11 @@ def mentioned(text: str, known: Mapping[str, str]) -> Tuple[Reference, ...]:
     return tuple((mark, known[mark]) for mark in dict.fromkeys(_names(known).findall(text)))
 
 
+def meaning_at(text: str, index: int, known: Mapping[str, str]) -> Optional[str]:
+    """What the name around *index* of *text* stands for."""
+    return next((known[name[0]] for name in _names(known).finditer(text) if name.start() <= index <= name.end()), None)
+
+
 def with_note(text: str, references: Iterable[Reference]) -> str:
     lines = [f"- {quoted(one_line(mark))}: {one_line(meaning)}" for mark, meaning in references]
     return text + _NOTE + "\n".join(lines) if lines else text

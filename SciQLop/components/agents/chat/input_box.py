@@ -1,12 +1,13 @@
 """The chat's input box: text, pasted images, names of SciQLop's things, prompt history."""
 from __future__ import annotations
 
+import os
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from PySide6.QtCore import QMimeData, Qt, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPoint, Qt, Signal
 from PySide6.QtGui import (
     QImage,
     QInputMethodEvent,
@@ -20,16 +21,17 @@ from PySide6.QtWidgets import (
     QListView,
     QSizePolicy,
     QTextEdit,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
 from SciQLop.core.ui.shortcuts import native_shortcut_text
-from SciQLop.core.ui.tooltips import rich_tooltip
+from SciQLop.core.ui.tooltips import plain_tooltip, rich_tooltip
 from .conversation import Message
 from .history import PromptHistory
 from .dropped import is_from_sciqlop
-from .references import Token, free_mark, mentioned, token_at
+from .references import Token, free_mark, meaning_at, mentioned, token_at
 from .suggestions import Suggestion, dropped_file
 
 
@@ -183,6 +185,18 @@ class ChatInput(QTextEdit):
         if self.toPlainText() != before:
             self.typed.emit()
 
+    def viewportEvent(self, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.ToolTip:
+            meaning = self._meaning_under(event.pos())
+            if meaning is not None:
+                QToolTip.showText(event.globalPos(), plain_tooltip(meaning), self)
+                return True
+        return super().viewportEvent(event)
+
+    def _meaning_under(self, point: QPoint) -> Optional[str]:
+        before = _text_before(self.cursorForPosition(point))
+        return meaning_at(self.toPlainText(), len(before), self._meanings)
+
     def _cursor_on_first_line(self) -> bool:
         cursor = self.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.StartOfLine)
@@ -201,19 +215,23 @@ class ChatInput(QTextEdit):
         return super().canInsertFromMimeData(source)
 
     def insertFromMimeData(self, source: QMimeData) -> None:
-        if source.hasImage():
-            image = source.imageData()
-            if isinstance(image, QImage) and not image.isNull():
-                self._attach_image(image)
-                return
-        if source.hasUrls():
-            paths = [url.toLocalFile() for url in source.urls() if url.isLocalFile()]
-            others = [path for path in paths if not (self._looks_like_image(path) and self.attach_file(path))]
-            if others:
-                self.add_names(map(dropped_file, others))
-            if paths:
-                return
+        paths = [url.toLocalFile() for url in source.urls() if url.isLocalFile()]
+        # Files first: macOS adds a picture of their icon to the files copied in Finder.
+        if not any(map(os.path.exists, paths)) and self._paste_image(source):
+            return
+        others = [path for path in paths if not (self._looks_like_image(path) and self.attach_file(path))]
+        if others:
+            self.add_names(map(dropped_file, others))
+        if paths:
+            return
         super().insertFromMimeData(source)
+
+    def _paste_image(self, source: QMimeData) -> bool:
+        image = source.imageData() if source.hasImage() else None
+        if not isinstance(image, QImage) or image.isNull():
+            return False
+        self._attach_image(image)
+        return True
 
     def _attach_image(self, image: QImage) -> None:
         path = self._tempdir / f"paste_{uuid.uuid4().hex}.png"

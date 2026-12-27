@@ -205,7 +205,7 @@
         }
     }
 
-    // The times and products of an answer (places.py), wherever its text has
+    // The times and products of an answer (places.py), the names in a question, wherever the text has
     // them: not in a code block, a formula or another link.
     function linkPlaces(el, places) {
         const byText = new Map(places.map(function (place) { return [place.text, place]; }));
@@ -228,9 +228,9 @@
     }
 
     function placeLink(place) {
-        const link = document.createElement("a");
-        link.className = "place";
-        link.href = place.href;
+        const link = document.createElement(place.href ? "a" : "span");
+        link.className = place.href ? "place" : "name";
+        if (place.href) link.href = place.href;
         link.title = place.tip;
         link.textContent = place.text;
         return link;

@@ -122,3 +122,67 @@ def test_text_dropped_on_the_conversation_goes_in_the_box(dock):
     mime.setText("hello")
     _drop(dock, mime, Qt.DropAction.CopyAction)
     assert dock._input.toPlainText() == "hello"
+
+
+def _copied_in_finder(path):
+    """macOS puts a picture of the file's icon beside the file."""
+    from PySide6.QtCore import QMimeData, QUrl
+    from PySide6.QtGui import QImage
+
+    icon = QImage(64, 64, QImage.Format.Format_ARGB32)
+    icon.fill(0xFFFFFFFF)
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(path))])
+    mime.setImageData(icon)
+    return mime
+
+
+def test_a_file_copied_in_finder_is_named_not_its_icon(dock, tmp_path):
+    notes = tmp_path / "notes.md"
+    notes.write_text("# Notes")
+    dock._input.insertFromMimeData(_copied_in_finder(notes))
+    assert "@notes.md" in dock._input.toPlainText()
+    assert dock._input._pending_images == []
+
+
+def test_an_image_copied_in_finder_is_attached_itself_not_its_icon(dock, tmp_path):
+    from PySide6.QtGui import QImage
+
+    picture = QImage(200, 100, QImage.Format.Format_ARGB32)
+    picture.fill(0xFF0000FF)
+    assert picture.save(str(tmp_path / "plot.png"))
+    dock._input.insertFromMimeData(_copied_in_finder(tmp_path / "plot.png"))
+    assert [QImage(path).width() for path in dock._input._pending_images] == [200]
+
+
+def test_an_image_whose_file_is_gone_is_still_pasted(dock, tmp_path):
+    dock._input.insertFromMimeData(_copied_in_finder(tmp_path / "gone.png"))
+    assert len(dock._input._pending_images) == 1 and dock._input.toPlainText() == ""
+
+
+def test_a_name_in_the_box_says_where_its_file_is(dock, tmp_path, monkeypatch):
+    from PySide6.QtGui import QHelpEvent, QTextCursor
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QToolTip
+    shown = []
+    monkeypatch.setattr(QToolTip, "showText", lambda _at, text, *_: shown.append(text))
+    notes = tmp_path / "notes.md"
+    notes.write_text("# Notes")
+    dock.resize(500, 600)
+    dock.show()  # the text has no place before
+    box = dock._input
+    box.setPlainText("🛰 look at ")
+    box.moveCursor(QTextCursor.MoveOperation.End)
+    box.insertFromMimeData(_copied_in_finder(notes))
+
+    def hover(position):
+        cursor = box.textCursor()
+        cursor.setPosition(position)
+        point = box.cursorRect(cursor).center()
+        shown.clear()
+        box.viewportEvent(QHelpEvent(QEvent.Type.ToolTip, point, box.viewport().mapToGlobal(point)))
+
+    hover(len("🛰 look at @no") + 1)
+    assert len(shown) == 1 and str(notes) in shown[0]
+    hover(3)
+    assert not any(str(notes) in text for text in shown)

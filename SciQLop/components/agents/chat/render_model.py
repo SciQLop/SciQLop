@@ -14,7 +14,7 @@ from .code_blocks import CodeBlock, code_blocks
 from .code_runs import Run
 from .go_to import is_product
 from .messages import ChatMessage, ContentBlock, ImageBlock, PlanBlock, TextBlock, ThinkingBlock, ToolActivityBlock
-from .places import places
+from .places import Place, places
 from .tool_words import arguments_text, problem_of, step_detail, step_label
 
 RunOf = Callable[[str], Optional[Run]]
@@ -131,10 +131,16 @@ def _code_part(block: TextBlock, index: int, code: CodeBlock, by_agent: bool, ru
             "ran": bool(run and not run.running), "output": [_shown_output(part) for part in run.output] if run else []}
 
 
+def _named(block: TextBlock, message: ChatMessage) -> List[Place]:
+    """What the page tells about when the mouse is on it; without an address, it isn't a link."""
+    if message.role == "user":
+        return [Place(mark, "", meaning) for mark, meaning in message.references]
+    return places(block.text, is_product) if message.done and message.role == "assistant" else []
+
+
 def _text_part(block: TextBlock, message: ChatMessage, run_of: RunOf) -> dict:
     codes = code_blocks(block.text) if message.done else ()
-    named = places(block.text, is_product) if message.done and message.role == "assistant" else []
-    return {"type": "text", "markdown": block.text, "places": [place._asdict() for place in named],
+    return {"type": "text", "markdown": block.text, "places": [place._asdict() for place in _named(block, message)],
             "codes": [_code_part(block, i, code, message.role == "assistant", run_of) for i, code in enumerate(codes)]}
 
 

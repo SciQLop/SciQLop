@@ -123,3 +123,12 @@ def test_an_image_is_encoded_once_not_on_every_refresh(tmp_path, monkeypatch):
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
     assert _model([message]) != first
     assert len(decoded) == 2
+
+
+def test_a_name_in_a_question_says_what_it_stands_for():
+    from SciQLop.components.agents.chat import ChatMessage, TextBlock
+
+    file = ("@notes.md", 'the file "/home/me/notes.md", outside the workspace')
+    [entry] = _model([ChatMessage(role="user", done=True, references=(file,),
+                                  blocks=[TextBlock(text="look at @notes.md", complete=True)])])
+    assert entry["parts"][0]["places"] == [{"text": file[0], "href": "", "tip": file[1]}]
