@@ -1,4 +1,5 @@
 """Messages sent while the agent answers wait their turn."""
+import pytest
 from PySide6.QtWidgets import QToolButton
 
 from SciQLop.components.agents.chat.conversation import Conversation
@@ -124,7 +125,6 @@ def test_an_answer_off_screen_goes_on_with_its_queue(dock, loop):
     first.backend.gate.set()
     _run(loop)
     assert _dialogue(first)[-1] == ("assistant", "answer to second")
-    assert first.backend.closed
 
 
 def test_a_failure_off_screen_keeps_the_queue_for_the_next_visit(dock, loop, monkeypatch):
@@ -139,7 +139,6 @@ def test_a_failure_off_screen_keeps_the_queue_for_the_next_visit(dock, loop, mon
         _open(dock, loop, "b")
         first.backend.gate.set()
         _run(loop)
-    assert first.backend.closed
 
     tree = dock._session_panel._tree
     labels = {tree.topLevelItem(g).child(c).data(0, Qt.ItemDataRole.UserRole): tree.topLevelItem(g).child(c).text(0)
@@ -151,7 +150,9 @@ def test_a_failure_off_screen_keeps_the_queue_for_the_next_visit(dock, loop, mon
     assert dock._queue_view.isVisibleTo(dock)
 
 
-def test_what_waits_in_a_conversation_that_cannot_be_opened_again_goes_to_the_history(dock, loop, monkeypatch):
+@pytest.mark.parametrize("shown", [True, False])
+def test_what_waits_in_a_closed_conversation_that_cannot_be_opened_again_goes_to_the_history(
+        dock, loop, monkeypatch, shown):
     from PySide6.QtWidgets import QMessageBox
 
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
@@ -159,11 +160,18 @@ def test_what_waits_in_a_conversation_that_cannot_be_opened_again_goes_to_the_hi
     _run(loop)
     _send(dock, loop, "question")
     _send(dock, loop, "waiting")
-    dock._input.setPlainText("typed")
-    dock._on_reset()
+    typed = f"typed {shown}"  # the history outlives a test
+    dock._input.setPlainText(typed)
+    left = _shown(dock)
+    if not shown:
+        dock._new_conversation()
+        _run(loop)
+        assert not dock._input.payload() and _queued(dock) == []
+        assert typed not in dock._input._history.entries()
+    dock._on_tab_closed(dock._tabbed.index(left))
     _run(loop)
     assert not dock._input.payload() and _queued(dock) == []
-    assert set(dock._input._history.entries()[:2]) == {"waiting", "typed"}
+    assert set(dock._input._history.entries()[:2]) == {"waiting", typed}
 
 
 def test_send_is_offered_during_an_answer_only_with_something_to_send(dock, loop):
@@ -202,7 +210,7 @@ def test_what_is_typed_when_no_agent_is_left_goes_to_the_history(dock, loop):
     assert dock._input._history.entries()[0] == "typed"
 
 
-def test_a_new_session_stops_an_answer_whose_agent_ignores_it(dock, loop, monkeypatch):
+def test_closing_a_tab_stops_an_answer_whose_agent_ignores_it(dock, loop, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     from SciQLop.components.agents import chat_dock
 
@@ -217,7 +225,7 @@ def test_a_new_session_stops_an_answer_whose_agent_ignores_it(dock, loop, monkey
     _send(dock, loop, "question")
     _send(dock, loop, "waiting")
     left = _shown(dock)
-    dock._on_reset()
+    dock._on_tab_closed(dock._tabbed.index(left))
     _run(loop)
     _run(loop)
     assert not left.running and left.backend.closed

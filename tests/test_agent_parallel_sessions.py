@@ -159,16 +159,14 @@ def test_opening_another_session_lets_the_running_turn_finish_where_it_started(d
     assert "answer to question for A" not in _texts(second)
 
 
-def test_a_background_session_is_closed_once_its_answer_lands(dock, loop):
+def test_a_conversation_off_screen_stays_open_once_its_answer_lands(dock, loop):
     first = _start_turn_in_a(dock, loop)
     dock._on_session_selected("b")
     _run(loop)
-    assert not first.backend.closed
-
     first.backend.gate.set()
     _run(loop)
-    assert first.backend.closed
-    assert not _shown(dock).backend.closed
+    assert not first.running and not first.backend.closed
+    assert first in dock._open
 
 
 def test_send_and_stop_follow_the_session_on_screen(dock, loop):
@@ -215,7 +213,7 @@ def test_a_running_session_is_marked_in_the_list(dock, loop):
 def test_new_session_while_answering_does_not_cancel_the_answer(dock, loop):
     first = _start_turn_in_a(dock, loop)
 
-    dock._on_reset()
+    dock._new_conversation()
     _run(loop)
     assert _shown(dock) is not first
     assert _shown(dock).messages == []
@@ -259,27 +257,6 @@ def test_a_permission_change_reaches_background_answers(dock, loop):
         assert first.backend.write_mode == AgentWriteMode.NONE
     finally:
         dock._modes.select(previous)
-
-
-@pytest.mark.parametrize("answer, stopped", [("Yes", True), ("No", False)])
-def test_new_session_mid_answer_asks_first_when_the_answer_could_not_be_reopened(
-        dock, loop, monkeypatch, answer, stopped):
-    from PySide6.QtWidgets import QMessageBox
-
-    asked = []
-    monkeypatch.setattr(QMessageBox, "question",
-                        lambda *a, **k: asked.append(a) or getattr(QMessageBox.StandardButton, answer))
-    dock._agents.select(_SESSIONLESS)
-    _run(loop)
-    _send(dock, loop, "question")
-    first = _shown(dock)
-
-    dock._on_reset()
-    _run(loop)
-
-    assert len(asked) == 1
-    assert first.backend.cancelled is stopped
-    assert (_shown(dock) is not first) is stopped
 
 
 def test_an_agent_without_session_ids_answers_without_an_error(dock, loop):
@@ -394,7 +371,7 @@ def test_an_unsent_message_stays_with_its_agent(dock, loop):
 def test_a_new_conversation_opened_during_an_answer_starts_empty(dock, loop):
     _send(dock, loop, "question")
     dock._input.setPlainText("next idea")
-    dock._on_reset()
+    dock._new_conversation()
     _run(loop)
     assert not dock._input.payload()
 
@@ -438,7 +415,7 @@ def test_a_dock_closed_while_the_models_are_fetched_is_left_alone(dock, loop, mo
     fetched = asyncio.Event()
     monkeypatch.setattr(model_capabilities, "ensure_registry_fresh", fetched.wait)
     closed = AgentChatDock(main_window=None)
-    preparing = asyncio.ensure_future(closed._prepare_session(closed._current_backend()), loop=loop)
+    preparing = asyncio.ensure_future(closed._prepare_session(_shown(closed)), loop=loop)
     _run(loop)
     shiboken6.delete(closed)
     fetched.set()

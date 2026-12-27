@@ -100,7 +100,7 @@ def test_a_session_with_messages_gets_the_tool_on_new_session(workspace, built, 
     assert dock._current_backend() is first
     assert "late_echo" not in _tool_names(first)
 
-    dock._on_reset()
+    dock._new_conversation()
     assert dock._current_backend() is not first
     assert "late_echo" in _tool_names(dock._current_backend())
     assert dock._sessions[_FAKE].messages == []
@@ -173,16 +173,23 @@ def closed(monkeypatch):
     return seen
 
 
-def test_new_session_on_a_stale_session_closes_the_old_backend(closed, dock, qtbot):
+def test_a_new_conversation_leaves_a_stale_one_open(closed, dock, qtbot):
     session = dock._sessions[_FAKE]
     session.messages.append(ChatMessage(role="user", blocks=[TextBlock(text="hi")], done=True))
     session.stale = True
-    old = session.backend
 
-    dock._on_reset()
+    dock._new_conversation()
     _settle(qtbot)
-    assert dock._current_backend() is not old
-    assert closed == [old]
+    assert dock._current_backend() is not session.backend
+    assert closed == [] and session in dock._open
+
+
+def test_an_unused_stale_conversation_is_replaced(closed, dock, qtbot):
+    unused = dock._sessions[_FAKE]
+    unused.stale = True
+    dock._new_conversation()
+    _settle(qtbot)
+    assert closed == [unused.backend] and unused not in dock._open
 
 
 def test_withdrawing_the_current_backend_closes_it(closed, dock, late, qtbot):

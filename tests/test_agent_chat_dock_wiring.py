@@ -602,76 +602,54 @@ def test_loading_a_session_does_not_block_the_gui(dock, qtbot):
     assert len(dock._sessions[dock._current].messages) == 1
 
 
-def test_switching_session_supersedes_the_previous_load(dock, qtbot):
-    """Clicking another session while the first is still loading must cancel
-    the first load and show the second one."""
+def test_conversations_opened_one_after_the_other_load_side_by_side(dock, qtbot, monkeypatch):
     import time
 
-    from SciQLop.components.agents.chat import ChatMessage
+    from SciQLop.components.agents.chat import ChatMessage, TextBlock
 
-    backend = dock._current_backend()
-    backend.supports_sessions = True
-    started, finished = [], []
-
-    def _load(session_id, image_tempdir):
-        started.append(session_id)
+    def _load(self, session_id, image_tempdir):
         if session_id == "first":
-            time.sleep(0.5)                    # still loading when second lands
-        finished.append(session_id)
-        return [ChatMessage(role="assistant", blocks=[], done=True)]
+            time.sleep(0.3)                    # still loading when second lands
+        return [ChatMessage(role="assistant", blocks=[TextBlock(text=session_id)], done=True)]
 
-    backend.load_session = _load
+    monkeypatch.setattr(_FakeBackend, "supports_sessions", True)
+    monkeypatch.setattr(_FakeBackend, "load_session", _load, raising=False)
 
     dock._on_session_selected("first")
+    first = dock._sessions[dock._current]
     _settle(qtbot)
-    first_task = dock._sessions[dock._current].load
-    assert not first_task.done()
-
     dock._on_session_selected("second")
-    qtbot.waitUntil(
-        lambda: dock._sessions[dock._current].load is None, timeout=3000)
-
-    assert started == ["first", "second"]
-    assert finished == ["second"]             # superseded load never completed
-    assert first_task.cancelled()
-    assert dock._sessions[dock._current].messages
+    second = dock._sessions[dock._current]
+    qtbot.waitUntil(lambda: first.load is None and second.load is None, timeout=3000)
+    assert [m.blocks[0].text for s in (first, second) for m in s.messages] == ["first", "second"]
+    assert dock._sessions[dock._current] is second
 
 
-def test_switching_session_again_supersedes_the_previous_load(dock, qtbot):
-    """Clicking down a session list starts a resume per click. Left running,
-    they race over one backend and whichever finishes last wins — which is not
-    necessarily the session the user is now looking at."""
+def test_a_conversation_that_is_slow_to_resume_does_not_write_in_the_strip_of_another(dock, qtbot, monkeypatch):
     import asyncio
 
     from SciQLop.components.agents.backend import UsageSnapshot
 
-    backend = dock._current_backend()
-    backend.supports_sessions = True
-    started, finished = [], []
-    # a future nothing resolves: `asyncio.sleep` needs a running loop, and
-    # qasync steps these tasks without asyncio considering one to be running.
-    never = asyncio.get_event_loop().create_future()
+    # a future, not `asyncio.sleep`: qasync steps these tasks without asyncio considering a loop to be running.
+    later = asyncio.get_event_loop().create_future()
 
-    async def _resume(session_id):
-        started.append(session_id)
+    async def _resume(self, session_id):
         if session_id == "first":
-            await never                       # still resuming when the next click lands
-        finished.append(session_id)
-        backend.snapshot = UsageSnapshot(model=session_id)
+            await later                       # still resuming when the next click lands
+        self.snapshot = UsageSnapshot(model=session_id)
 
-    backend.resume = _resume
+    monkeypatch.setattr(_FakeBackend, "supports_sessions", True)
+    monkeypatch.setattr(_FakeBackend, "resume", _resume, raising=False)
 
     dock._on_session_selected("first")
+    first = dock._sessions[dock._current]
     _settle(qtbot)
-    first_task = dock._sessions[dock._current].load
-    assert not first_task.done()
-
     dock._on_session_selected("second")
     qtbot.waitUntil(lambda: dock._info_bar.text() == "second", timeout=3000)
-
-    assert started == ["first", "second"]
-    assert finished == ["second"]             # the superseded one never completed
-    assert first_task.cancelled()
+    later.set_result(None)
+    qtbot.waitUntil(lambda: first.load is None, timeout=3000)
+    _settle(qtbot)
+    assert dock._info_bar.text() == "second"
 
 
 def test_first_turn_is_sent_verbatim_the_guidance_file_carries_the_persona(dock, qtbot):
@@ -821,21 +799,12 @@ def test_draft_conversation_opens_a_fresh_session_with_the_prompt_unsent(dock, q
 
     session = dock._sessions[_FAKE]
     session.messages.append(ChatMessage(role="user", blocks=[TextBlock(text="old")], done=True))
-    calls = []
-
-    async def _reset():
-        calls.append("reset")
-
-    session.backend.reset = _reset
-    session.backend.ask = lambda prompt, image_paths=None: calls.append(("ask", prompt))
-
     dock.draft_conversation("investigate the crash")
-
-    qtbot.waitUntil(lambda: "reset" in calls, timeout=3000)
     _settle(qtbot)
-    assert session.messages == []
+    fresh = dock._sessions[_FAKE]
+    assert fresh is not session and session in dock._open
+    assert fresh.messages == [] and not fresh.running
     assert dock._input.toPlainText() == "investigate the crash"
-    assert not any(isinstance(c, tuple) for c in calls)
 
 
 def test_draft_conversation_on_a_chosen_backend_switches_to_it(dock, qtbot):
@@ -932,7 +901,7 @@ def test_a_backend_that_fails_to_start_can_be_tried_again(dock, monkeypatch):
         attempts.append(name)
         raise RuntimeError("the agent binary crashed")
 
-    dock._sessions.clear()
+    dock._drop(dock._sessions[dock._current])
     monkeypatch.setattr(dock, "_create_session", failing)
     dock._use_agent(dock._agents.value)
     assert "could not start: the agent binary crashed" in dock._status_label.text()

@@ -106,7 +106,7 @@ def test_the_title_is_the_conversation(dock, loop):
     AgentSessionMeta().set_name(_AGENT, session_id, "Bow shocks")
     dock._refresh_title()
     assert dock._header.title == "Bow shocks"
-    dock._header.new_requested.emit()
+    dock._header.new_requested.emit(_AGENT)
     _run(loop)
     assert dock._header.title == "New conversation"
 

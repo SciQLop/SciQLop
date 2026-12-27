@@ -1,6 +1,8 @@
 """The line above the conversation: its list, its name, a new one, and the rest in a menu."""
 from __future__ import annotations
 
+from typing import List
+
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QWidget
 
@@ -14,7 +16,7 @@ NEW_CONVERSATION = "New conversation"
 class ConversationHeader(QWidget):
     list_requested = Signal()
     rename_requested = Signal()
-    new_requested = Signal()
+    new_requested = Signal(str)  # with this agent
     export_requested = Signal()
     settings_requested = Signal()
 
@@ -28,8 +30,11 @@ class ConversationHeader(QWidget):
         self._title_button = ShrinkingButton(rich_tooltip("Conversation", "Click to rename it."), self)
         self._title_button.clicked.connect(lambda _checked=False: self.rename_requested.emit())
         self.new_button = tool_button("add", NEW_CONVERSATION, rich_tooltip(
-            NEW_CONVERSATION, "This one stays in the list, and goes on if the agent is answering."),
-            self.new_requested.emit)
+            NEW_CONVERSATION, "Opens in a tab of its own. This one stays, and goes on if the agent is answering."),
+            self._ask_for_the_only_agent)
+        self.new_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._agents: List[str] = []
+        self._agents_menu = QMenu(self)
         self.menu_button = tool_button("more_horiz", "More", "Rename, export, settings")
         self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu_button.setMenu(self._make_menu())
@@ -47,6 +52,18 @@ class ConversationHeader(QWidget):
         menu.addSeparator()
         menu.addAction("Chat settings…", self.settings_requested.emit)
         return menu
+
+    def set_agents(self, agents: List[str]) -> None:
+        """With several of them, a new conversation asks which one."""
+        self._agents = list(agents)
+        self._agents_menu.clear()
+        for agent in agents:
+            self._agents_menu.addAction(agent.replace("&", "&&"), lambda agent=agent: self.new_requested.emit(agent))
+        self.new_button.setMenu(self._agents_menu if len(agents) > 1 else None)
+
+    def _ask_for_the_only_agent(self) -> None:
+        for agent in self._agents[:1]:
+            self.new_requested.emit(agent)
 
     @property
     def title(self) -> str:
