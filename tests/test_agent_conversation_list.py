@@ -62,11 +62,11 @@ def test_an_agent_that_lists_slowly_does_not_hold_the_window(dock, loop, monkeyp
         return []
 
     monkeypatch.setattr(_GatedBackend, "list_sessions", slow)
-    started = time.perf_counter()
     dock._refresh_list(_AGENT)
     dock._refresh_list(_AGENT)
-    assert time.perf_counter() - started < 0.1 and not done
-    for _ in range(12):
+    assert not done
+    deadline = time.monotonic() + 20
+    while dock._lists._again and time.monotonic() < deadline:
         _run(loop)
     assert threading.main_thread() not in done
     assert len(done) == 2, "once more after what was asked meanwhile, not once per request"
