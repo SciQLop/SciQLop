@@ -38,6 +38,8 @@ NOT_MARSHALED_ON_PURPOSE = {
     "layers/_provider.py": {"LayerProvider.callback", "LayerProvider.get_knobs", "LayerProvider.path",
                             "LayerProvider.resolve_scope", "LayerProvider.update_callback"},
     "plot/_graphic_primitives.py": {"StraightLine.orientation"},
+    # Hands over to marshalled methods, then warns from the caller's own line, on the caller's thread.
+    "plot/_panel.py": {"PlotPanel.time_range"},
     # Returns the widget on the GUI thread and a MainThreadProxy elsewhere; marshalling would defeat the proxy.
     "comparison.py": {"ComparisonHandle.panel"},
     # Read the intervals kept from the last set_intervals call, not the C++ timeline.

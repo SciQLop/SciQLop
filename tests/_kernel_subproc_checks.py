@@ -49,6 +49,10 @@ def main() -> None:
             err["success"] is False and "ZeroDivisionError" in (err["error"] or ""),
         )
 
+        drawn = km.submit_cell("import matplotlib.pyplot as plt\nplt.plot([1, 3, 2]);").result(timeout=30)
+        _require("hands over the figure a cell drew", (drawn["figure"] or b"").startswith(b"\x89PNG"))
+        _require("a cell that draws nothing has no figure", km.submit_cell("1").result(timeout=10)["figure"] is None)
+
         _require("blocking cell keeps the awaiting loop responsive", _loop_stays_live(km))
     finally:
         km.shutdown()

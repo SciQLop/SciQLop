@@ -1,4 +1,5 @@
 import math as _math
+import warnings as _warnings
 
 from expression import Nothing, Option, Some
 from .enums import PlotType, Orientation, GraphType, BinStrategy, GraphLineStyle
@@ -31,6 +32,11 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from SciQLop.user_api.scenes import ScenePlot
+
+def _in_days(seconds: float) -> str:
+    days = seconds / 86400
+    return f"{days:.3g} day{'' if days == 1 else 's'}"
+
 
 # A graph's busy flag drops when the fetch ends, but its resampled data (and the
 # axis rescale) lands ~20 ms later, and the legend's busy marker lingers for
@@ -794,8 +800,23 @@ class PlotPanel(GuardedImpl):
         return self._get_impl_or_raise().time_axis_range()
 
     @time_range.setter
-    @on_main_thread
     def time_range(self, time_range: Union[TimeRange, tuple, list]):
+        self._set_time_range(time_range)
+        cut = self._cut_by_zoom_limit(as_time_range(time_range))
+        if cut:
+            _warnings.warn(cut, stacklevel=2)
+
+    @on_main_thread
+    def _cut_by_zoom_limit(self, asked: TimeRange) -> str:
+        """What to tell whoever asked for more than this panel shows; "" when all of it fits."""
+        limit, span = self.zoom_limit_seconds, abs(asked.stop() - asked.start())
+        if not limit or span <= limit * (1 + 1e-9):
+            return ""
+        return (f"{_in_days(span)} asked, but this panel's zoom limit is {_in_days(limit)}: it shows the middle of "
+                "that range. Set panel.zoom_limit_seconds = 0 first to see it all.")
+
+    @on_main_thread
+    def _set_time_range(self, time_range: Union[TimeRange, tuple, list]):
         impl = self._get_impl_or_raise()
         plots = impl.plots()
         time_range = as_time_range(time_range)
@@ -839,7 +860,7 @@ class PlotPanel(GuardedImpl):
         size by SciQLopPlots. Plugins pushing fixed-window data (CDF files,
         archival records, …) should bump this before setting
         ``panel.time_range`` so a multi-day variable isn't collapsed to the
-        default 1-day window.
+        default 1-day window; ``panel.time_range`` warns when it cuts a range.
         """
         bar = self._get_time_range_bar()
         return float(bar.max_range_seconds) if bar else 0.0

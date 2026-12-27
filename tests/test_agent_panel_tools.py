@@ -12,11 +12,15 @@ def _tool(main_window, tool_name):
     return next(t for t in build_sciqlop_tools(main_window) if t["name"] == tool_name)
 
 
-def _call(main_window, tool_name, **payload):
+def _content(main_window, tool_name, **payload):
     result = _tool(main_window, tool_name)["handler"](payload)
     if asyncio.iscoroutine(result):
         result = asyncio.run(result)
-    return result["content"][0]["text"]
+    return result["content"]
+
+
+def _call(main_window, tool_name, **payload):
+    return _content(main_window, tool_name, **payload)[0]["text"]
 
 
 def _layout(main_window, panel_name):
@@ -382,3 +386,34 @@ def test_snapshot_tools_return_json(main_window, qtbot):
             assert panel.name in json.dumps(parsed), tool_name
     finally:
         panel.close()
+
+
+def test_a_screenshot_tells_the_messages_shown_on_the_plots(main_window, qtbot):
+    """An image leaves out what a plot says over its data: a failed plot looked empty for no reason."""
+    from SciQLop.user_api.plot import create_plot_panel
+    from SciQLop.user_api.virtual_products import VirtualProductType, create_virtual_product, remove_virtual_product
+
+    def fails(start: float, stop: float):
+        raise ValueError("no ephemeris before 1998")
+
+    create_virtual_product("shots/fails", fails, VirtualProductType.Scalar, labels=["f"])
+    panel = create_plot_panel()
+    panel.plot_product("shots//fails")
+    try:
+        qtbot.waitUntil(lambda: panel._impl.plots()[0].overlay().text() != "", timeout=5000)
+        for tool, extra in (("sciqlop_screenshot_panel", {}), ("sciqlop_screenshot_plot", {"plot_index": 0})):
+            image, *texts = _content(main_window, tool, name=panel.name, **extra)
+            assert image["type"] == "image"
+            assert "no ephemeris before 1998" in texts[0]["text"], tool
+    finally:
+        remove_virtual_product("shots/fails")
+
+
+def test_setting_more_than_the_zoom_limit_tells_what_is_shown(main_window, qtbot):
+    from SciQLop.user_api.plot import create_plot_panel
+    from SciQLopPlots import PlotType
+    panel = create_plot_panel()
+    panel._impl.create_plot(0, PlotType.TimeSeries)
+    text = _call(main_window, "sciqlop_set_time_range", name=panel.name,
+                 start="2016-01-01", stop="2016-01-31")
+    assert "zoom limit" in text and "zoom_limit_seconds" in text

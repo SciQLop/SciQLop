@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import concurrent.futures
 import re as _re
 import sys
@@ -61,6 +62,13 @@ async def _run_cell(shell, code: str):
                                       preprocessing_exc_tuple=transform_error)
 
 
+def _last_picture(outputs) -> Optional[bytes]:
+    pictures = [o.data["image/png"] for o in outputs if "image/png" in (o.data or {})]
+    if not pictures:
+        return None
+    return base64.b64decode(pictures[-1]) if isinstance(pictures[-1], str) else pictures[-1]
+
+
 async def _run_and_capture(shell, code: str) -> Dict[str, Any]:
     """Run a cell on the kernel thread under output capture."""
     from IPython.utils.capture import capture_output
@@ -77,6 +85,7 @@ async def _run_and_capture(shell, code: str) -> Dict[str, Any]:
         "result": repr(result.result) if result.result is not None else None,
         "success": bool(result.success),
         "error": error,
+        "figure": _last_picture(cap.outputs),
     }
 
 

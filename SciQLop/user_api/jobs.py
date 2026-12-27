@@ -14,7 +14,7 @@ def submit_job(command: str, name: str = "") -> str:
 
 def job_status(job_id: str) -> dict:
     """Return this job's current status: id, name, command, submitted_at,
-    status ('running'|'done'|'crashed'), exit_code, finished_at, log_tail."""
+    status ('running'|'done'|'cancelled'|'crashed'), exit_code, finished_at, log_tail."""
     return jobs_backend_instance().job_status(job_id)
 
 
@@ -25,5 +25,5 @@ def list_jobs() -> list[dict]:
 
 
 def cancel_job(job_id: str) -> None:
-    """Send SIGTERM to a running job's process."""
+    """Ask a running job, and every program it started, to stop (SIGTERM)."""
     jobs_backend_instance().cancel_job(job_id)

@@ -10,13 +10,14 @@ import signal
 import subprocess
 import uuid
 from concurrent.futures import Future, ProcessPoolExecutor
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List
 
 from PySide6.QtCore import QObject, Signal
 
-from .job_record import Job, compute_status
+from .job_record import CANCELLED, Job, compute_status, job_alive
 
 _LOG_TAIL_LINES = 20
 
@@ -44,6 +45,7 @@ class JobsBackend(QObject):
         self._workspace_dir_getter = workspace_dir_getter
         self._jobs: Dict[str, Job] = {}
         self._last_status: Dict[str, str] = {}
+        self._processes: Dict[str, subprocess.Popen] = {}  # this session's: a dead one looks alive until polled
         self._executor = ProcessPoolExecutor(mp_context=multiprocessing.get_context("spawn"))
         self._futures: Dict[str, Future] = {}
         self._function_job_names: Dict[str, str] = {}
@@ -61,7 +63,8 @@ class JobsBackend(QObject):
                 job = Job.load(toml_path)
             except Exception:
                 continue
-            self._jobs[job.id] = job
+            self._jobs[job.id] = replace(job, log_path=str(toml_path.with_suffix(".log")),
+                                         marker_path=str(toml_path.with_suffix(".exit")))
 
     def submit_job(self, command: str, name: str) -> str:
         d = _jobs_dir(self._workspace_dir_getter())
@@ -73,9 +76,10 @@ class JobsBackend(QObject):
                                 start_new_session=True, stdin=subprocess.DEVNULL)
         job = Job(id=job_id, name=name or command, command=command, pid=proc.pid,
                   log_path=str(log_path), marker_path=str(marker_path),
-                  submitted_at=datetime.now().isoformat())
+                  submitted_at=datetime.now().astimezone().isoformat())
         job.save(d / f"{job_id}.toml")
         self._jobs[job_id] = job
+        self._processes[job_id] = proc
         self._last_status[job_id] = "running"
         self.job_added.emit(job_id)
         return job_id
@@ -127,8 +131,13 @@ class JobsBackend(QObject):
             "exit_code": None, "finished_at": None, "log_tail": "",
         }
 
+    def _compute_status(self, job: Job) -> dict:
+        if job.id in self._processes:
+            self._processes[job.id].poll()
+        return compute_status(job.marker_path, job.pid, lambda pid: job_alive(pid, job.submitted_at))
+
     def _status_dict(self, job: Job) -> dict:
-        st = compute_status(job.marker_path, job.pid)
+        st = self._compute_status(job)
         previous = self._last_status.get(job.id)
         if previous is not None and previous != st["status"]:
             self.job_status_changed.emit(job.id, st["status"])
@@ -155,8 +164,11 @@ class JobsBackend(QObject):
             self._futures[job_id].cancel()
             return
         job = self._jobs[job_id]
+        if self._compute_status(job)["status"] != "running":
+            return
+        Path(job.marker_path).write_text(CANCELLED)
         try:
-            os.kill(job.pid, signal.SIGTERM)
+            os.killpg(job.pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
 

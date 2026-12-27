@@ -1,5 +1,6 @@
 """JobsBackend needs a QApplication (QObject/Signal), so tests take qtbot."""
 import os
+import subprocess
 import time
 from concurrent.futures import CancelledError
 from datetime import datetime
@@ -126,15 +127,67 @@ def test_list_jobs_returns_every_known_job(qtbot, tmp_path, monkeypatch):
     assert ids == {id_a, id_b}
 
 
-def test_cancel_job_sends_sigterm(qtbot, tmp_path, monkeypatch):
+def _wait_for_the_log(tmp_path, job_id, text):
+    log = tmp_path / ".sciqlop-jobs" / f"{job_id}.log"
+    deadline = time.monotonic() + 5.0
+    while text not in (log.read_text() if log.exists() else "") and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return log.read_text()
+
+
+def _is_running(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_cancel_stops_the_program_the_job_started(qtbot, tmp_path):
+    """Only the shell around the command was stopped; the program itself kept running."""
     backend = _backend(qtbot, tmp_path)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **k: MagicMock(pid=4242))
-    job_id = backend.submit_job("sleep 100", "long job")
-    calls = []
-    monkeypatch.setattr("os.kill", lambda pid, sig: calls.append((pid, sig)))
+    job_id = backend.submit_job("sleep 60 & echo $!; wait", "long job")
+    program = int(_wait_for_the_log(tmp_path, job_id, "\n"))
+    assert _is_running(program)
     backend.cancel_job(job_id)
-    import signal
-    assert calls == [(4242, signal.SIGTERM)]
+    qtbot.waitUntil(lambda: not _is_running(program), timeout=5000)
+    assert backend.job_status(job_id)["status"] == "cancelled"
+
+
+def test_a_cancelled_job_is_still_cancelled_in_the_next_session(qtbot, tmp_path):
+    backend = _backend(qtbot, tmp_path)
+    job_id = backend.submit_job("sleep 60", "long job")
+    backend.cancel_job(job_id)
+    qtbot.waitUntil(lambda: backend.job_status(job_id)["status"] == "cancelled", timeout=5000)
+    assert _backend(qtbot, tmp_path).job_status(job_id)["status"] == "cancelled"
+
+
+def test_a_job_that_refuses_to_stop_is_still_running(qtbot, tmp_path):
+    backend = _backend(qtbot, tmp_path)
+    job_id = backend.submit_job("trap '' TERM; echo ready; sleep 60", "stubborn job")
+    _wait_for_the_log(tmp_path, job_id, "ready")
+    backend.cancel_job(job_id)
+    try:
+        assert backend.job_status(job_id)["status"] == "running"
+    finally:
+        os.killpg(backend._jobs[job_id].pid, 9)
+
+
+def test_cancelling_a_finished_job_changes_nothing(qtbot, tmp_path, monkeypatch):
+    backend = _backend(qtbot, tmp_path)
+    job_id = backend.submit_job("true", "short job")
+    qtbot.waitUntil(lambda: backend.job_status(job_id)["status"] == "done", timeout=5000)
+    monkeypatch.setattr("os.killpg", lambda *_: pytest.fail("the number may belong to another program by now"))
+    backend.cancel_job(job_id)
+    assert backend.job_status(job_id)["status"] == "done"
+
+
+def test_a_job_killed_from_outside_is_not_running(qtbot, tmp_path):
+    """A stopped shell stays in the process table until its parent, SciQLop, asks how it ended."""
+    backend = _backend(qtbot, tmp_path)
+    job_id = backend.submit_job("sleep 60", "long job")
+    os.killpg(backend._jobs[job_id].pid, 9)
+    qtbot.waitUntil(lambda: backend.job_status(job_id)["status"] == "crashed", timeout=5000)
 
 
 def test_reconciliation_loads_existing_records_on_construction(qtbot, tmp_path, monkeypatch):
@@ -149,6 +202,61 @@ def test_reconciliation_loads_existing_records_on_construction(qtbot, tmp_path, 
     backend = _backend(qtbot, tmp_path)
     ids = {job["id"] for job in backend.list_jobs()}
     assert "existing1" in ids
+
+
+def _record(tmp_path, pid, submitted_at="2026-07-01T00:00:00", elsewhere=None):
+    """A job left by an earlier session, whose end was never written."""
+    from SciQLop.components.jobs.backend.job_record import Job
+    folder = tmp_path / ".sciqlop-jobs"
+    folder.mkdir(exist_ok=True)
+    written_to = elsewhere or folder
+    Job(id="old", name="old job", command="sleep 60", pid=pid, log_path=str(written_to / "old.log"),
+        marker_path=str(written_to / "old.exit"), submitted_at=submitted_at).save(folder / "old.toml")
+
+
+@pytest.fixture
+def another_program():
+    program = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    yield program
+    program.kill()
+    program.wait()
+
+
+def test_an_old_job_whose_number_now_belongs_to_another_program_is_over(qtbot, tmp_path, another_program):
+    """After a restart of the computer the numbers are given out again: cancelling stopped a stranger."""
+    _record(tmp_path, another_program.pid)
+    backend = _backend(qtbot, tmp_path)
+    assert backend.job_status("old")["status"] == "crashed"
+    backend.cancel_job("old")
+    with pytest.raises(subprocess.TimeoutExpired):
+        another_program.wait(timeout=0.5)
+
+
+def test_a_job_of_the_previous_session_can_still_be_cancelled(qtbot, tmp_path):
+    job_id = (first := _backend(qtbot, tmp_path)).submit_job("sleep 60", "long job")
+    backend = _backend(qtbot, tmp_path)
+    assert backend.job_status(job_id)["status"] == "running"
+    backend.cancel_job(job_id)
+    qtbot.waitUntil(lambda: first.job_status(job_id)["status"] == "cancelled", timeout=5000)
+
+
+@pytest.mark.parametrize("pid", [0, 1, -1])
+def test_a_record_with_a_number_no_job_can_have_is_over(qtbot, tmp_path, monkeypatch, pid):
+    _record(tmp_path, pid)
+    monkeypatch.setattr("os.killpg", lambda *_: pytest.fail("0 is SciQLop's own group"))
+    backend = _backend(qtbot, tmp_path)
+    backend.cancel_job("old")
+    assert backend.job_status("old")["status"] == "crashed"
+
+
+def test_a_job_s_files_are_the_ones_beside_its_record(qtbot, tmp_path):
+    """A workspace that was moved, or received from someone, names files of another place."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "old.exit").write_text("0")
+    _record(tmp_path, 2**30, elsewhere=elsewhere)
+    (tmp_path / ".sciqlop-jobs" / "old.exit").write_text("3")
+    assert _backend(qtbot, tmp_path).job_status("old")["exit_code"] == 3
 
 
 def test_no_workspace_raises_runtime_error(qtbot):

@@ -271,13 +271,23 @@ def _screenshot_to_content(save_fn: Callable[[str], None]) -> Dict[str, Any]:
             pass
 
 
+def _with_plot_messages(content: Dict[str, Any], plots) -> Dict[str, Any]:
+    """An exported image leaves out what a plot writes over its data: the reason why it is empty, or an error."""
+    overlays = [(i, plot._impl.overlay()) for i, plot in enumerate(plots) if hasattr(plot._impl, "overlay")]
+    said = [f"plot {i} says: {overlay.text()}" for i, overlay in overlays if overlay is not None and overlay.text()]
+    if said:
+        content["content"].append({"type": "text", "text": "Shown on screen, not in the image: " + "; ".join(said)})
+    return content
+
+
 def _screenshot_panel_tool(main_window) -> Dict[str, Any]:
     @on_main_thread
     def _shoot(name: Optional[str]):
         panel, error = _resolve_panel(main_window, name)
         if error:
             return error
-        return _screenshot_to_content(lambda path: screenshot_api.capture_panel(panel, path))
+        return _with_plot_messages(
+            _screenshot_to_content(lambda path: screenshot_api.capture_panel(panel, path)), panel.plots)
 
     return _text_tool(
         "sciqlop_screenshot_panel",
@@ -298,7 +308,8 @@ def _screenshot_plot_tool(main_window) -> Dict[str, Any]:
             return _error_content("panel has no plots")
         if plot_index < 0 or plot_index >= len(plots):
             return _error_content(f"plot_index {plot_index} out of range (0..{len(plots) - 1})")
-        return _screenshot_to_content(lambda path: plots[plot_index]._impl.save(path, format="png"))
+        return _with_plot_messages(
+            _screenshot_to_content(lambda path: plots[plot_index]._impl.save(path, format="png")), [plots[plot_index]])
 
     return _text_tool(
         "sciqlop_screenshot_plot",
@@ -683,7 +694,7 @@ def _show_figure_tool() -> Dict[str, Any]:
     def _run(_payload: Dict[str, Any]) -> Any:
         png = figure.current_figure_png()
         if png is None:
-            return _error_content("no active matplotlib figure in the kernel")
+            return _error_content("no active matplotlib figure in the kernel, and no cell run with sciqlop_exec_python drew one")
         return {"content": [{"type": "image",
                              "data": base64.b64encode(png).decode("ascii"),
                              "mimeType": "image/png"}]}
@@ -691,7 +702,8 @@ def _show_figure_tool() -> Dict[str, Any]:
     return _text_tool(
         "sciqlop_show_figure",
         (
-            "Return the current matplotlib figure from the embedded kernel as a PNG. "
+            "Return the current matplotlib figure from the embedded kernel, or the last one a "
+            "sciqlop_exec_python cell drew, as a PNG. "
             "Use after plotting with matplotlib in sciqlop_exec_python. Read-only; "
             "reports cleanly when there is no active figure."
         ),
@@ -954,7 +966,7 @@ def _job_status_tool() -> Dict[str, Any]:
     return _text_tool(
         "sciqlop_job_status",
         (
-            "Check a background job's status: 'running', 'done', or 'crashed', "
+            "Check a background job's status: 'running', 'done', 'cancelled' or 'crashed', "
             "plus exit code and a tail of its output log. Works across SciQLop "
             "restarts — the job keeps running (or its result stays available) "
             "even if SciQLop was closed since it was submitted."
@@ -983,11 +995,11 @@ def _list_jobs_tool() -> Dict[str, Any]:
 def _cancel_job_tool() -> Dict[str, Any]:
     def _run(payload: Dict[str, Any]) -> Any:
         user_api_jobs.cancel_job(str(payload["job_id"]))
-        return f"sent SIGTERM to job `{payload['job_id']}`"
+        return f"asked job `{payload['job_id']}` to stop; sciqlop_job_status tells when it has"
 
     return _text_tool(
         "sciqlop_cancel_job",
-        "Cancel a running background job (sends SIGTERM to its process).",
+        "Cancel a running background job (sends SIGTERM to its command and the programs it started).",
         {"type": "object", "properties": {"job_id": {"type": "string"}},
          "required": ["job_id"]},
         _run,
@@ -1004,9 +1016,10 @@ def _write_tools(main_window) -> List[Dict[str, Any]]:
             return error
         from SciQLop.core import TimeRange
         from .fetch import to_epoch
-        panel.time_range = TimeRange(to_epoch(start), to_epoch(stop))
-        label = name or "active panel"
-        return {"content": [{"type": "text", "text": f"ok: set {label} time range"}]}
+        asked = TimeRange(to_epoch(start), to_epoch(stop))
+        panel._set_time_range(asked)
+        label, cut = name or "active panel", panel._cut_by_zoom_limit(asked)
+        return {"content": [{"type": "text", "text": f"ok: set {label} time range" + (f". {cut}" if cut else "")}]}
 
     set_time_range = _text_tool(
         "sciqlop_set_time_range",
@@ -1286,6 +1299,8 @@ def _build_panel_tool(main_window) -> Dict[str, Any]:
 
 
 def _exec_python_tool() -> Dict[str, Any]:
+    from . import figure
+
     async def _run(payload: Dict[str, Any]) -> Dict[str, Any]:
         km = _kernel_manager()
         if km is None:
@@ -1294,6 +1309,8 @@ def _exec_python_tool() -> Dict[str, Any]:
             result = await asyncio.wrap_future(km.submit_cell(str(payload["code"])))
         except Exception as e:
             return _error_content(f"{type(e).__name__}: {e}")
+        if result.get("figure"):
+            figure.remember(result["figure"])
         content = {"content": [{"type": "text", "text": _format_exec_result(result)}]}
         return content if result.get("success") else _as_error(content)
 
@@ -1336,6 +1353,8 @@ def _format_exec_result(result: Dict[str, Any]) -> str:
         lines.append(f"stderr:\n{result['stderr'].rstrip()}")
     if result.get("result") is not None:
         lines.append(f"result: {result['result']}")
+    if result.get("figure"):
+        lines.append("figure: drawn, sciqlop_show_figure returns it")
     if not result.get("success") and result.get("error"):
         lines.append(f"error: {_truncate_traceback(str(result['error']))}")
     return "\n\n".join(lines) if lines else "ok (no output)"

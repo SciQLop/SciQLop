@@ -21,6 +21,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
+import psutil
+
 
 @dataclass
 class Job:
@@ -53,9 +55,13 @@ class Job:
             tomli_w.dump(data, f)
 
 
-def _pid_alive(pid: int) -> bool:
+CANCELLED = "cancelled"
+_CLOCK_SLACK_S = 60  # the clock may have been corrected since
+
+
+def _answers(signal_to: Callable[[int, int], None], pid: int) -> bool:
     try:
-        os.kill(pid, 0)
+        signal_to(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
@@ -63,16 +69,39 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+def _pid_alive(pid: int) -> bool:
+    return _answers(os.kill, pid)
+
+
+def _given_to_another_program(pid: int, submitted_at: str) -> bool:
+    """The system gives numbers out again: whatever started after the job was submitted is not the job."""
+    latest = datetime.fromisoformat(submitted_at).timestamp() + _CLOCK_SLACK_S
+    if psutil.boot_time() > latest:
+        return True
+    try:
+        return psutil.Process(pid).create_time() > latest
+    except psutil.Error:
+        return False
+
+
+def job_alive(pid: int, submitted_at: str) -> bool:
+    """The job's shell, or a program it started: they share a process group numbered after the shell."""
+    return pid > 1 and (_pid_alive(pid) or _answers(os.killpg, pid)) \
+        and not _given_to_another_program(pid, submitted_at)
+
+
 def compute_status(marker_path: str, pid: int,
-                   pid_alive: Callable[[int], bool] = _pid_alive) -> dict:
+                   pid_alive: Callable[[int], bool]) -> dict:
     marker = Path(marker_path)
-    if marker.exists():
+    ending = marker.read_text().strip() if marker.exists() else None
+    if ending is not None and not (ending == CANCELLED and pid_alive(pid)):
         try:
-            exit_code: Optional[int] = int(marker.read_text().strip())
+            exit_code: Optional[int] = int(ending)
         except ValueError:
             exit_code = None
         finished_at = datetime.fromtimestamp(marker.stat().st_mtime).isoformat()
-        return {"status": "done", "exit_code": exit_code, "finished_at": finished_at}
+        return {"status": CANCELLED if ending == CANCELLED else "done", "exit_code": exit_code,
+                "finished_at": finished_at}
     if pid_alive(pid):
         return {"status": "running", "exit_code": None, "finished_at": None}
     return {"status": "crashed", "exit_code": None, "finished_at": None}

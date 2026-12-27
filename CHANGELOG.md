@@ -141,6 +141,9 @@
 
 ### Agent chat
 
+- Agents: cancelling a background job stops the program it runs, not only the shell around it, and the job is then "cancelled" instead of "running" for ever.
+- Agents: `sciqlop_show_figure` returns the figure of the last cell the agent ran. The kernel closes figures when a cell ends, so it never found one.
+- Agents: a plot's message (an error, "No data") comes with its screenshot; the image alone leaves it out.
 - **Sign in to an agent from the chat.** When Mistral Vibe needs you to sign in, the chat says so with a "Sign in" button: your browser opens Mistral's page, then your models are listed and the message that was refused is sent by itself. No terminal, and no restart of SciQLop. A sign-in done in a terminal counts at your next message. Any agent that speaks ACP and offers a sign-in gets this.
 - **Claude Code updates are offered in the chat** (Claude plugin 0.2.7). An outdated Claude Code lacks the latest models. When a newer version is out, the chat says so with "Update" and "Not now". Answers in progress are not cut, and your next message uses the new version. An agent plugin can offer its own program's updates the same way (`available_update`, `install_update`).
 - **One tab per open conversation, whichever agent it is with.** You can work with Claude and Vibe side by side, or with two conversations of the same agent, and switch with a click. Each tab says what its conversation does: working, new answer, needs you. It stays open until you close it. "+" asks which agent to start with.
@@ -208,6 +211,7 @@
 
 ### Plotting
 
+- `panel.time_range` warns when it asks for more than the panel's zoom limit (1 day by default), and says how to lift it. Before, asking for a month silently showed a day.
 - `panel.remove_plot(index)` removes a projection plot too. It raised `RuntimeError`.
 - Saving a template of a panel with a projection made from Python no longer fails: that plot is left out, with a warning in the log.
 - Right-click a plot to edit it without the inspector. "Properties" lists the plot and its visible axes, then one submenu per curve with its components (B ▸ Bx, By, Bz); a curve of one component, or a spectrogram, is one entry. "Inputs" lists the curves that have adjustable inputs. Each entry opens the inspector's own editor in a small window at the mouse. Escape closes it, and it closes by itself when what it edits is removed. A value typed in an inputs box just before closing it is no longer lost; this also fixes the inspector's box.
@@ -298,6 +302,8 @@
 
 ### Virtual products
 
+- Open plots follow their virtual product. Defining it again, with `create_virtual_product` or by re-running a `%%vp` cell, updates them at once, with its new labels and inputs; the inputs' values are kept. Before, they kept running the old function unless a `%%vp` cell changed nothing but the function's body. When the new version is drawn another way, or the product is removed, the plot says so and keeps its data, instead of showing "Internal C++ object already deleted". Products that run in another process still need to be plotted again.
+- A virtual product that returns a calculation on Speasy variables shows the label it declares on its axis. Before, it showed the calculation (`divide(multiply(norm(imf…`) with the unit of its first input, e.g. nT for a speed.
 - An out-of-process virtual product no longer waits on the network for its first data. The worker loaded Speasy to check the result's type, and loading Speasy pings each data server; with one down, the first request hung for up to 30 seconds.
 - A product that fails to load now says why on its plot. Before, the error only went to the log, and the plot just stayed empty. This covers virtual products and data products alike, for example an archive that can't be reached.
 - Several virtual-product mistakes used to give an empty plot with no message. They are now errors shown on the plot:
