@@ -274,7 +274,7 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
             (datetime.utcnow() - timedelta(days=360)).timestamp())
 
         self.welcome = WelcomePage()
-        self.addWidgetIntoDock(QtAds.DockWidgetArea.TopDockWidgetArea, self.welcome)
+        self._add_web_page(self.welcome)
 
         self.setWindowTitle("SciQLop")
         self.follow_docks()
@@ -685,7 +685,7 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
         if self._appstore is None:
             from SciQLop.components.appstore import AppStorePage
             self._appstore = AppStorePage()
-            self.addWidgetIntoDock(QtAds.DockWidgetArea.TopDockWidgetArea, self._appstore)
+            self._add_web_page(self._appstore)
         else:
             dw = self.dock_manager.findDockWidget(self._appstore.windowTitle())
             if dw:
@@ -914,6 +914,10 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
                 _apply_dock_view_tooltip(doc, action)
             return dock_area
         return None
+
+    def _add_web_page(self, page: QWidget) -> None:
+        """A page scrolls: its size must not hold the width of the dock area it shares, seen or hidden."""
+        self.addWidgetIntoDock(QtAds.DockWidgetArea.TopDockWidgetArea, page, size_hint_from_content=False)
 
     def new_plot_panel(self, backend: str = "native", name: Optional[str] = None) -> Union[TimeSyncPanel, None]:
         if backend == "native":
@@ -1272,8 +1276,7 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
             return
         if jupyter_widget is not None:
             jupyter_widget.setWindowTitle("SciQLop JupyterLab")
-            self.addWidgetIntoDock(QtAds.DockWidgetArea.TopDockWidgetArea, jupyter_widget,
-                                   size_hint_from_content=False)
+            self._add_web_page(jupyter_widget)
 
     def _notify_panels_list_changed(self):
         self.panels_list_changed.emit(self.plot_panels())

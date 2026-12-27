@@ -126,3 +126,19 @@ def test_renamed_debug_panel_updates_its_tab_and_lookups(qtbot, qapp, main_windo
     assert main_window.plot_panel("Renamed debug") is panel
     assert _find_existing_debug_dock(main_window) is dock_widget, "new debug panels still stack below it"
     main_window.remove_panel(panel)
+
+
+@pytest.mark.parametrize("open_page", [lambda mw: mw.welcome, lambda mw: mw._show_appstore() or mw._appstore],
+                         ids=["welcome", "store"])
+def test_a_web_page_does_not_hold_the_width_of_its_dock_area(qtbot, qapp, main_window, open_page):
+    """Seen on macOS: Welcome, hidden behind JupyterLab, kept the debug plot beside them narrow."""
+    from SciQLop.user_api.virtual_products.magic import vp_magic
+
+    open_page(main_window).layout().itemAt(0).widget().setMinimumWidth(1200)
+    main_window.remove_panel(main_window.new_plot_panel())  # the area measures its tabs again when one closes
+    qtbot.wait(100)
+
+    vp_magic("--debug --start 0 --stop 10", VP_SCALAR_A)
+    splitter = main_window.dock_manager.rootSplitter()
+    splitter.setSizes([1, 5000])
+    qtbot.waitUntil(lambda: splitter.sizes()[0] < 200, timeout=1000)
