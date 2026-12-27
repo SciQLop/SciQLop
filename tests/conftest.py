@@ -1,3 +1,4 @@
+import gc
 import os
 import platform
 import shutil
@@ -245,6 +246,18 @@ def _restore_cwd():
     """
     yield
     os.chdir(_ORIGINAL_CWD)
+
+
+@pytest.fixture(autouse=True)
+def _garbage_is_collected_on_the_main_thread():
+    """As SciQLop does (core/main_thread_gc.py). A collection on a worker thread destroys the Qt objects
+    earlier tests left, from the wrong thread: a crash or a hang, in whichever test comes next."""
+    gc.disable()
+    yield
+    due = [generation for generation, (count, threshold) in enumerate(zip(gc.get_count(), gc.get_threshold()))
+           if threshold and count >= threshold]
+    if due:
+        gc.collect(max(due))
 
 
 @pytest.fixture(autouse=True)

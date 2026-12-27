@@ -81,6 +81,7 @@ def test_duplicate_workspace_runs_off_gui_thread_and_emits_when_done(qapp, qtbot
         start = time.monotonic()
         backend.duplicate_workspace("/fake/workspace/dir")
         elapsed = time.monotonic() - start
+    worker_thread["thread"].join(5)  # it holds the backend: ending later, it would destroy it from there
 
     assert elapsed < 0.1, "duplicate_workspace must not block the calling (GUI) thread"
     assert worker_thread["thread"] is not calling_thread

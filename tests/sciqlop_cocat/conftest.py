@@ -44,17 +44,13 @@ def provider(qapp):
 
 
 @pytest.fixture(autouse=True)
-def gc_on_the_gui_thread_only():
-    """As SciQLop does (core/main_thread_gc.py): the read worker runs Python, and a collection there
-    finalised Qt objects of earlier tests that live on the GUI thread, crashing later in QObject::event.
-    Frozen: collecting what earlier tests keep, speasy's inventory above all, takes a second per test."""
+def garbage_of_this_test_only():
+    """Frozen: collecting what earlier tests keep, speasy's inventory above all, takes a second per test."""
     import gc
-    gc.disable()
     gc.freeze()
     yield
     gc.collect()
     gc.unfreeze()
-    gc.enable()
 
 
 @pytest.fixture

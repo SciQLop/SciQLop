@@ -32,6 +32,7 @@ def _drop_cycles_on_a_worker_thread(n=5000):
 
 
 def test_without_the_collector_a_worker_thread_finalizes_gui_garbage():
+    gc.enable()  # off in the tests, for this very reason
     gc.collect()
     _Cycle.finalized_on = []
     _drop_cycles_on_a_worker_thread()
