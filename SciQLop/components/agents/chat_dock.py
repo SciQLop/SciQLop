@@ -50,6 +50,7 @@ from .chat.header import NEW_CONVERSATION, ConversationHeader
 from .chat.info_bar import ContextBreakdownPopup
 from .chat.notice import Notice
 from .chat.popup_placement import place_popup
+from .chat.program_updates import ProgramUpdates
 from .chat.session_panel import SessionListPanel
 from .chat.sessions_view import grouped_sessions, all_groups, all_tags, claimed_ids
 from .chat.side_list import SideList
@@ -201,6 +202,7 @@ class AgentChatDock(QWidget):
         self._conversations = Conversations()
         self._requests = Requests(self._show_requests)
         self._outside_notice: Optional[QPushButton] = None
+        self._program_updates = ProgramUpdates(self._spawn, self._refresh_notice, self._on_program_updated)
         self._conversation = Conversation()  # the one the input box belongs to
         self._bg_tasks: set[asyncio.Task] = set()
         self._breakdown_popup: Optional[ContextBreakdownPopup] = None
@@ -313,6 +315,10 @@ class AgentChatDock(QWidget):
         self._notice_button.clicked.connect(self._on_notice_button)
         notice_row.addWidget(self._notice_button)
         self._notice_action = None
+        self._notice_dismiss = QPushButton("Not now", self._notice)
+        self._notice_dismiss.clicked.connect(self._on_notice_dismiss)
+        notice_row.addWidget(self._notice_dismiss)
+        self._notice_dismissal = None
         self._notice.hide()
         layout.addWidget(self._notice)
 
@@ -460,22 +466,38 @@ class AgentChatDock(QWidget):
         self._header.new_button.setEnabled(usable)
         self._header.list_button.setEnabled(usable and self._current_supports_sessions())
 
-    def _show_notice(self, text: str, button: str, action) -> None:
+    def _show_notice(self, text: str, button: str = "", action=None, dismiss=None) -> None:
         """One line above the transcript with the one thing to do about it."""
         self._notice_label.setText(text)
         self._notice_button.setText(button)
+        self._notice_button.setVisible(bool(button))
         self._notice_action = action
+        self._notice_dismiss.setVisible(dismiss is not None)
+        self._notice_dismissal = dismiss
         self._notice.show()
 
     def _tell(self, session: _AgentSession, notice: Optional[Notice]) -> None:
         """A notice of one conversation: shown with it, and only then."""
         session.notice = notice
-        if not self._is_current(session):
+        if self._is_current(session):
+            self._refresh_notice(session.agent)
+
+    def _refresh_notice(self, agent: str) -> None:
+        """What the conversation needs comes before news of its agent."""
+        session = self._sessions.get(self._current)
+        if session is None or session.agent != agent:
             return
+        notice = session.notice or self._program_updates.notice(agent)
         if notice is None:
             self._notice.hide()
         else:
             self._show_notice(*notice)
+
+    def _on_program_updated(self, agent: str, told: str) -> None:
+        session = self._sessions.get(self._current)
+        if session is not None and session.agent == agent:
+            self._show_models(session)
+            self._set_status(told)
 
     def _offer_known_sign_in(self, session: _AgentSession) -> None:
         signed_out = getattr(session.backend, "signed_out", None)
@@ -512,6 +534,10 @@ class AgentChatDock(QWidget):
     def _on_notice_button(self) -> None:
         if self._notice_action is not None:
             self._notice_action()
+
+    def _on_notice_dismiss(self) -> None:
+        if self._notice_dismissal is not None:
+            self._notice_dismissal()
 
     def _open_plugin_store(self) -> None:
         show_store = getattr(self._main_window, "_show_appstore", None)
@@ -686,6 +712,7 @@ class AgentChatDock(QWidget):
         self._offer_starters()
         self._set_running(session.running)
         self._offer_known_sign_in(session)
+        self._program_updates.look(session.agent, be)
         on_activated = getattr(be, "on_activated", None)
         if on_activated is not None:
             try:

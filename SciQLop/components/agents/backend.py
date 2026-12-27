@@ -229,6 +229,27 @@ class SignInNeeded(RuntimeError):
     """Raised by `ask` when nobody is signed in to the agent: the chat offers `SigningInBackend.sign_in`."""
 
 
+class ProgramUpdate(Protocol):
+    program: str
+    installed: str
+    latest: str
+
+
+@runtime_checkable
+class UpdatingBackend(Protocol):
+    """OPTIONAL companion to `AgentBackend`, for an agent that runs a program of its own; the dock probes with
+    `getattr`, once a day."""
+
+    async def available_update(self) -> Optional[ProgramUpdate]:
+        """A newer version of the program, or None, also when it cannot tell."""
+        ...
+
+    async def install_update(self) -> None:
+        """Returns once installed, with `model_choices` up to date; raises with what to tell the user. Every open
+        conversation uses the new version from its next message."""
+        ...
+
+
 @runtime_checkable
 class SigningInBackend(Protocol):
     """OPTIONAL companion to `AgentBackend`; the dock probes with `getattr`."""

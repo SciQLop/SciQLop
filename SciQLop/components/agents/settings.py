@@ -38,6 +38,11 @@ class AgentChatSettings(ConfigEntry):
                     "backend display name. Empty string = backend default.",
         json_schema_extra={"widget": "hidden"},
     )
+    declined_updates: Dict[str, str] = Field(
+        default_factory=dict,
+        description="The version of its own program the user said \"Not now\" to, per agent.",
+        json_schema_extra={"widget": "hidden"},
+    )
     write_mode: str = Field(
         default=AgentWriteMode.CONFIRM,
         description="Agent write permission: 'none' (deny gated tools), "
