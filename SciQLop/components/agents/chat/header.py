@@ -26,7 +26,7 @@ class ConversationHeader(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         self.list_button = tool_button("menu", "Conversations", rich_tooltip(
-            "Conversations", "Shows or hides the list of your conversations with this agent."), self.list_requested.emit)
+            "Conversations", "Shows or hides the list of your conversations, with every agent."), self.list_requested.emit)
         self._title_button = ShrinkingButton(rich_tooltip("Conversation", "Click to rename it."), self)
         self._title_button.clicked.connect(lambda _checked=False: self.rename_requested.emit())
         self.new_button = tool_button("add", NEW_CONVERSATION, rich_tooltip(

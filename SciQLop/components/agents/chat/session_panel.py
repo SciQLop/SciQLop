@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QLineEdit, QMenu, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QHeaderView, QLineEdit, QMenu, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .sessions_view import PINNED_GROUP, UNGROUPED
@@ -13,6 +13,12 @@ _PIN_ROLE = Qt.ItemDataRole.UserRole + 1     # bool pinned (session items)
 _GROUP_ROLE = Qt.ItemDataRole.UserRole + 2   # raw group name (header items; "" for ungrouped)
 _KIND_ROLE = Qt.ItemDataRole.UserRole + 3    # "pinned" | "group" | "ungrouped" (header items)
 _NAME_ROLE = Qt.ItemDataRole.UserRole + 4    # name without marks (session items)
+_AGENT_ROLE = Qt.ItemDataRole.UserRole + 5   # its agent (session items)
+_DELETE_ROLE = Qt.ItemDataRole.UserRole + 6  # bool, its agent can delete it (session items)
+
+
+def _key(item) -> tuple:
+    return item.data(0, _ID_ROLE), item.data(0, _AGENT_ROLE)
 
 
 def _resolve_drop_group(item):
@@ -30,28 +36,29 @@ def _resolve_drop_group(item):
 
 
 class _SessionTree(QTreeWidget):
-    dropped = Signal(str, str)  # session_id, target_group ("" = ungrouped)
+    dropped = Signal(str, str, str)  # session id, agent, target group ("" = ungrouped)
 
     def dropEvent(self, event):  # noqa: N802 (Qt override)
         source = self.currentItem()
         if source is None or source.parent() is None:
             event.ignore()
             return
-        sid = source.data(0, _ID_ROLE)
+        sid, agent = _key(source)
         group = _resolve_drop_group(self.itemAt(event.position().toPoint()))
         if sid and group is not None:
-            self.dropped.emit(sid, group)
+            self.dropped.emit(sid, agent, group)
         event.ignore()  # never let Qt move items — the tree is rebuilt from data
 
 
 class SessionListPanel(QWidget):
-    session_selected = Signal(str)
-    rename_requested = Signal(str)
-    pin_toggle_requested = Signal(str)
-    move_requested = Signal(str)
-    tags_edit_requested = Signal(str)
-    session_delete_requested = Signal(str)
-    session_moved = Signal(str, str)
+    # A conversation is told by its id and its agent.
+    session_selected = Signal(str, str)
+    rename_requested = Signal(str, str)
+    pin_toggle_requested = Signal(str, str)
+    move_requested = Signal(str, str)
+    tags_edit_requested = Signal(str, str)
+    session_delete_requested = Signal(str, str)
+    session_moved = Signal(str, str, str)
     group_rename_requested = Signal(str)
     group_delete_requested = Signal(str)
     filter_changed = Signal(str)
@@ -59,7 +66,6 @@ class SessionListPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._collapsed: set[str] = set()
-        self._can_delete = True
         self.setObjectName("agentConversationList")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(2, 2, 2, 2)  # its border shows when it lies over the chat
@@ -70,6 +76,10 @@ class SessionListPanel(QWidget):
         layout.addWidget(self._filter)
         self._tree = _SessionTree()
         self._tree.setHeaderHidden(True)
+        self._tree.setColumnCount(2)  # its name, its agent
+        self._tree.header().setStretchLastSection(False)
+        self._tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self._tree.setDragDropMode(QTreeWidget.DragDropMode.DragDrop)
         self._tree.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
         self._tree.setExpandsOnDoubleClick(False)
@@ -82,13 +92,9 @@ class SessionListPanel(QWidget):
         self._tree.dropped.connect(self.session_moved)
         layout.addWidget(self._tree, 1)
 
-    def set_groups(self, groups, current_id=None, can_delete: bool = True, running_ids=frozenset(),
-                   waiting_ids=frozenset()) -> None:
-        # The active backend may not implement delete_session (e.g. the ACP
-        # backends share a base that only supports usage reporting, not
-        # session archiving) -- offering an action the backend will refuse
-        # is worse than not offering it, so the menu is built per-backend.
-        self._can_delete = can_delete
+    def set_groups(self, groups, current=None, running=frozenset(), waiting=frozenset()) -> None:
+        """*current*, *running* and *waiting* hold (agent, session id)."""
+        dim = self.palette().placeholderText()
         self._tree.blockSignals(True)
         self._tree.clear()
         for g in groups:
@@ -103,21 +109,26 @@ class SessionListPanel(QWidget):
                 child = QTreeWidgetItem(header)
                 child.setData(0, _NAME_ROLE, s.name)
                 child.setData(0, _ID_ROLE, s.id)
+                child.setData(0, _AGENT_ROLE, s.agent)
+                child.setData(0, _DELETE_ROLE, s.can_delete)
+                child.setText(1, s.agent)
+                child.setForeground(1, dim)
                 child.setData(0, _PIN_ROLE, bool(s.pinned))
                 child.setFlags((child.flags() | Qt.ItemFlag.ItemIsDragEnabled)
                                & ~Qt.ItemFlag.ItemIsDropEnabled)
-                if current_id is not None and s.id == current_id:
+                if current == (s.agent, s.id):
                     child.setSelected(True)
             header.setExpanded(g.name not in self._collapsed)
+        self._tree.setColumnHidden(1, len({s.agent for g in groups for s in g.sessions}) < 2)
         self._tree.blockSignals(False)
-        self.set_marks(running_ids, waiting_ids)
+        self.set_marks(running, waiting)
 
-    def set_marks(self, running_ids, waiting_ids) -> None:
+    def set_marks(self, running, waiting) -> None:
         """● waits for the user, ⏳ is answering."""
         self._tree.blockSignals(True)
         for item in self._session_items():
-            session_id = item.data(0, _ID_ROLE)
-            state = "● " if session_id in waiting_ids else "⏳ " if session_id in running_ids else ""
+            session_id, agent = _key(item)
+            state = "● " if (agent, session_id) in waiting else "⏳ " if (agent, session_id) in running else ""
             pin = "📌 " if item.data(0, _PIN_ROLE) else ""
             item.setText(0, f"{state}{pin}{item.data(0, _NAME_ROLE)}")
         self._tree.blockSignals(False)
@@ -128,9 +139,9 @@ class SessionListPanel(QWidget):
 
     def _on_activated(self, item) -> None:
         if item is not None and item.parent() is not None:
-            sid = item.data(0, _ID_ROLE)
+            sid, agent = _key(item)
             if sid:
-                self.session_selected.emit(sid)
+                self.session_selected.emit(sid, agent)
 
     def _on_collapsed(self, item) -> None:
         if item.parent() is None:
@@ -153,17 +164,17 @@ class SessionListPanel(QWidget):
         return menu
 
     def session_menu(self, item) -> QMenu:
-        sid = item.data(0, _ID_ROLE)
+        key = _key(item)
         pinned = bool(item.data(0, _PIN_ROLE))
         menu = QMenu(self)
-        menu.addAction("Rename…", lambda: self.rename_requested.emit(sid))
+        menu.addAction("Rename…", lambda: self.rename_requested.emit(*key))
         menu.addAction("Unpin" if pinned else "Pin",
-                       lambda: self.pin_toggle_requested.emit(sid))
-        menu.addAction("Move to group…", lambda: self.move_requested.emit(sid))
-        menu.addAction("Edit tags…", lambda: self.tags_edit_requested.emit(sid))
-        if self._can_delete:
+                       lambda: self.pin_toggle_requested.emit(*key))
+        menu.addAction("Move to group…", lambda: self.move_requested.emit(*key))
+        menu.addAction("Edit tags…", lambda: self.tags_edit_requested.emit(*key))
+        if item.data(0, _DELETE_ROLE):
             menu.addSeparator()
-            menu.addAction("Delete…", lambda: self.session_delete_requested.emit(sid))
+            menu.addAction("Delete…", lambda: self.session_delete_requested.emit(*key))
         return menu
 
     def _on_menu(self, pos) -> None:

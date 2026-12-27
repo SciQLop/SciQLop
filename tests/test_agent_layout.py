@@ -63,7 +63,7 @@ def test_the_list_covers_a_narrow_chat_and_folds_away(shown, qtbot):
     assert not panel.isVisible()
     qtbot.mouseClick(dock._header.list_button, Qt.MouseButton.LeftButton)
     assert panel.isVisible() and dock._transcript.width() > 300, "the chat keeps its width under the list"
-    panel.session_selected.emit("a")
+    panel.session_selected.emit("a", _AGENT)
     assert not panel.isVisible()
 
 
@@ -75,7 +75,7 @@ def test_the_list_stays_beside_a_wide_chat(shown, qtbot):
     assert panel.isVisible() == AgentChatSettings().sessions_pane_visible
     if not panel.isVisible():
         dock._header.list_button.click()
-    panel.session_selected.emit("a")
+    panel.session_selected.emit("a", _AGENT)
     assert panel.isVisible()
     right = panel.mapTo(dock, panel.rect().topRight()).x()
     assert dock._transcript.mapTo(dock, dock._transcript.rect().topLeft()).x() >= right
@@ -88,11 +88,12 @@ def test_the_list_stays_beside_a_wide_chat(shown, qtbot):
     dock._header.list_button.click()
 
 
-def test_an_agent_without_conversations_has_no_list(shown, loop):
+def test_the_list_stays_with_an_agent_that_has_none(shown, loop):
+    """It is about every agent."""
     dock = shown(_wide(shown(400)))
     dock._agents.select(_SESSIONLESS)
     _run(loop)
-    assert not dock._session_panel.isVisible() and not dock._header.list_button.isEnabled()
+    assert dock._header.list_button.isEnabled()
 
 
 # ----------------------------------------------------------- the header
@@ -276,11 +277,11 @@ def test_the_details_say_who_pays(qtbot):
 def test_the_note_of_a_message_is_no_part_of_its_name():
     from SciQLop.components.agents.backend import SessionEntry
     from SciQLop.components.agents.chat.references import with_note
-    from SciQLop.components.agents.chat.sessions_view import grouped_sessions
+    from SciQLop.components.agents.chat.sessions_view import display_sessions
     from SciQLop.components.agents.settings import AgentSessionMeta
     label = " ".join(with_note("Plot @b", (("@b", "the product"),)).split())
-    [group] = grouped_sessions([SessionEntry("i", label, 1.0)], AgentSessionMeta(), "X")
-    assert group.sessions[0].name == "Plot @b"
+    [session] = display_sessions([SessionEntry("i", label, 1.0)], AgentSessionMeta(), "X")
+    assert session.name == "Plot @b"
 
 
 def test_a_picked_start_fills_the_box_and_keeps_a_draft(shown, loop):

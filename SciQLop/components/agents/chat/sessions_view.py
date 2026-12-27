@@ -15,6 +15,8 @@ class DisplaySession:
     name: str
     pinned: bool
     mtime: float
+    agent: str = ""
+    can_delete: bool = False
     group: str = ""
     tags: List[str] = field(default_factory=list)
     claimed: bool = False  # renamed, pinned, grouped or tagged by the user
@@ -30,13 +32,13 @@ class SessionGroup:
     sessions: List[DisplaySession]
 
 
-def _display_sessions(entries, meta, backend: str) -> List[DisplaySession]:
+def display_sessions(entries, meta, agent: str, can_delete: bool = False) -> List[DisplaySession]:
     out = []
     for e in entries:
-        m = meta.get(backend, e.id)
+        m = meta.get(agent, e.id)
         out.append(DisplaySession(
             id=e.id, name=(m.name or title_of(e.label)), pinned=bool(m.pinned),
-            mtime=e.mtime, group=m.group, tags=list(m.tags),
+            mtime=e.mtime, agent=agent, can_delete=can_delete, group=m.group, tags=list(m.tags),
             claimed=bool(m.name or m.pinned or m.group or m.tags)))
     return out
 
@@ -57,14 +59,14 @@ def _matches(d: DisplaySession, needle: str) -> bool:
     return n in d.name.lower() or any(n in t.lower() for t in d.tags)
 
 
-def grouped_sessions(entries, meta, backend: str, filter_text: str = "",
+def grouped_sessions(sessions: List[DisplaySession], filter_text: str = "",
                      recent_limit: Optional[int] = RECENT_SESSION_LIMIT) -> List[SessionGroup]:
     """Group sessions for display, keeping at most `recent_limit` unclaimed ones.
 
     A session the user renamed, pinned, grouped or tagged is never dropped by
     that cut — it stays listed until they delete it.
     """
-    kept = _within_recency(_display_sessions(entries, meta, backend), recent_limit)
+    kept = _within_recency(sessions, recent_limit)
     items = [d for d in kept if _matches(d, filter_text)]
     by_mtime = lambda d: -d.mtime
     groups: List[SessionGroup] = []
@@ -83,22 +85,14 @@ def grouped_sessions(entries, meta, backend: str, filter_text: str = "",
     return groups
 
 
-def claimed_ids(entries, meta, backend: str) -> List[str]:
+def claimed_ids(sessions: List[DisplaySession]) -> List[str]:
     """Sessions the user claimed — kept until they delete them explicitly."""
-    return [d.id for d in _display_sessions(entries, meta, backend) if d.claimed]
+    return [d.id for d in sessions if d.claimed]
 
 
-def all_tags(entries, meta, backend: str) -> List[str]:
-    tags = set()
-    for e in entries:
-        tags.update(meta.get(backend, e.id).tags)
-    return sorted(tags)
+def all_tags(sessions: List[DisplaySession]) -> List[str]:
+    return sorted({tag for d in sessions for tag in d.tags})
 
 
-def all_groups(entries, meta, backend: str) -> List[str]:
-    groups = set()
-    for e in entries:
-        g = meta.get(backend, e.id).group
-        if g:
-            groups.add(g)
-    return sorted(groups)
+def all_groups(sessions: List[DisplaySession]) -> List[str]:
+    return sorted({d.group for d in sessions if d.group})

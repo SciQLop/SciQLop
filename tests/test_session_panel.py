@@ -1,15 +1,9 @@
 """SessionListPanel tree: rows, filter, context menus, drop resolution."""
-from dataclasses import dataclass, field
+from SciQLop.components.agents.chat.sessions_view import DisplaySession
 
 
-@dataclass
-class _DS:
-    id: str
-    name: str
-    pinned: bool
-    mtime: float
-    group: str = ""
-    tags: list = field(default_factory=list)
+def _ds(id, name, pinned, mtime, agent="K", can_delete=True):
+    return DisplaySession(id=id, name=name, pinned=pinned, mtime=mtime, agent=agent, can_delete=can_delete)
 
 
 def _panel(qtbot):
@@ -19,12 +13,12 @@ def _panel(qtbot):
     return p
 
 
-def _groups():
+def _groups(can_delete=True):
     from SciQLop.components.agents.chat.sessions_view import SessionGroup, PINNED_GROUP, UNGROUPED
     return [
-        SessionGroup(PINNED_GROUP, [_DS("a", "Pinned one", True, 2.0)]),
-        SessionGroup("MMS", [_DS("a", "Pinned one", True, 2.0), _DS("b", "Plain", False, 1.0)]),
-        SessionGroup(UNGROUPED, [_DS("c", "Loose", False, 0.5)]),
+        SessionGroup(PINNED_GROUP, [_ds("a", "Pinned one", True, 2.0)]),
+        SessionGroup("MMS", [_ds("a", "Pinned one", True, 2.0), _ds("b", "Plain", False, 1.0, can_delete=can_delete)]),
+        SessionGroup(UNGROUPED, [_ds("c", "Loose", False, 0.5)]),
     ]
 
 
@@ -46,10 +40,10 @@ def test_activation_emits_only_for_sessions(qtbot):
     p = _panel(qtbot)
     p.set_groups(_groups())
     got = []
-    p.session_selected.connect(got.append)
+    p.session_selected.connect(lambda *key: got.append(key))
     p._on_activated(p._tree.topLevelItem(1).child(1))  # a session
     p._on_activated(p._tree.topLevelItem(1))           # a header -> no emit
-    assert got == ["b"]
+    assert got == [("b", "K")]
 
 
 def test_filter_box_emits(qtbot):
@@ -97,28 +91,27 @@ def test_session_menu_offers_delete_and_emits_the_id(qtbot):
     p = _panel(qtbot)
     p.set_groups(_groups())
     deleted = []
-    p.session_delete_requested.connect(deleted.append)
+    p.session_delete_requested.connect(lambda *key: deleted.append(key))
     menu = p.session_menu(p._tree.topLevelItem(1).child(1))  # "Plain", id b
     labels = [a.text() for a in menu.actions() if a.text()]
     assert labels[-1] == "Delete…"
     menu.actions()[-1].trigger()
-    assert deleted == ["b"]
+    assert deleted == [("b", "K")]
 
 
 def test_session_menu_omits_delete_when_backend_cannot_delete(qtbot):
     p = _panel(qtbot)
-    p.set_groups(_groups(), can_delete=False)
+    p.set_groups(_groups(can_delete=False))
     menu = p.session_menu(p._tree.topLevelItem(1).child(1))  # "Plain", id b
     labels = [a.text() for a in menu.actions() if a.text()]
     assert "Delete…" not in labels
 
 
 def test_session_menu_restores_delete_when_can_delete_flips_back(qtbot):
-    """set_groups() is called on every refresh -- a stale _can_delete from a
-    previous backend must not leak into the next one."""
+    """set_groups() is called on every refresh."""
     p = _panel(qtbot)
-    p.set_groups(_groups(), can_delete=False)
-    p.set_groups(_groups(), can_delete=True)
+    p.set_groups(_groups(can_delete=False))
+    p.set_groups(_groups())
     menu = p.session_menu(p._tree.topLevelItem(1).child(1))
     labels = [a.text() for a in menu.actions() if a.text()]
     assert "Delete…" in labels
@@ -130,3 +123,23 @@ def test_synthetic_group_collapse_preserved(qtbot):
     p._on_collapsed(p._tree.topLevelItem(0))  # Pinned header collapsed
     p.set_groups(_groups())                   # rebuild
     assert p._tree.topLevelItem(0).isExpanded() is False
+
+
+def test_the_agent_is_named_when_there_are_several(qtbot):
+    from SciQLop.components.agents.chat.sessions_view import SessionGroup
+    p = _panel(qtbot)
+    p.set_groups([SessionGroup("MMS", [_ds("a", "One", False, 2.0), _ds("b", "Two", False, 1.0)])])
+    assert p._tree.isColumnHidden(1)
+    p.set_groups([SessionGroup("MMS", [_ds("a", "One", False, 2.0), _ds("b", "Two", False, 1.0, agent="V")])])
+    rows = [p._tree.topLevelItem(0).child(i) for i in range(2)]
+    assert not p._tree.isColumnHidden(1) and [r.text(1) for r in rows] == ["K", "V"]
+
+
+def test_marks_and_the_shown_one_are_told_by_agent_too(qtbot):
+    """Two agents may use the same id."""
+    from SciQLop.components.agents.chat.sessions_view import SessionGroup
+    p = _panel(qtbot)
+    p.set_groups([SessionGroup("MMS", [_ds("a", "One", False, 2.0), _ds("a", "Two", False, 1.0, agent="V")])],
+                 current=("V", "a"), running={("K", "a")})
+    rows = [p._tree.topLevelItem(0).child(i) for i in range(2)]
+    assert [r.text(0) for r in rows] == ["⏳ One", "Two"] and [r.isSelected() for r in rows] == [False, True]

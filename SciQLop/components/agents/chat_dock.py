@@ -38,7 +38,7 @@ from .chat import (
 from .chat.messages import append_block
 from .chat.web_view import WebTranscriptView
 from .chat.queue_view import QueueView
-from .chat.references import with_note, without_note
+from .chat.references import title_of, with_note, without_note
 from .chat.suggestion_menu import SuggestionMenu
 from .chat.suggestions import Suggestion, Suggestions, file_suggestion, screen, screen_suggestions
 from .chat.request_card import RequestArea
@@ -53,7 +53,8 @@ from .chat.notice import Notice
 from .chat.popup_placement import place_popup
 from .chat.program_updates import ProgramUpdates
 from .chat.session_panel import SessionListPanel
-from .chat.sessions_view import grouped_sessions, all_groups, all_tags, claimed_ids
+from .chat.session_lists import SessionLists
+from .chat.sessions_view import DisplaySession, all_groups, all_tags, claimed_ids, display_sessions, grouped_sessions
 from .chat.session_tabs import SessionState, SessionTab, SessionTabs
 from .chat.side_list import SideList
 from .chat.starters import Starter, starters
@@ -211,6 +212,7 @@ class AgentChatDock(QWidget):
         self._modes.changed.connect(self._on_write_mode_changed)
         self._session_filter = ""
         self._conversations = Conversations()
+        self._lists = SessionLists(self._spawn, self._in_thread, self._on_listed)
         self._requests = Requests(self._show_requests)
         self._outside_notice: Optional[QPushButton] = None
         self._program_updates = ProgramUpdates(self._spawn, self._refresh_notice, self._on_program_updated)
@@ -363,8 +365,12 @@ class AgentChatDock(QWidget):
 
     def _name(self, session: _AgentSession) -> str:
         session_id = self._live_session_id(session)
-        named = AgentSessionMeta().get(session.agent, session_id).name if session_id else ""
-        return named or _title(session)
+        if session_id is not None:
+            given = AgentSessionMeta().get(session.agent, session_id).name
+            stored = self._lists.entry(session.agent, session_id)
+            if given or (stored is not None and not session.messages):
+                return given or title_of(stored.label)
+        return _title(session)
 
     def _refresh_tabs(self) -> None:
         self._tabbed = [s for s in self._open if self._is_current(s) or not s.unused or self._unsent(s)]
@@ -453,11 +459,14 @@ class AgentChatDock(QWidget):
         session.load = None
         self._send_unless_on_hold(session)
 
+    def _in_thread(self, function, *args):
+        return self._loop.run_in_executor(None, function, *args)
+
     def _agent_sessions(self, agent: Optional[str]) -> List[_AgentSession]:
         return [s for s in self._open if s.agent == agent]
 
     def _running_ids(self) -> set:
-        return {self._live_session_id(s) for s in self._agent_sessions(self._current) if s.running} - {None}
+        return {(s.agent, self._live_session_id(s)) for s in self._open if s.running}
 
     def _close_backend(self, backend) -> None:
         """Best effort, on the event loop: a connected backend's loop tasks keep it, and its agent process,
@@ -547,7 +556,8 @@ class AgentChatDock(QWidget):
         self._side_list.open_changed.connect(lambda is_open: _keep(sessions_pane_visible=is_open))
         self._side_list.width_changed.connect(lambda width: _keep(sessions_pane_width=width))
         self._header.list_requested.connect(self._side_list.toggle)
-        self._session_panel.session_selected.connect(lambda _id: self._side_list.fold())
+        self._header.list_requested.connect(self._refresh_shown_list)
+        self._session_panel.session_selected.connect(lambda *_: self._side_list.fold())
         layout.addWidget(self._side_list, 1)
 
     def _name_composer_parts(self) -> None:
@@ -620,6 +630,8 @@ class AgentChatDock(QWidget):
                 self._drop(session)
             elif session.unused and not self._is_current(session) and self._needs_new_backend(session):
                 self._drop(session)
+        for agent in [a for a in self._lists.agents() if a not in AGENT_BACKENDS]:
+            self._lists.forget(agent)
 
     def _list_agents(self) -> List[str]:
         names = available_backends()
@@ -656,7 +668,7 @@ class AgentChatDock(QWidget):
     def _set_usable(self, usable: bool) -> None:
         self._composer.set_usable(usable)
         self._header.new_button.setEnabled(usable)
-        self._header.list_button.setEnabled(usable and self._current_supports_sessions())
+        self._header.list_button.setEnabled(usable)
 
     def _show_notice(self, text: str, button: str = "", action=None, dismiss=None) -> None:
         """One line above the transcript with the one thing to do about it."""
@@ -756,7 +768,7 @@ class AgentChatDock(QWidget):
     def _on_title_rename(self) -> None:
         session_id = self._live_session_id(self._sessions.get(self._current))
         if session_id is not None:
-            self._on_session_rename(session_id)
+            self._on_session_rename(session_id, self._current)
 
     def _refresh_title(self) -> None:
         session = self._sessions.get(self._current)
@@ -887,7 +899,10 @@ class AgentChatDock(QWidget):
         self._transcript.set_assistant_label(be.display_name)
         self._show_models(session)
         self._spawn(self._prepare_session(session))
-        self._populate_session_list(be)
+        self._refresh_title()
+        self._draw_list()
+        if session.agent not in self._lists.agents():
+            self._refresh_list(session.agent)
         self._transcript.render_messages(session.messages)
         self._transcript.flush_now()
         self._offer_starters()
@@ -980,22 +995,70 @@ class AgentChatDock(QWidget):
     def _populate_models(self, backend: AgentBackend) -> None:
         self._models.set_entries(backend.model_choices)
 
-    def _populate_session_list(self, backend: AgentBackend) -> None:
-        self._side_list.set_available(backend.supports_sessions)
-        self._header.list_button.setEnabled(backend.supports_sessions)
-        self._refresh_title()
-        if not backend.supports_sessions:
-            self._session_panel.set_groups([])
+    # ---------------------------------------------------- the list of conversations
+
+    def _backend_of(self, agent: str) -> Optional[AgentBackend]:
+        """To ask about an agent's stored conversations, which takes no conversation with it."""
+        session = next(iter(self._agent_sessions(agent)), None)
+        if session is None:
+            try:
+                session = self._fresh(agent)
+            except Exception as error:  # said when the user picks this agent
+                log.debug("%s can't list its conversations: %r", agent, error)
+                return None
+        return session.backend
+
+    def _refresh_shown_list(self) -> None:
+        if self._session_panel.isVisible():
+            self._refresh_lists()
+
+    def _list_the_others(self) -> None:
+        for agent in set(self._agents.values()) - set(self._lists.agents()):
+            self._refresh_list(agent)
+
+    def _refresh_lists(self) -> None:
+        for agent in self._agents.values():
+            self._refresh_list(agent)
+
+    def _refresh_list(self, agent: str) -> None:
+        backend = self._backend_of(agent)
+        if backend is None:
             return
-        current_id = self._live_session_id(self._sessions.get(self._current))
-        entries = self._list_sessions(backend)
-        self._archive_claimed(backend, entries)
-        groups = grouped_sessions(entries, AgentSessionMeta(),
-                                  backend.display_name, self._session_filter,
-                                  recent_limit=AgentChatSettings().recent_sessions)
-        self._session_panel.set_groups(groups, current_id, can_delete=deletes_sessions(backend),
-                                       running_ids=self._running_ids(),
-                                       waiting_ids=self._waiting_ids())
+        if backend.supports_sessions:
+            self._lists.refresh(agent, backend)
+        else:
+            self._lists.has_none(agent)
+
+    def _on_listed(self, agent: str) -> None:
+        if not shiboken6.isValid(self):
+            return
+        self._draw_list()
+        self._refresh_title()
+        session = next(iter(self._agent_sessions(agent)), None)
+        archive = getattr(session.backend, "archive_sessions", None) if session is not None else None
+        if archive is not None:
+            self._spawn(self._archive(archive, claimed_ids(self._listed(agent))))
+
+    async def _archive(self, archive: Callable, claimed: List[str]) -> None:
+        """Ask the backend to keep the conversations the user claimed."""
+        try:
+            await self._in_thread(archive, claimed)
+        except Exception as error:
+            log.warning("archiving sessions failed: %r", error)
+
+    def _listed(self, agent: str) -> List[DisplaySession]:
+        entries = self._lists.entries(agent)
+        session = next(iter(self._agent_sessions(agent)), None)
+        return display_sessions(entries, AgentSessionMeta(), agent,
+                                can_delete=session is not None and deletes_sessions(session.backend)) if entries else []
+
+    def _all_listed(self) -> List[DisplaySession]:
+        return [each for agent in self._lists.agents() for each in self._listed(agent)]
+
+    def _draw_list(self) -> None:
+        groups = grouped_sessions(self._all_listed(), self._session_filter, AgentChatSettings().recent_sessions)
+        shown = self._live_session_id(self._sessions.get(self._current))
+        self._session_panel.set_groups(groups, (self._current, shown), self._running_ids(), self._waiting_ids())
 
     def _on_model_changed(self, value) -> None:
         if self._current is None:
@@ -1053,9 +1116,10 @@ class AgentChatDock(QWidget):
     def _select_backend(self, name: str) -> None:
         self._agents.select(name)
 
-    def _on_session_selected(self, session_id: str) -> None:
-        agent = self._current
-        if agent is None or not self._sessions[agent].backend.supports_sessions:
+    def _on_session_selected(self, session_id: str, agent: str = "") -> None:
+        agent = agent or self._current
+        backend = self._backend_of(agent) if agent is not None else None
+        if backend is None or not backend.supports_sessions:
             return
         opened = self._opened(agent, session_id)
         if opened is None:
@@ -1114,25 +1178,23 @@ class AgentChatDock(QWidget):
             return await loader(session_id, replay_dir)
         return await self._loop.run_in_executor(None, backend.load_session, session_id, replay_dir)
 
-    def _on_session_rename(self, session_id: str) -> None:
-        session = self._sessions.get(self._current)
-        if session is None:
-            return
+    def _on_session_rename(self, session_id: str, agent: str) -> None:
         meta = AgentSessionMeta()
-        current = meta.get(session.backend.display_name, session_id).name
-        name, ok = QInputDialog.getText(self, "Rename the conversation", "Name:", text=current)
+        name, ok = QInputDialog.getText(
+            self, "Rename the conversation", "Name:", text=meta.get(agent, session_id).name)
         if ok:
-            meta.set_name(session.backend.display_name, session_id, name.strip())
-            self._populate_session_list(session.backend)
+            meta.set_name(agent, session_id, name.strip())
+            self._claims_changed(agent)
 
-    def _on_session_pin(self, session_id: str) -> None:
-        session = self._sessions.get(self._current)
-        if session is None:
-            return
+    def _claims_changed(self, *agents: str) -> None:
+        """A name, a pin, a group or tags: such a conversation is listed, and kept, however old it is."""
+        for agent in agents:
+            self._on_listed(agent)
+
+    def _on_session_pin(self, session_id: str, agent: str) -> None:
         meta = AgentSessionMeta()
-        cur = meta.get(session.backend.display_name, session_id).pinned
-        meta.set_pinned(session.backend.display_name, session_id, not cur)
-        self._populate_session_list(session.backend)
+        meta.set_pinned(agent, session_id, not meta.get(agent, session_id).pinned)
+        self._claims_changed(agent)
 
     def _current_backend(self):
         session = self._sessions.get(self._current)
@@ -1140,40 +1202,28 @@ class AgentChatDock(QWidget):
 
     def _on_session_filter(self, text: str) -> None:
         self._session_filter = text
-        be = self._current_backend()
-        if be is not None:
-            self._populate_session_list(be)
+        self._draw_list()
 
-    def _on_session_dropped(self, session_id: str, group: str) -> None:
-        be = self._current_backend()
-        if be is None:
-            return
-        AgentSessionMeta().set_group(be.display_name, session_id, group)
-        self._populate_session_list(be)
+    def _on_session_dropped(self, session_id: str, agent: str, group: str) -> None:
+        AgentSessionMeta().set_group(agent, session_id, group)
+        self._claims_changed(agent)
 
-    def _on_session_move(self, session_id: str) -> None:
-        be = self._current_backend()
-        if be is None:
-            return
+    def _on_session_move(self, session_id: str, agent: str) -> None:
         meta = AgentSessionMeta()
-        groups = all_groups(self._list_sessions(be), meta, be.display_name)
-        current = meta.get(be.display_name, session_id).group
+        groups = all_groups(self._all_listed())
+        current = meta.get(agent, session_id).group
         choices = groups + [""] if "" not in groups else groups
         idx = choices.index(current) if current in choices else 0
         name, ok = QInputDialog.getItem(
             self, "Move to group", "Group (blank = Ungrouped):", choices, idx, True)
         if ok:
-            meta.set_group(be.display_name, session_id, name.strip())
-            self._populate_session_list(be)
+            meta.set_group(agent, session_id, name.strip())
+            self._claims_changed(agent)
 
-    def _on_session_tags(self, session_id: str) -> None:
-        be = self._current_backend()
-        if be is None:
-            return
+    def _on_session_tags(self, session_id: str, agent: str) -> None:
         meta = AgentSessionMeta()
-        current = meta.get(be.display_name, session_id).tags
-        known = all_tags(self._list_sessions(be), meta, be.display_name)
-        text = self._prompt_tags(", ".join(current), known)
+        current = meta.get(agent, session_id).tags
+        text = self._prompt_tags(", ".join(current), all_tags(self._all_listed()))
         if text is None:
             return
         tags = []
@@ -1181,8 +1231,8 @@ class AgentChatDock(QWidget):
             t = raw.strip()
             if t and t not in tags:
                 tags.append(t)
-        meta.set_tags(be.display_name, session_id, tags)
-        self._populate_session_list(be)
+        meta.set_tags(agent, session_id, tags)
+        self._claims_changed(agent)
 
     def _prompt_tags(self, current: str, known: list):
         from PySide6.QtWidgets import (
@@ -1215,40 +1265,37 @@ class AgentChatDock(QWidget):
         return line.text() if dlg.exec() else None
 
     def _on_group_rename(self, old: str) -> None:
-        be = self._current_backend()
-        if be is None:
-            return
         new, ok = QInputDialog.getText(self, "Rename group", "New name:", text=old)
         if ok:
-            AgentSessionMeta().rename_group(be.display_name, old, new.strip())
-            self._populate_session_list(be)
+            for agent in self._lists.agents():
+                AgentSessionMeta().rename_group(agent, old, new.strip())
+            self._claims_changed(*self._lists.agents())
 
     def _on_group_delete(self, group: str) -> None:
-        be = self._current_backend()
-        if be is None:
-            return
         if QMessageBox.question(
                 self, "Delete group",
                 f"Ungroup all conversations of '{group}'? They are kept."
         ) == QMessageBox.StandardButton.Yes:
-            AgentSessionMeta().delete_group(be.display_name, group)
-            self._populate_session_list(be)
+            for agent in self._lists.agents():
+                AgentSessionMeta().delete_group(agent, group)
+            self._claims_changed(*self._lists.agents())
 
-    def _on_session_delete(self, session_id: str) -> None:
-        be = self._current_backend()
-        if be is None:
+    def _on_session_delete(self, session_id: str, agent: str = "") -> None:
+        agent = agent or self._current
+        backend = self._backend_of(agent) if agent is not None else None
+        if backend is None:
             return
-        if not deletes_sessions(be):
-            self._set_status(f"{be.display_name} can't delete conversations")
+        if not deletes_sessions(backend):
+            self._set_status(f"{agent} can't delete conversations")
             return
-        opened = self._opened(self._current, session_id)
+        opened = self._opened(agent, session_id)
         if opened is not None and self._is_current(opened):
             self._set_status("The conversation you are in can't be deleted")
             return
         if opened is not None and opened.running:
             self._set_status("A conversation that is still being answered can't be deleted")
             return
-        name = AgentSessionMeta().get(be.display_name, session_id).name or session_id
+        name = AgentSessionMeta().get(agent, session_id).name or session_id
         if QMessageBox.question(
                 self, "Delete the conversation",
                 f"Delete '{name}' for good? It can't be "
@@ -1257,13 +1304,17 @@ class AgentChatDock(QWidget):
             return
         if opened is not None:
             self._drop(opened)
+        AgentSessionMeta().forget(agent, session_id)
+        self._conversations.forget(agent, session_id)
+        self._refresh_tabs()
+        self._spawn(self._deleted(agent, backend, session_id))
+
+    async def _deleted(self, agent: str, backend, session_id: str) -> None:
         try:
-            be.delete_session(session_id)
+            await self._in_thread(backend.delete_session, session_id)
         except Exception as error:
             log.warning("deleting session %s failed: %r", session_id, error)
-        AgentSessionMeta().forget(be.display_name, session_id)
-        self._conversations.forget(self._current, session_id)
-        self._populate_session_list(be)
+        self._lists.refresh(agent, backend)
 
     def _live_session_id(self, session: Optional[_AgentSession]) -> Optional[str]:
         """Which session is being written to — the backend knows better than the
@@ -1276,32 +1327,6 @@ class AgentChatDock(QWidget):
         except Exception as error:
             log.warning("backend could not report its session: %r", error)
             return session.resume_id
-
-    def _list_sessions(self, backend: AgentBackend):
-        """Session listing is auxiliary: a backend whose CLI is not installed
-        yet raises here (its acp_command() raises until then), and degrading to
-        an empty list must never break the caller — least of all the bind that
-        carries the on_activated install offer."""
-        try:
-            return backend.list_sessions()
-        except Exception as error:
-            log.warning("listing sessions failed: %r", error)
-            return []
-
-    def _archive_claimed(self, backend: AgentBackend, entries) -> None:
-        """Ask the backend to keep the sessions the user claimed. Best effort:
-        a failure here must never break rendering the list."""
-        archive = getattr(backend, "archive_sessions", None)
-        if archive is None:
-            return
-        try:
-            archive(claimed_ids(entries, AgentSessionMeta(), backend.display_name))
-        except Exception as error:
-            log.warning("archiving sessions failed: %r", error)
-
-    def _current_supports_sessions(self) -> bool:
-        session = self._sessions.get(self._current)
-        return bool(session and session.backend.supports_sessions)
 
     def _opened(self, agent: Optional[str], session_id: str) -> Optional[_AgentSession]:
         return next((s for s in self._agent_sessions(agent) if self._live_session_id(s) == session_id), None)
@@ -1497,7 +1522,8 @@ class AgentChatDock(QWidget):
         conversation.paused = end is not TurnEnd.DONE and bool(conversation.queue)
         session.idle_since = time.monotonic()
         self._offer_send()
-        self._sessions_after_turn(session)
+        if session.agent in self._lists.agents():
+            self._refresh_list(session.agent)  # a new conversation reaches the disk with its first answer
         if end is TurnEnd.DONE and conversation.queue:
             self._send_next(session)
             return
@@ -1509,15 +1535,6 @@ class AgentChatDock(QWidget):
 
     def _looked_at(self, session: _AgentSession) -> bool:
         return self._is_current(session)
-
-    def _sessions_after_turn(self, session: _AgentSession) -> None:
-        """A new session reaches disk only once its first turn lands, so without
-        a rebuild here the conversation in progress is missing from the panel —
-        and a claimed session's archived copy would lag a turn behind."""
-        if session.agent == self._current:
-            self._populate_session_list(self._current_backend())  # archives as it goes
-            return
-        self._archive_claimed(session.backend, self._list_sessions(session.backend))
 
     def _is_current(self, session: _AgentSession) -> bool:
         return (
@@ -1622,6 +1639,7 @@ class AgentChatDock(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        QTimer.singleShot(0, self, self._list_the_others)  # the panel is drawn first
         self._notify_outside()
 
     def hideEvent(self, event) -> None:
@@ -1629,9 +1647,8 @@ class AgentChatDock(QWidget):
         self._notify_outside()
 
     def _waiting_ids(self) -> set:
-        """The conversations of the current agent that wait for the user."""
-        asking = {self._live_session_id(r.owner) for r in self._requests.waiting() if r.owner.agent == self._current}
-        return (asking - {None}) | self._conversations.on_hold(self._current)
+        asking = {(r.owner.agent, self._live_session_id(r.owner)) for r in self._requests.waiting()}
+        return asking | {(agent, each) for agent in self._agents.values() for each in self._conversations.on_hold(agent)}
 
     def _bring_up(self, session: _AgentSession) -> None:
         if session in self._open and not self._is_current(session):

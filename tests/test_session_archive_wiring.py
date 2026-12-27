@@ -13,7 +13,7 @@ def test_claimed_ids_lists_only_customised_sessions():
         ("K", "b"): ("", True, "", []),
         ("K", "c"): ("", False, "MMS", []),
     })
-    assert v.claimed_ids(entries, meta, "K") == ["a", "b", "c"]
+    assert v.claimed_ids(v.display_sessions(entries, meta, "K")) == ["a", "b", "c"]
 
 
 def test_meta_forget_drops_every_field():

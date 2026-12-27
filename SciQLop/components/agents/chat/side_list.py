@@ -18,7 +18,6 @@ class SideList(QWidget):
         self._list = listed
         self._is_open = is_open       # when there is room
         self._covers = False          # shown over the chat
-        self._available = True
         self._width = max(_LEAST_WIDTH, list_width)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -39,10 +38,6 @@ class SideList(QWidget):
     @property
     def wide(self) -> bool:
         return self.width() >= _WIDE_ENOUGH_CHARS * self.fontMetrics().averageCharWidth()
-
-    def set_available(self, available: bool) -> None:
-        self._available = available
-        self._arrange()
 
     def toggle(self) -> None:
         if self.wide:
@@ -74,16 +69,15 @@ class SideList(QWidget):
             self._splitter.insertWidget(0, self._list)
             self._splitter.setStretchFactor(1, 1)
             self._splitter.setSizes([self._width, max(self.width() - self._width, 1)])
-        self._list.setVisible(self._available and self._is_open)
+        self._list.setVisible(self._is_open)
 
     def _put_over(self) -> None:
         if self._list.parent() is not self:
             self._list.setParent(self)
-        shown = self._available and self._covers
-        if shown:
+        if self._covers:
             self._list.setGeometry(0, 0, min(self.width(), 45 * self.fontMetrics().averageCharWidth()), self.height())
             self._list.raise_()
-        self._list.setVisible(shown)
+        self._list.setVisible(self._covers)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

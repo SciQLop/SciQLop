@@ -39,3 +39,11 @@ QTabBar::close-button {
 QTabBar::close-button:hover {
     background: {{ palette('highlight') | alpha(30) }};
 }
+
+QTabBar QToolButton::left-arrow {
+    image: {{ icon('arrow_left') }};
+}
+
+QTabBar QToolButton::right-arrow {
+    image: {{ icon('arrow_right') }};
+}

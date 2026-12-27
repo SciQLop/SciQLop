@@ -37,7 +37,7 @@ def test_group_order_and_within_group_sort(qtbot):
         ("K", "c"): ("", False, "SW", []),            # SW
         ("K", "d"): ("", False, "", []),              # ungrouped
     })
-    groups = v.grouped_sessions(_entries(), meta, "K")
+    groups = v.grouped_sessions(v.display_sessions(_entries(), meta, "K"))
     assert [g.name for g in groups] == [v.PINNED_GROUP, "MMS", "SW", v.UNGROUPED]
     assert [s.id for s in groups[0].sessions] == ["a"]          # pinned
     assert [s.id for s in groups[1].sessions] == ["b", "a"]     # MMS: b(300) before a(100)
@@ -51,11 +51,11 @@ def test_filter_matches_name_and_tags(qtbot):
         ("K", "b"): ("Turbulence", False, "SW", ["solarwind"]),
     })
     entries = [_Entry("a", "x", 1.0), _Entry("b", "y", 2.0)]
-    by_name = v.grouped_sessions(entries, meta, "K", "magneto")
+    by_name = v.grouped_sessions(v.display_sessions(entries, meta, "K"), "magneto")
     assert [s.id for g in by_name for s in g.sessions] == ["a"]
-    by_tag = v.grouped_sessions(entries, meta, "K", "solarwind")
+    by_tag = v.grouped_sessions(v.display_sessions(entries, meta, "K"), "solarwind")
     assert [s.id for g in by_tag for s in g.sessions] == ["b"]
-    assert v.grouped_sessions(entries, meta, "K", "zzz") == []
+    assert v.grouped_sessions(v.display_sessions(entries, meta, "K"), "zzz") == []
 
 
 def test_all_tags_and_groups_sorted_unique(qtbot):
@@ -66,5 +66,15 @@ def test_all_tags_and_groups_sorted_unique(qtbot):
         ("K", "c"): ("", False, "", []),
     })
     entries = [_Entry("a", "", 1.0), _Entry("b", "", 2.0), _Entry("c", "", 3.0)]
-    assert v.all_tags(entries, meta, "K") == ["a", "b", "c"]
-    assert v.all_groups(entries, meta, "K") == ["MMS", "SW"]
+    assert v.all_tags(v.display_sessions(entries, meta, "K")) == ["a", "b", "c"]
+    assert v.all_groups(v.display_sessions(entries, meta, "K")) == ["MMS", "SW"]
+
+
+def test_conversations_of_several_agents_are_one_list(qtbot):
+    v = _view(qtbot)
+    meta = _Meta({("K", "a"): ("", False, "MMS", []), ("V", "a"): ("", False, "MMS", [])})
+    sessions = [*v.display_sessions([_Entry("a", "of K", 1.0)], meta, "K"),
+                *v.display_sessions([_Entry("a", "of V", 2.0), _Entry("b", "other", 3.0)], meta, "V")]
+    groups = v.grouped_sessions(sessions)
+    assert [(s.agent, s.name) for s in groups[0].sessions] == [("V", "of V"), ("K", "of K")]
+    assert [(s.agent, s.id) for s in groups[1].sessions] == [("V", "b")]

@@ -88,24 +88,34 @@ def dock(qtbot, sciqlop_resources, monkeypatch, loop):
             cfg.effort, cfg.last_backend = restore
 
 
+def _settle_loop(loop):
+    import asyncio
+    loop.run_until_complete(asyncio.sleep(0.05))
+
+
+def _list(dock, loop):
+    dock._refresh_list(dock._current)
+    _settle_loop(loop)
+
+
 def _backend(dock):
     return dock._sessions[dock._current].backend
 
 
-def test_claimed_sessions_are_handed_to_the_backend_on_refresh(dock):
+def test_claimed_sessions_are_handed_to_the_backend_on_refresh(dock, loop):
     from SciQLop.components.agents.settings import AgentSessionMeta
 
     AgentSessionMeta().set_name(_ARCHIVING, "kept", "Magnetopause")
-    dock._populate_session_list(_backend(dock))
+    _list(dock, loop)
     assert _backend(dock).archived == ["kept"]
 
 
-def test_nothing_claimed_asks_for_nothing(dock):
-    dock._populate_session_list(_backend(dock))
+def test_nothing_claimed_asks_for_nothing(dock, loop):
+    _list(dock, loop)
     assert _backend(dock).archived == []
 
 
-def test_delete_erases_the_session_and_its_overlay(dock, monkeypatch):
+def test_delete_erases_the_session_and_its_overlay(dock, loop, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     from SciQLop.components.agents.settings import AgentSessionMeta
 
@@ -113,6 +123,7 @@ def test_delete_erases_the_session_and_its_overlay(dock, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question",
                         staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
     dock._on_session_delete("kept")
+    _list(dock, loop)
 
     assert _backend(dock).deleted == ["kept"]
     assert AgentSessionMeta().get(_ARCHIVING, "kept").name == ""
@@ -157,10 +168,10 @@ def test_a_never_resumed_live_session_is_protected_too(dock, monkeypatch):
     assert backend.deleted == []
 
 
-def test_the_live_session_is_the_one_selected_in_the_panel(dock):
+def test_the_live_session_is_the_one_selected_in_the_panel(dock, loop):
     backend = _backend(dock)
     backend.live_id = "loose"
-    dock._populate_session_list(backend)
+    _list(dock, loop)
 
     tree = dock._session_panel._tree
     selected = [tree.topLevelItem(g).child(c)
@@ -185,6 +196,7 @@ def test_a_finished_turn_refreshes_the_archive(dock, loop):
     backend.ask = _one_block
     session = dock._sessions[dock._current]
     loop.run_until_complete(dock._run_turn(session, "hi", []))
+    _settle_loop(loop)
 
     assert backend.archived == ["kept"]
 
@@ -202,7 +214,7 @@ def test_a_new_session_is_listed_once_its_first_turn_lands(dock, loop):
     from SciQLop.components.agents.chat import TextBlock
 
     backend = _backend(dock)
-    dock._populate_session_list(backend)
+    _list(dock, loop)
     assert "fresh" not in _listed_ids(dock)
 
     async def _one_block(prompt, image_paths=None):
@@ -211,6 +223,7 @@ def test_a_new_session_is_listed_once_its_first_turn_lands(dock, loop):
 
     backend.ask = _one_block
     loop.run_until_complete(dock._run_turn(dock._sessions[dock._current], "hi", []))
+    _settle_loop(loop)
 
     assert "fresh" in _listed_ids(dock)
 
@@ -230,7 +243,7 @@ def test_a_backend_without_archiving_is_left_alone(qtbot, sciqlop_resources, mon
         widget = AgentChatDock(main_window=None)
         qtbot.addWidget(widget)
         _settle(qtbot)
-        widget._populate_session_list(widget._sessions[widget._current].backend)
+        _list(widget, loop)
         widget._on_session_delete("whatever")  # must not raise
     finally:
         unregister_agent_backend(_FakeBackend.display_name)

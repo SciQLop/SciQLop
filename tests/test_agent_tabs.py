@@ -260,8 +260,6 @@ def test_a_conversation_that_cannot_be_taken_up_again_keeps_its_program(dock, lo
 
 
 def test_an_agent_that_does_not_come_back_says_so_and_can_be_tried_again(dock, loop, monkeypatch):
-    from SciQLop.components.agents.registry import register_agent_backend
-
     _open(dock, loop, "a")
     _open(dock, loop, "b")
 
