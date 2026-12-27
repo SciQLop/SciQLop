@@ -446,6 +446,35 @@ class TestWireLayerRenderer:
         panel.set_time_axis_range(SciQLopPlotRange(1000.0, 1100.0))
         qtbot.waitUntil(lambda: cursors[-1] == pytest.approx(1050.0), timeout=2000)
 
+    @pytest.mark.parametrize("widget, default, asked", [("hline", 5.0, 42.0), ("vline", 0.5, 160.0)])
+    def test_an_input_drawn_on_the_plot_starts_where_asked(self, plot_panel, ts_plot, qtbot, widget, default, asked):
+        """The line was drawn after the caller's value was applied: it stayed at its own default, and the
+        cursor even wrote that default over the caller's value."""
+        from typing import Annotated
+        from SciQLopPlots import SciQLopHorizontalLine, MultiPlotsVerticalLine, SciQLopVerticalLine, SciQLopPlotRange
+        from SciQLop.components.plotting.ui.time_sync_panel import wire_layer_renderer
+        from SciQLop.user_api.knobs import Knob
+
+        panel = plot_panel._get_impl_or_raise()
+        panel.set_time_axis_range(SciQLopPlotRange(100.0, 200.0))
+        qtbot.wait(50)
+        seen = []
+
+        def layer(start: float, stop: float,
+                  at: Annotated[float, Knob(widget=widget)] = default,
+                  window: SciQLopPlotRange = SciQLopPlotRange(0.2, 0.4)):
+            seen.append((at, window.start(), window.stop()))
+            return []
+
+        wire_layer_renderer(ts_plot, layer, initial_knobs={"at": asked})
+        qtbot.waitUntil(lambda: bool(seen), timeout=2000)
+
+        assert seen[-1] == pytest.approx((asked, 120.0, 140.0))
+        lines = [line for kind in (SciQLopHorizontalLine, SciQLopVerticalLine, MultiPlotsVerticalLine)
+                 for line in panel.findChildren(kind)]
+        assert asked in [pytest.approx(line.position()) if callable(line.position) else pytest.approx(line.position)
+                         for line in lines]
+
     def test_wire_with_mutable_callback_wrapper(self, ts_plot, qtbot):
         """MutableCallback (from register_layer) must preserve type hints."""
         from SciQLop.components.plotting.ui.time_sync_panel import wire_layer_renderer

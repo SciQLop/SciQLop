@@ -1409,8 +1409,6 @@ def wire_layer_renderer(target, func, specs=None, initial_knobs=None,
         from SciQLop.components.plotting.ui.knob_inspector.plot_items import create_plot_items
         state = GraphKnobState(specs, parent=renderer)
         renderer._knob_state = state
-        if initial_knobs:
-            state.set_all(initial_knobs)
         renderer._knobs_slot = lambda *_: _trigger_layer_update(renderer, target)
         state.knobs_changed.connect(renderer._knobs_slot)
         if hasattr(knob_host, "add_inspector_extension"):
@@ -1418,6 +1416,8 @@ def wire_layer_renderer(target, func, specs=None, initial_knobs=None,
             renderer._knob_inspector_ext = ext
             knob_host.add_inspector_extension(ext)
         renderer._visual_knob_dispose = create_plot_items(target, state)
+        if initial_knobs:  # after the lines are drawn: a new line writes its own default to the state
+            state.set_all(state.values | initial_knobs)
     else:
         if hasattr(knob_host, "add_inspector_extension"):
             ext = LayerExtension(parent=renderer, title=title)
