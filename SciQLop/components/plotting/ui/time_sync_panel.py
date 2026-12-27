@@ -1595,7 +1595,8 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
 
     def _show_selected_event_menu(self):
         hit = self._catalog_manager.selected_event()
-        plot = self._plot_containing(QApplication.focusWidget()) or next(iter(self.plots()), None)
+        focused = self._plot_containing(QApplication.focusWidget())
+        plot = next((p for p in (focused, *self.plots()) if p is not None and p.x_axis() is not None), None)
         if hit is None or plot is None:
             return
         self._show_context_menu(self._event_menu_position(plot, hit), plot, hit)
@@ -1651,13 +1652,23 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
         from SciQLop.components.plotting.ui.property_menus import add_property_menus
         plot = self._plot_containing(source)
         if plot is not None:
-            add_property_menus(menu, plot, self, global_pos or QCursor.pos())
+            add_property_menus(menu, plot, self, global_pos or QCursor.pos(), self._pane_containing(source))
 
     def _add_plugin_menus(self, menu):
         from SciQLop.components.plotting.backend.panel_menus import add_plugin_menus
         add_plugin_menus(menu, self)
 
     def _plot_containing(self, obj):
+        """The panel's plot *obj* is in: for a pane of a projection, the projection."""
+        plots = self.plots()
+        while obj is not None and obj is not self:
+            if obj in plots:
+                return obj
+            obj = obj.parentWidget()
+        return None
+
+    def _pane_containing(self, obj):
+        """What holds the axes and curves under *obj*: a pane of a projection, else the plot itself."""
         while obj is not None and obj is not self:
             if hasattr(obj, "rescale_axes"):
                 return obj
@@ -1723,7 +1734,7 @@ class TimeSyncPanel(SciQLopMultiPlotPanel):
     def _add_selection_actions(self, menu, source):
         from PySide6.QtWidgets import QMenu
         from SciQLop.components.shortcuts import shortcut_text
-        plot = self._plot_containing(source)
+        plot = self._pane_containing(source)
         if plot is None:
             return
         axis = self._selected_axis(plot)

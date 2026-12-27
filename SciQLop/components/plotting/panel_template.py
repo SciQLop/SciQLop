@@ -389,7 +389,7 @@ def _savable_kind(widget):
 def _timeseries_model(plot) -> Optional[PlotModel]:
     from SciQLop.components.plotting.panel_introspection import plot_graphs
     graphs = plot_graphs(plot)
-    if not graphs:
+    if not graphs or plot.y_axis() is None:  # a projection has no axes of its own
         return None
     return PlotModel(
         products=[product_model(g).model_copy(update={"y_axis": _graph_axis_name(plot, g)}) for g in graphs],

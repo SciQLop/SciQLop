@@ -60,6 +60,11 @@ def _curve(graph) -> Entry | tuple[str, list[Entry]]:
     return Entry(name, name, components[0] if components else graph)
 
 
+def _pane_curves(pane) -> list[Entry]:
+    """A projection's curve is drawn by one curve per pane, whose component has the name people know."""
+    return [Entry(c.name(), c.name(), c) for g in plot_graphs(pane) for c in g.components()]
+
+
 def _knob_states(plot) -> list[Entry]:
     states = [(graph_name(g), getattr(g, "_knob_state", None)) for g in plot_graphs(plot)]
     return [Entry(name, name, state) for name, state in states if state is not None and state.specs]
@@ -109,10 +114,12 @@ def _add_submenu(menu: QMenu, title: str, tooltip: str, groups: list[list], edit
         _add_entries(sub, group, editor, parent, global_pos)
 
 
-def add_property_menus(menu: QMenu, plot, parent: QWidget, global_pos: QPoint) -> None:
-    """Append 'Properties ▸' (plot, visible axes, then curves) and 'Inputs ▸' (curves with inputs)."""
-    plot_and_axes = [Entry("This plot", "This plot", plot), *_visible_axes(plot)]
-    curves = [_curve(g) for g in plot_graphs(plot)]
+def add_property_menus(menu: QMenu, plot, parent: QWidget, global_pos: QPoint, pane=None) -> None:
+    """Append 'Properties ▸' (plot, visible axes, then curves) and 'Inputs ▸' (curves with inputs).
+    *pane*: the one under the mouse in a projection *plot*, whose axes and curves are listed."""
+    pane = pane or plot
+    plot_and_axes = [Entry("This plot", "This plot", plot), *_visible_axes(pane)]
+    curves = [_curve(g) for g in plot_graphs(plot)] if pane is plot else _pane_curves(pane)
     _add_submenu(menu, "Properties", "Edit the look of this plot, one of its axes or one of its curves.",
                  [plot_and_axes, curves], _property_editor, parent, global_pos)
     _add_submenu(menu, "Inputs", "Change the adjustable inputs of a curve in this plot.",
