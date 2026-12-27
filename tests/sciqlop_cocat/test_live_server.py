@@ -15,6 +15,7 @@ import uuid
 
 import cocat_rs
 import pytest
+from PySide6.QtCore import QCoreApplication
 
 from SciQLop.components.catalogs import CatalogEvent, CatalogRegistry
 from SciQLop.plugins.sciqlop_cocat.provider import CocatRsProvider
@@ -91,6 +92,7 @@ async def _until(condition, timeout: float = 10.0) -> None:
     while not condition():
         if time.monotonic() > deadline:
             raise TimeoutError("condition not met in time")
+        QCoreApplication.processEvents()  # events read in a worker arrive through Qt
         await asyncio.sleep(0.05)
 
 
@@ -602,8 +604,16 @@ def _as_the_server_has_it(url, tmp_path, name):
             assert await p.connect()
             own = p._default_room_id
             await _until(lambda: p.room_status(own) == "synced")
-            return sorted((c.name, sorted(e.stop.hour for e in p.events(c)))
-                          for c in p.catalogs() if c.path[:1] == [own] and c.name != "All events")
+
+            def listed():
+                return [c for c in p.catalogs() if c.path[:1] == [own] and c.name != "All events"]
+
+            await _until(listed)
+            held = listed()
+            for catalog in held:
+                p.events(catalog)  # the first call starts the read
+            await _until(lambda: not any(p.is_loading(c) for c in held))
+            return sorted((c.name, sorted(e.stop.hour for e in p.events(c))) for c in held)
         finally:
             await p.close()
             CatalogRegistry.instance()._forget_for_tests(p)
