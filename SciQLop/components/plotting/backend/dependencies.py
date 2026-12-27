@@ -90,11 +90,18 @@ def _without_colour(data):
     return data.data if isinstance(data, Colored) else data
 
 
-def _resolve_path(target, start: float, stop: float):
+def _product_node(path: list[str]):
+    """The tree makes a node at its first lookup, and on the main thread only: fetches run on others. That thread
+    is asked only then, a fetch must not wait for the interface each time."""
     from SciQLop.core.models import products
+    from SciQLop.user_api.threading import invoke_on_main_thread
+    return products.node(path) or invoke_on_main_thread(products.node, path)
+
+
+def _resolve_path(target, start: float, stop: float):
     from SciQLop.components.plotting.backend.data_provider import provider_of
     path = target.split("//") if isinstance(target, str) else list(target)
-    node = products.node(path)
+    node = _product_node(path)
     if node is None:
         raise ValueError(f"product not found: {'//'.join(path)}")
     provider = provider_of(node)
