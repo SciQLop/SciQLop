@@ -10,6 +10,8 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
+from SciQLop.core.ui.tooltips import plain_tooltip
+
 from .question_card import QuestionCard
 from .requests import Answer, Permission, Request
 from .tool_words import TOOL_WORDS, arguments_text, wants
@@ -160,7 +162,7 @@ class RequestArea(QWidget):
         if elsewhere:
             text = f"{_agent_of(elsewhere[0])} is waiting for you: {title}"
             self._elsewhere_label.setText(text)
-            self._elsewhere_label.setToolTip(text)
+            self._elsewhere_label.setToolTip(plain_tooltip(text))
         self._elsewhere_row.setVisible(bool(elsewhere))
         self.setVisible(bool(own or elsewhere))
 

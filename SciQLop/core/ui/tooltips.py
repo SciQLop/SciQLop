@@ -2,7 +2,12 @@ from html import escape
 
 from SciQLop.core.ui.shortcuts import native_shortcut_text
 
-__all__ = ["rich_tooltip"]
+__all__ = ["plain_tooltip", "rich_tooltip"]
+
+
+def plain_tooltip(text: str) -> str:
+    """*text* as it is: Qt takes a text that looks like HTML for HTML, and names and titles can hold anything."""
+    return f"<span>{escape(text)}</span>"
 
 
 def rich_tooltip(title: str, body: str = "", shortcut: str = "") -> str:

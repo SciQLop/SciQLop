@@ -40,6 +40,16 @@ QTabBar::close-button:hover {
     background: {{ palette('highlight') | alpha(30) }};
 }
 
+/* The two buttons that scroll the tabs when they don't fit: the padding of other buttons left no room for the arrow. */
+QTabBar::scroller {
+    width: 6ex;
+}
+
+QTabBar QToolButton {
+    padding: 0;
+    border: none;
+}
+
 QTabBar QToolButton::left-arrow {
     image: {{ icon('arrow_left') }};
 }

@@ -9,6 +9,8 @@ from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QStyle, QStyleOptionTab, QStylePainter, QTabBar
 
+from SciQLop.core.ui.tooltips import plain_tooltip
+
 NEEDS_USER_COLOUR = "#c2620a"  # readable on light and dark windows; the palette has no "attention" colour
 
 _LEAST_CHARS, _MOST_CHARS = 16, 30
@@ -80,7 +82,7 @@ class SessionTabs(QTabBar):
         while self.count() < len(tabs):
             self.addTab("")
         for index, tab in enumerate(tabs):
-            self.setTabToolTip(index, tab.spoken)
+            self.setTabToolTip(index, plain_tooltip(tab.spoken))
             self.setAccessibleTabName(index, tab.spoken)
         self.setCurrentIndex(shown)
         self.blockSignals(False)

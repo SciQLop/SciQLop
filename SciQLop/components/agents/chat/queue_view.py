@@ -6,6 +6,8 @@ from typing import Sequence
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from SciQLop.core.ui.tooltips import plain_tooltip
+
 from .buttons import use_application_text_size
 from .conversation import Message
 
@@ -33,7 +35,7 @@ def _label(text: str, tooltip: str = "") -> QLabel:
     label = QLabel(text)
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # cut, never widens the dock
-    label.setToolTip(tooltip or text)
+    label.setToolTip(plain_tooltip(tooltip or text))
     return label
 
 

@@ -1,12 +1,15 @@
 """Persisted settings for the agent chat dock."""
 from enum import StrEnum
-from typing import ClassVar, Dict, List
+from typing import ClassVar, Dict, List, Literal
 
 from pydantic import BaseModel, Field
 
 from SciQLop.components.settings import SettingsCategory
 from SciQLop.components.settings.backend import ConfigEntry
 from SciQLop.components.settings.backend.entry import KeyringMapping
+
+
+Notifications = Literal["Every answer", "Only when an agent needs me", "Never"]
 
 
 class AgentWriteMode(StrEnum):
@@ -29,6 +32,12 @@ class AgentChatSettings(ConfigEntry):
         description="How many recent agent sessions to list. Sessions you "
                     "renamed, pinned, grouped or tagged are always listed, "
                     "however old they are.",
+    )
+    notifications: Notifications = Field(
+        default="Every answer",
+        description="When to tell you about a conversation you are not looking at: in SciQLop's window, or on "
+                    "the desktop while you use another application. An agent needs you when it asks something, "
+                    "or when it could not answer.",
     )
     sessions_pane_visible: bool = Field(default=True, json_schema_extra={"widget": "hidden"})
     sessions_pane_width: int = Field(default=280, json_schema_extra={"widget": "hidden"})

@@ -126,3 +126,17 @@ def test_new_models_keep_the_one_the_user_chose(dock, loop):
     backend.model_choices = [("Default", None), ("Big", "big"), ("New", "new")]
     dock.reload_backend_models()
     assert dock._models.value == "big"
+
+
+def test_a_sign_in_that_ends_after_its_tab_is_closed_sends_nothing(dock, loop, signed_out):
+    _send(dock, loop, "hello")
+    session = _shown(dock)
+    _press(dock, loop)
+    dock._new_conversation(_OTHER)
+    _run(loop)
+    dock._drop(session)
+    _run(loop)
+    assert signed_out.finish.cancelled(), "the browser is not waited for any more"
+    dock._try_again(session)
+    _run(loop)
+    assert not session.running

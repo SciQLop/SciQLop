@@ -5,6 +5,7 @@ import pytest
 from PySide6.QtWidgets import QMessageBox
 
 from SciQLop.components.agents import chat_dock
+from SciQLop.components.agents.settings import AgentWriteMode
 
 from .fixtures import qapp_cls, sciqlop_resources  # noqa: F401 — fixtures
 from .test_agent_parallel_sessions import (  # noqa: F401 — fixtures
@@ -288,3 +289,64 @@ def test_the_choice_of_a_model_lasts_while_the_program_is_stopped(dock, loop, tw
     dock._put_idle_to_sleep()
     _pick(dock, loop, "first question")
     assert first.backend.model == "smart" and dock._models.label == "Smart"
+
+
+def _allowed(loop, backend):
+    """What the program is told when it asks to use a tool the user already allowed here."""
+    return loop.run_until_complete(asyncio.wait_for(
+        backend.ctx.confirm_cb("sciqlop_run", {}, sciqlop_tool=True), 1))
+
+
+def test_a_closed_conversation_allows_nothing_any_more(dock, loop, two, monkeypatch):
+    first, _second = two
+    first.conversation.allowed.add("sciqlop_run")
+    assert _allowed(loop, first.backend)
+    _asked(monkeypatch, "Yes")
+    _close(dock, loop, "first question")
+    first.stopping = False
+    assert not _allowed(loop, first.backend)
+
+
+def test_a_replaced_program_allows_nothing_any_more(dock, loop):
+    _send(dock, loop, "a question")
+    session = _shown(dock)
+    session.conversation.allowed.add("sciqlop_run")
+    old = session.backend
+    dock._renew_program(session)
+    _run(loop)
+    assert not _allowed(loop, old) and _allowed(loop, session.backend)
+    old.gate.set()
+
+
+def test_a_program_that_is_let_go_may_not_write_any_more(dock, loop, two, monkeypatch):
+    first, _second = two
+    modes = []
+    first.backend.set_write_mode = modes.append
+    _asked(monkeypatch, "Yes")
+    _close(dock, loop, "first question")
+    assert modes == [AgentWriteMode.NONE]
+
+
+def test_the_program_of_a_conversation_just_closed_ends_before_sciqlop(dock, loop, two, monkeypatch):
+    first, _second = two
+
+    async def deaf():
+        pass
+
+    first.backend.cancel = deaf
+    monkeypatch.setattr(chat_dock, "_STOP_GRACE_S", 0.3)
+    _asked(monkeypatch, "Yes")
+    _close(dock, loop, "first question")
+    assert not first.backend.closed
+    loop.run_until_complete(dock.close_backends())
+    assert first.backend.closed
+
+
+def test_the_title_of_a_conversation_is_text_in_its_tooltip(qtbot):
+    from PySide6.QtCore import Qt
+    from SciQLop.components.agents.chat.session_tabs import SessionState, SessionTab, SessionTabs
+    tabs = SessionTabs()
+    qtbot.addWidget(tabs)
+    tabs.set_tabs([SessionTab('<img src="file:///x">', "A", SessionState.IDLE)], 0)
+    assert "<img" not in tabs.tabToolTip(0) and "&lt;img" in tabs.tabToolTip(0)
+    assert Qt.mightBeRichText(tabs.tabToolTip(0))

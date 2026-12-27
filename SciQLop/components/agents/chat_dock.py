@@ -13,10 +13,12 @@ import shiboken6
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QMainWindow,
     QMenu,
     QMessageBox,
     QPushButton,
@@ -56,6 +58,9 @@ from .chat.session_panel import SessionListPanel
 from .chat.session_lists import SessionLists
 from .chat.sessions_view import DisplaySession, all_groups, all_tags, claimed_ids, display_sessions, grouped_sessions
 from .chat.session_tabs import SessionState, SessionTab, SessionTabs
+from .chat.pane_marker import marker_on
+from .chat.alert_card import AlertCard
+from .chat.desktop_notice import desktop_notices
 from .chat.side_list import SideList
 from .chat.starters import Starter, starters
 from .chat.to_notebook import add_code, notebooks
@@ -117,6 +122,7 @@ class _AgentSession:
     changes: Optional[PanelChanges] = None  # what the answer in progress does to the panels
     conversation: Conversation = field(default_factory=Conversation)
     notice: Optional[Notice] = None  # what the user has to do before this agent can answer
+    signing_in: Optional[asyncio.Task] = None
     status: str = ""
     news: Optional[SessionState] = None  # what the last answer left for the user, until they look at it
     asked: bool = False  # its program had something to do since it started
@@ -218,6 +224,11 @@ class AgentChatDock(QWidget):
         self._program_updates = ProgramUpdates(self._spawn, self._refresh_notice, self._on_program_updated)
         self._conversation = Conversation()  # the one the input box belongs to
         self._bg_tasks: set[asyncio.Task] = set()
+        self._ending: set[asyncio.Task] = set()  # programs being stopped
+        self._pane_marker = None
+        self._alert_card: Optional[AlertCard] = None
+        self._alerted: Optional[_AgentSession] = None  # whom the card is about
+        self._desktop = None
         self._breakdown_popup: Optional[ContextBreakdownPopup] = None
         self._loop = asyncio.get_event_loop()
         self._usage_refresher = UsageRefresher(
@@ -326,6 +337,8 @@ class AgentChatDock(QWidget):
             session.load.cancel()
             session.load = None
             session.conversation.paused = bool(session.conversation.queue)
+        if session.signing_in is not None:
+            session.signing_in.cancel()
         if session.conversation is not self._conversation:
             self._remember_if_lost(session.conversation)
         self._program_ends(session)
@@ -335,7 +348,9 @@ class AgentChatDock(QWidget):
             turn = session.turn
             if not turn.cancelling():
                 self._ask_to_stop(session)
-            self._spawn(self._closed_after(turn, session.backend))
+            _forbid_writes(session.backend)
+            self._ending.add(ending := self._spawn(self._closed_after(turn, session.backend)))
+            ending.add_done_callback(self._ending.discard)
         elif not session.asleep:
             self._close_backend(session.backend)
 
@@ -377,6 +392,17 @@ class AgentChatDock(QWidget):
         self._tabs.set_tabs(
             [SessionTab(self._name(s), s.agent, self._state(s)) for s in self._tabbed],
             next((i for i, s in enumerate(self._tabbed) if self._is_current(s)), -1))
+        self._refresh_pane_marker()
+        if self._alerted is not None and self._looked_at(self._alerted):
+            self._alerted = None
+            self._alert_card.hide()
+
+    def _refresh_pane_marker(self) -> None:
+        panes = getattr(self._main_window, "dock_manager", None)
+        pane = panes.findDockWidget(_DOCK_TITLE) if panes is not None else None
+        self._pane_marker = marker_on(pane.sideTabWidget() if pane is not None else None, self._pane_marker)
+        if self._pane_marker is not None:
+            self._pane_marker.show_states([self._state(s) for s in self._open])
 
     def _on_tab_picked(self, index: int) -> None:
         if 0 <= index < len(self._tabbed) and not self._is_current(self._tabbed[index]):
@@ -472,7 +498,9 @@ class AgentChatDock(QWidget):
         """Best effort, on the event loop: a connected backend's loop tasks keep it, and its agent process,
         alive after the dock lets go of it. `_disconnect` is the teardown of backends written before the
         optional `aclose` (sciqlop_claude)."""
-        self._spawn(self._closed(backend))
+        _forbid_writes(backend)
+        self._ending.add(ending := self._spawn(self._closed(backend)))
+        ending.add_done_callback(self._ending.discard)
 
     @staticmethod
     async def _closed(backend) -> None:
@@ -493,7 +521,8 @@ class AgentChatDock(QWidget):
         self._conversation.draft = self._input.payload()
         self._input.remember(unsent_texts(
             {self._conversation, *self._conversations.all(), *(s.conversation for s in live)}))
-        await asyncio.gather(*(self._closed(session.backend) for session in live if not session.asleep))
+        await asyncio.gather(*(self._closed(session.backend) for session in live if not session.asleep),
+                             *self._ending, return_exceptions=True)
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -515,6 +544,7 @@ class AgentChatDock(QWidget):
         notice_row = QHBoxLayout(self._notice)
         notice_row.setContentsMargins(0, 0, 0, 0)
         self._notice_label = QLabel(self._notice)
+        self._notice_label.setTextFormat(Qt.TextFormat.PlainText)
         self._notice_label.setWordWrap(True)
         notice_row.addWidget(self._notice_label, 1)
         self._notice_button = QPushButton(self._notice)
@@ -716,21 +746,24 @@ class AgentChatDock(QWidget):
             f"{session.agent} needs you to sign in.", "Sign in", lambda: self._sign_in(session)))
 
     def _sign_in(self, session: _AgentSession) -> None:
-        signing_in = self._spawn(self._signing_in(session))
+        session.signing_in = self._spawn(self._signing_in(session))
         self._tell(session, Notice(
-            f"Finish signing in to {session.agent} in your browser.", "Cancel", signing_in.cancel))
+            f"Finish signing in to {session.agent} in your browser.", "Cancel", session.signing_in.cancel))
 
     async def _signing_in(self, session: _AgentSession) -> None:
         try:
             await session.backend.sign_in()
         except asyncio.CancelledError:
-            self._offer_sign_in(session)
+            if session in self._open:
+                self._offer_sign_in(session)
             raise
         except Exception as error:
             log.error("signing in to %s failed", session.agent, exc_info=error)
             self._tell(session, Notice(f"Signing in to {session.agent} failed: {_error_text(error)}", "Try again",
                                        lambda: self._sign_in(session)))
             return
+        finally:
+            session.signing_in = None
         self._tell(session, None)
         if self._is_current(session):
             self._show_models(session)
@@ -854,14 +887,20 @@ class AgentChatDock(QWidget):
         name = session.agent
         be_tempdir = self._tempdir / name / "tool_images"
         be_tempdir.mkdir(parents=True, exist_ok=True)
-        approved_cells = ApprovedCells(lambda tool: self._write_mode == AgentWriteMode.YOLO or (
-            tool in map(bare_name, session.conversation.allowed)))
+
+        def in_charge() -> bool:
+            """A program that was replaced, or whose conversation is closed, may still be running for a while."""
+            return session.backend is backend and session in self._open and not session.asleep
+
+        approved_cells = ApprovedCells(lambda tool: in_charge() and (
+            self._write_mode == AgentWriteMode.YOLO or tool in map(bare_name, session.conversation.allowed)))
 
         async def confirm(tool_name: str, tool_input: dict, *, sciqlop_tool: bool = False) -> bool:
-            return await self._confirm_tool_call(session, tool_name, tool_input, sciqlop_tool)
+            return in_charge() and await self._confirm_tool_call(
+                session, tool_name, tool_input, sciqlop_tool) and in_charge()
 
         async def ask_question(questions: list) -> dict:
-            return await self._ask_question(session, questions)
+            return await self._ask_question(session, questions) if in_charge() else {}
 
         # Publish before the backend exists: the CLI agents read AGENTS.md when
         # they create a session, not when they answer a prompt.
@@ -876,7 +915,7 @@ class AgentChatDock(QWidget):
             ask_question_cb=ask_question,
             guidance=guidance,
         )
-        session.backend = create_backend(name, ctx)
+        session.backend = backend = create_backend(name, ctx)
         session.source = AGENT_BACKENDS.get(name) if name in AGENT_BACKENDS else None
         session.stale = False
         session.approved_cells = approved_cells
@@ -1081,12 +1120,7 @@ class AgentChatDock(QWidget):
         if mode == AgentWriteMode.NONE:
             self._requests.dismiss_permissions()
         for session in self._open:
-            backend = session.backend
-            if hasattr(backend, "set_write_mode"):
-                backend.set_write_mode(mode)
-            elif hasattr(backend, "set_allow_writes"):
-                # Older plugins: keep binary compatibility.
-                backend.set_allow_writes(mode != AgentWriteMode.NONE)
+            _set_write_mode(session.backend, mode)
         with AgentChatSettings() as cfg:
             cfg.write_mode = mode
 
@@ -1492,7 +1526,7 @@ class AgentChatDock(QWidget):
 
     def _try_again(self, session: _AgentSession) -> None:
         """Ask the last question again, in place of its failed answer. Messages that wait come after it."""
-        if session.running or session.load is not None:
+        if session not in self._open or session.running or session.load is not None:
             return
         messages = session.messages
         if not messages or not messages[-1].retry:
@@ -1532,9 +1566,45 @@ class AgentChatDock(QWidget):
         if end is not TurnEnd.STOPPED and not self._looked_at(session):
             session.news = SessionState.WAITING if end is TurnEnd.FAILED else SessionState.UNREAD
         self._refresh_tabs()
+        if end is TurnEnd.DONE:
+            self._alert(session, "has answered", needs_user=False)
+        elif end is TurnEnd.FAILED:
+            self._alert(session, "needs you" if session.notice is not None else "could not answer", needs_user=True)
 
     def _looked_at(self, session: _AgentSession) -> bool:
-        return self._is_current(session)
+        return self._is_current(session) and self.isVisible()
+
+    # --------------------------------------- telling the user who looks elsewhere
+
+    def _alert(self, session: _AgentSession, what: str, needs_user: bool, chat_says_it: bool = False) -> None:
+        """*chat_says_it*: an open chat has a line about it, whichever conversation it shows."""
+        choice = AgentChatSettings().notifications
+        if session not in self._open or choice == "Never" or not (needs_user or choice == "Every answer"):
+            return
+        said = f"{session.agent} {what}", self._name(session)
+        if not _sciqlop_is_active():
+            if self._desktop is None:
+                self._desktop = desktop_notices(self)
+            self._desktop.tell(*said, lambda: self._come_to(session))
+        elif (not self._looked_at(session) and not (chat_says_it and self.isVisible())
+              and isinstance(self._main_window, QMainWindow)):
+            if self._alert_card is None:
+                self._alert_card = AlertCard(self._main_window)
+                self._alert_card.open_requested.connect(lambda: self._come_to(self._alerted))
+            self._alerted = session
+            self._alert_card.tell(*said)
+
+    def _come_to(self, session: Optional[_AgentSession]) -> None:
+        if not shiboken6.isValid(self):
+            return
+        window = self.window() if self._main_window is None else self._main_window
+        if window.isMinimized():
+            window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+        window.raise_()
+        window.activateWindow()
+        _reveal_panel(self._main_window)
+        if session is not None:
+            self._bring_up(session)
 
     def _is_current(self, session: _AgentSession) -> bool:
         return (
@@ -1594,6 +1664,7 @@ class AgentChatDock(QWidget):
         if sciqlop_tool and tool_name in allowed:
             return True
         shown = with_cell_code(tool_name, tool_input or {})
+        self._alert(session, "needs you", needs_user=True, chat_says_it=True)
         answer = await self._requests.ask(session, Permission(tool_name, shown, sciqlop_tool))
         if answer is Answer.ONCE:
             session.approved_cells.add(tool_name, tool_input or {}, shown)
@@ -1602,6 +1673,7 @@ class AgentChatDock(QWidget):
         return answer in (Answer.ONCE, Answer.CONVERSATION)
 
     async def _ask_question(self, session: _AgentSession, questions: list) -> dict:
+        self._alert(session, "needs you", needs_user=True, chat_says_it=True)
         return await self._requests.ask(session, Questions(questions)) or {}
 
     def _show_requests(self) -> None:
@@ -1640,6 +1712,9 @@ class AgentChatDock(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         QTimer.singleShot(0, self, self._list_the_others)  # the panel is drawn first
+        if self._current in self._sessions:
+            self._sessions[self._current].news = None
+        self._refresh_tabs()
         self._notify_outside()
 
     def hideEvent(self, event) -> None:
@@ -1784,6 +1859,25 @@ def name_in_chat(main_window, things: List[Suggestion]) -> bool:
 
 def _reveal_panel(main_window) -> None:
     _reveal_dock(main_window, _DOCK_TITLE)
+
+
+def _sciqlop_is_active() -> bool:
+    return QApplication.applicationState() == Qt.ApplicationState.ApplicationActive
+
+
+def _set_write_mode(backend, mode: AgentWriteMode) -> None:
+    if hasattr(backend, "set_write_mode"):
+        backend.set_write_mode(mode)
+    elif hasattr(backend, "set_allow_writes"):  # older plugins
+        backend.set_allow_writes(mode != AgentWriteMode.NONE)
+
+
+def _forbid_writes(backend) -> None:
+    """For a program that is let go: it no longer follows the mode the user picks."""
+    try:
+        _set_write_mode(backend, AgentWriteMode.NONE)
+    except Exception as error:
+        log.warning("%s could not be told to stop writing: %r", backend, error)
 
 
 def _reveal_dock(main_window, title: str) -> None:
