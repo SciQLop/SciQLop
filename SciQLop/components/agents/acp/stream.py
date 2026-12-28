@@ -14,7 +14,7 @@ subclass or wrap this one rather than piling a mode flag in here.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ..backend import StreamBlock
 from ..chat import (
@@ -57,6 +57,7 @@ except Exception:  # pragma: no cover
         pass
 
 
+Picture = Tuple[str, str]  # base64 data, type
 _BY_KIND = {"execute": "shell", "read": "read", "edit": "edit", "search": "grep", "fetch": "webfetch"}
 _FAILED = {"failed": True, "completed": False}
 
@@ -64,11 +65,17 @@ _FAILED = {"failed": True, "completed": False}
 class AcpStreamTranslator:
     """Feed it session updates; it yields the blocks to append to the chat."""
 
-    def __init__(self, tempdir: Path):
+    def __init__(self, tempdir: Path, take_picture: Callable[[], Optional[Picture]] = lambda: None):
+        """``take_picture``: the next picture SciQLop's own tools made, for the agents that empty them (Vibe).
+        simplify: they are taken in order, so two calls ending at once may swap theirs; both are shown."""
         self._tempdir = tempdir
+        self._take_picture = take_picture
+        self._pictured: Set[str] = set()  # calls
         self._open: Optional[type] = None  # TextBlock | ThinkingBlock | None
 
     def feed(self, update) -> List[StreamBlock]:
+        if isinstance(update, AgentMessageChunk) and getattr(update.content, "data", None):
+            return [self._close(), *self._image_blocks([_picture(update.content)])]
         if isinstance(update, AgentMessageChunk):
             return [self._switch(TextBlock),
                     TextBlock(text=getattr(update.content, "text", ""), complete=False)]
@@ -91,11 +98,22 @@ class AcpStreamTranslator:
 
     def _call_blocks(self, update, name: str, arguments: dict) -> List[StreamBlock]:
         text, images = tool_output(update)
-        paths = [write_b64_image(data, mime, self._tempdir, prefix="tool") for data, mime in images]
         step = ToolActivityBlock(tool_name=name, tool_input=arguments, tool_use_id=update.tool_call_id or "",
                                  result=text or None, failed=_FAILED.get(update.status))
         steps = script_steps(step, update) or [step]
-        return [*(ImageBlock(path=path) for path in paths if path), *filter(_says_something, steps)]
+        return [*self._image_blocks(images or self._pictures_of_raw_result(update)), *filter(_says_something, steps)]
+
+    def _pictures_of_raw_result(self, update) -> List[Picture]:
+        pictures = raw_pictures(update.raw_output)
+        if not pictures or update.tool_call_id in self._pictured:
+            return []
+        self._pictured.add(update.tool_call_id)
+        found = ((data, mime) if data else self._take_picture() for data, mime in pictures)
+        return [picture for picture in found if picture is not None]
+
+    def _image_blocks(self, pictures: List[Picture]) -> List[ImageBlock]:
+        paths = [write_b64_image(data, mime, self._tempdir, prefix="tool") for data, mime in pictures]
+        return [ImageBlock(path=path) for path in paths if path]
 
     def _switch(self, kind: type) -> Optional[StreamBlock]:
         closing = None
@@ -149,10 +167,22 @@ def raw_input_dict(raw_input: Any) -> dict:
     return raw_input if isinstance(raw_input, dict) else {}
 
 
-def tool_output(update) -> Tuple[str, List[Tuple[str, str]]]:
+def raw_pictures(raw: Any) -> List[Picture]:
+    """The pictures of an MCP result; Vibe leaves them there with no data."""
+    content = raw.get("content") if isinstance(raw, dict) else None
+    return [(item.get("data") or "", item.get("mimeType") or "image/png")
+            for item in (content if isinstance(content, list) else [])
+            if isinstance(item, dict) and item.get("type") == "image"]
+
+
+def _picture(block) -> Picture:
+    return block.data, getattr(block, "mime_type", None) or "image/png"
+
+
+def tool_output(update) -> Tuple[str, List[Picture]]:
     """Extract (text, [(b64 data, mime)]) from an update about a tool call."""
     texts: List[str] = []
-    images: List[Tuple[str, str]] = []
+    images: List[Picture] = []
     for content in update.content or []:
         inner = getattr(content, "content", None)
         items = inner if isinstance(inner, list) else [inner]
@@ -163,9 +193,8 @@ def tool_output(update) -> Tuple[str, List[Tuple[str, str]]]:
             if text is not None:
                 texts.append(text)
                 continue
-            data = getattr(item, "data", None)
-            if data is not None:
-                images.append((data, getattr(item, "mime_type", None) or "image/png"))
+            if getattr(item, "data", None) is not None:
+                images.append(_picture(item))
     raw = update.raw_output
     if not texts and isinstance(raw, str):
         texts.append(raw)

@@ -344,6 +344,7 @@ class AcpAgentBackend:
             queue: asyncio.Queue = asyncio.Queue()
             self._updates = queue
             self._calls = ToolCalls()
+            self._mcp.forget_pictures()
             prompt_task = asyncio.create_task(
                 self._conn.prompt(
                     session_id=self._session_id,
@@ -351,7 +352,7 @@ class AcpAgentBackend:
                 )
             )
             prompt_task.add_done_callback(lambda _t: queue.put_nowait(None))
-            stream = AcpStreamTranslator(self._tempdir)
+            stream = AcpStreamTranslator(self._tempdir, self._mcp.take_picture)
             try:
                 while True:
                     update = await queue.get()

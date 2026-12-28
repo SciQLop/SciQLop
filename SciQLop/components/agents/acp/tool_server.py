@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from typing import Any, Callable, Dict, List, Optional
+from collections import deque
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import mcp.types as mt
 from mcp.server import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
+
+_PICTURES_KEPT = 16
 
 
 class SciqlopToolServer:
@@ -40,6 +43,7 @@ class SciqlopToolServer:
         self._gated_names = gated_names
         self._write_mode = write_mode
         self._confirm_cb = confirm_cb
+        self._pictures: deque = deque(maxlen=_PICTURES_KEPT)
         self.url: Optional[str] = None
         self.headers = {"Authorization": f"Bearer {secrets.token_urlsafe(32)}"}
         self._manager: Optional[StreamableHTTPSessionManager] = None
@@ -87,7 +91,16 @@ class SciqlopToolServer:
                 result = await result
         except Exception as e:
             return _error(f"{type(e).__name__}: {e}")
-        return _to_result(result)
+        told = _to_result(result)
+        self._pictures.extend((part.data, part.mimeType) for part in told.content if isinstance(part, mt.ImageContent))
+        return told
+
+    def take_picture(self) -> Optional[Tuple[str, str]]:
+        """(base64 data, type) of the oldest picture a tool made that wasn't taken yet."""
+        return self._pictures.popleft() if self._pictures else None
+
+    def forget_pictures(self) -> None:
+        self._pictures.clear()
 
     def _is_the_agent(self, scope) -> bool:
         given = dict(scope["headers"]).get(b"authorization", b"")

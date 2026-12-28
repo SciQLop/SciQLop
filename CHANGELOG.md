@@ -141,6 +141,7 @@
 
 ### Agent chat
 
+- Fixed: the pictures an agent looks at or makes, such as a screenshot of a plot, show in the chat while it works. With Vibe they never showed. With Claude they showed only once the conversation was loaded again (Claude plugin 0.2.9).
 - Agents: cancelling a background job stops the program it runs, not only the shell around it, and the job is then "cancelled" instead of "running" for ever.
 - Agents: `sciqlop_show_figure` returns the figure of the last cell the agent ran. The kernel closes figures when a cell ends, so it never found one.
 - Agents: a plot's message (an error, "No data") comes with its screenshot; the image alone leaves it out.
