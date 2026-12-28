@@ -238,6 +238,7 @@ def vp_magic(line: str, cell: str, local_ns=None):
     needs_eval = type_info is None or args.debug
 
     if needs_eval:
+        from SciQLop.components.plotting.backend.easy_provider import range_as_annotated
         start, stop = _resolve_time_range(args, func)
         preserved = _persisted_knob_values(_registry.get(vp_key))
         from SciQLop.user_api.virtual_products.registry import _resolve_range_defaults
@@ -246,10 +247,11 @@ def vp_magic(line: str, cell: str, local_ns=None):
         try:
             try:
                 deps = _resolve_vp_dependencies(func, start, stop)
+                typed_range = range_as_annotated(func, start, stop)
                 try:
-                    cached_data = func(start, stop, **preserved, **deps)
+                    cached_data = func(*typed_range, **preserved, **deps)
                 except TypeError:
-                    cached_data = func(start, stop, **deps)
+                    cached_data = func(*typed_range, **deps)
             except _NoDependencyData as no_data:
                 if not args.debug:
                     cached_data = None
@@ -292,8 +294,8 @@ def vp_magic(line: str, cell: str, local_ns=None):
         provider = next((p for p in list(providers.values())
                          if getattr(p, "_callback", None) is entry.wrapper), None)
         if provider is not None:
-            if hasattr(provider, "_refresh_knob_specs"):
-                provider._refresh_knob_specs()
+            if hasattr(provider, "_read_signature"):
+                provider._read_signature()
             from SciQLop.components.plotting.ui.time_sync_panel import refetch_graphs_for_vp
             refetch_graphs_for_vp("/".join(provider.path))
 

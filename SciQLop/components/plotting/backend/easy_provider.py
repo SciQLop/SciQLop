@@ -114,6 +114,15 @@ def _to_datetime64(start: float, stop: float) -> Tuple[np.datetime64, np.datetim
     return np.datetime64(int(start * 1e9), "ns"), np.datetime64(int(stop * 1e9), "ns")
 
 
+_RANGE_CONVERTERS = {ArgumentsType.Datetime: _to_datetime, ArgumentsType.Datetime64: _to_datetime64}
+
+
+def range_as_annotated(callback: VirtualProductCallback, start: float, stop: float) -> tuple:
+    """*start* and *stop* (epoch seconds) in the time type the callback's annotations ask for."""
+    convert = _RANGE_CONVERTERS.get(_arguments_type(callback))
+    return convert(start, stop) if convert else (start, stop)
+
+
 def _build_remote_callback(callback: VirtualProductCallback, range_stack: list,
                             knobs_model: Optional[type], knobs_kwarg_name: str) -> Callable:
     """Wrap *callback* for out-of-process execution: apply the same range-type
@@ -192,25 +201,7 @@ class EasyProvider(DataProvider):
         self._debug = debug
         self._knobs_model = knobs_model
         self._knobs_kwarg_name = knobs_kwarg_name
-        self._knob_specs = self._compute_knob_specs(callback, knobs_model)
-        self._dependency_specs = dependency_specs
-
-        stack = []
-        arguments_type = _arguments_type(callback)
-        match arguments_type:
-            case ArgumentsType.Datetime:
-                stack.append(lambda rng: _to_datetime(*rng))
-            case ArgumentsType.Datetime64:
-                stack.append(lambda rng: _to_datetime64(*rng))
-            case ArgumentsType.Float:
-                pass
-            case ArgumentsType.Unknown:
-                warnings.warn(f"""Can't determine arguments type for {self.name}, missing type hints, assuming float by default.
-Please add type hints to the callback function to avoid this warning:
-def {self.name}(start: float, stop: float) -> Optional[SpeasyVariable]:
-    ...
-            """)
-        self._range_stack = stack
+        self._read_signature()
 
         if out_of_process:
             # Guards already checked earlier in __init__, so just register
@@ -235,8 +226,23 @@ def {self.name}(start: float, stop: float) -> Optional[SpeasyVariable]:
             return extract_specs_from_model(knobs_model)
         return extract_specs_from_callback(callback)
 
-    def _refresh_knob_specs(self):
+    def _read_signature(self):
+        """What the callback asks for: its knobs, its dependencies and its time type.
+        A re-run %%vp cell swaps the callback in place, then calls this again."""
         self._knob_specs = self._compute_knob_specs(self._callback, self._knobs_model)
+        self._dependency_specs = extract_dependencies_from_callback(self._callback)
+        self._range_stack = self._range_conversions()
+
+    def _range_conversions(self) -> list:
+        arguments_type = _arguments_type(self._callback)
+        if arguments_type is ArgumentsType.Unknown:
+            warnings.warn(f"""Can't determine arguments type for {self.name}, missing type hints, assuming float by default.
+Please add type hints to the callback function to avoid this warning:
+def {self.name}(start: float, stop: float) -> Optional[SpeasyVariable]:
+    ...
+            """)
+        convert = _RANGE_CONVERTERS.get(arguments_type)
+        return [lambda rng: convert(*rng)] if convert else []
 
     def get_knobs(self, product) -> list:
         return list(self._knob_specs)

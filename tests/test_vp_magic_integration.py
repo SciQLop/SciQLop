@@ -73,6 +73,66 @@ def test_vp_magic_infers_scalar_from_shape(qtbot, qapp, main_window):
     assert entry.product_type == "scalar"
 
 
+@pytest.mark.parametrize("annotation, expected", [
+    ("float", "float"), ("datetime", "datetime"), ("np.datetime64", "datetime64")])
+def test_vp_magic_test_call_gets_the_annotated_time_type(qtbot, qapp, main_window, annotation, expected):
+    from SciQLop.user_api.virtual_products.magic import _vp_magic_impl
+
+    received = []
+    cell = f"""
+from datetime import datetime
+import numpy as np
+
+def typed_{expected}(start: {annotation}, stop: {annotation}):
+    received.append((type(start).__name__, type(stop).__name__))
+    return np.linspace(0., 10., 100), np.zeros(100)
+"""
+    _vp_magic_impl("--start 0 --stop 10", cell, local_ns={"received": received})
+    assert received[0] == (expected, expected)
+
+
+def _provider_of(path):
+    from SciQLop.components.plotting.backend.easy_provider import VIRTUAL_PRODUCTS
+    return VIRTUAL_PRODUCTS.get("//".join(path.split("/")))
+
+
+def test_vp_magic_rerun_follows_a_changed_time_type(qtbot, qapp, main_window):
+    from SciQLop.user_api.virtual_products.magic import _vp_magic_impl
+
+    received = []
+    cell = """
+from datetime import datetime
+
+def retyped(start: {0}, stop: {0}) -> Scalar["y"]:
+    received.append(type(start).__name__)
+    return np.linspace(0., 10., 100), np.zeros(100)
+"""
+    for time_type in ("float", "datetime"):
+        _vp_magic_impl('--path "rerun/retyped"', cell.format(time_type), local_ns={"received": received, "np": np})
+        _provider_of("rerun/retyped").get_data(None, 0., 10.)
+    assert received == ["float", "datetime"]
+
+
+def test_vp_magic_rerun_follows_a_changed_dependency(qtbot, qapp, main_window):
+    from SciQLop.user_api.virtual_products.magic import _vp_magic_impl
+
+    received = []
+    cell = """
+from typing import Annotated
+from SciQLop.user_api.virtual_products import Depends
+
+def redepends(start: float, stop: float, b: Annotated[object, Depends({0})]) -> Scalar["y"]:
+    received.append(b)
+    return np.linspace(0., 10., 100), np.zeros(100)
+"""
+    namespace = {"received": received, "np": np,
+                 "first": lambda start, stop: "first", "second": lambda start, stop: "second"}
+    for dependency in ("first", "second"):
+        _vp_magic_impl('--path "rerun/redepends"', cell.format(dependency), local_ns=dict(namespace))
+        _provider_of("rerun/redepends").get_data(None, 0., 10.)
+    assert received == ["first", "second"]
+
+
 def test_vp_magic_custom_path(qtbot, qapp, main_window):
     from SciQLop.user_api.virtual_products.magic import _vp_magic_impl, _registry
 
