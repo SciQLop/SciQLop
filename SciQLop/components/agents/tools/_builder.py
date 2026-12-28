@@ -38,7 +38,7 @@ def build_sciqlop_tools(main_window) -> List[Dict[str, Any]]:
         _snapshot_tool(
             "sciqlop_active_panel",
             "Return the currently active SciQLop plot panel: its name, time range, and the products currently plotted on it.",
-            lambda: context.active_panel_snapshot(main_window),
+            lambda: context.active_panel_answer(main_window),
         ),
         _snapshot_tool(
             "sciqlop_list_panels",
@@ -379,16 +379,17 @@ def _products_tree_tool() -> Dict[str, Any]:
             "providers (e.g. 'speasy'), or a `//`-joined path like "
             "'speasy//amda//Parameters//MMS//MMS1' to drill down. Leaves return "
             "the ready-to-use full path string to pass to `plot_product`. "
-            "PREFER this over `sciqlop_speasy_inventory` when plotting — the "
+            "Pass `search` (words, as in the search bar) to find products anywhere "
+            "in the tree instead of browsing. PREFER this over `sciqlop_speasy_inventory` when plotting — the "
             "speasy inventory returns spz_uid paths that `plot_product` does "
             "NOT accept."
         ),
         {
             "type": "object",
-            "properties": {"path": {"type": "string"}},
+            "properties": {"path": {"type": "string"}, "search": {"type": "string"}},
             "required": [],
         },
-        lambda p: products_tree.render(str(p.get("path", ""))),
+        lambda p: products_tree.search(p["search"]) if p.get("search") else products_tree.render(str(p.get("path", ""))),
     )
 
 
@@ -399,10 +400,12 @@ def _list_virtual_products_tool() -> Dict[str, Any]:
         (
             "List every virtual product currently registered (via "
             "create_virtual_product or the %%vp cell magic), as full "
-            "`//`-joined product-tree paths."
+            "`//`-joined product-tree paths. `contains` keeps the paths with "
+            "that text in them, in any case."
         ),
-        _NO_ARGS,
-        lambda _: _json_content(list_virtual_products()),
+        {"type": "object", "properties": {"contains": {"type": "string"}}, "required": []},
+        lambda p: _json_content([path for path in list_virtual_products()
+                                 if str(p.get("contains") or "").lower() in path.lower()]),
     )
 
 
@@ -1084,8 +1087,9 @@ def _describe_panel_tool(main_window) -> Dict[str, Any]:
         "sciqlop_describe_panel",
         (
             "Structured layout of a plot panel: every subplot with its 0-based "
-            "index, type and axis state, and every graph inside it with its "
-            "index, legend name, product path, busy/n_points/last_error data "
+            "index, type and axis state (y2_axis is the right one: a spectrogram's "
+            "energies), and every graph inside it with its "
+            "index, legend name, axis, product path, busy/n_points/last_error data "
             "status. Call it after each change to a panel to confirm the "
             "result instead of guessing indices, and after waiting for data "
             "to check last_error/n_points before assuming a plot has data."
@@ -1206,9 +1210,9 @@ def _move_plot_tool(main_window) -> Dict[str, Any]:
 
 def _create_panel_tool(main_window) -> Dict[str, Any]:
     @on_main_thread
-    def _create() -> Dict[str, Any]:
-        from SciQLop.user_api.plot import create_plot_panel
-        panel = create_plot_panel()
+    def _create(p: Dict[str, Any]) -> Dict[str, Any]:
+        from SciQLop.user_api.plot import PlotPanel
+        panel = PlotPanel(main_window.new_plot_panel(name=p.get("name") or None))
         tr = context._time_range_dict(panel) if panel is not None else None
         body = f"created panel `{panel.name}`"
         if tr:
@@ -1218,14 +1222,14 @@ def _create_panel_tool(main_window) -> Dict[str, Any]:
     return _text_tool(
         "sciqlop_create_panel",
         (
-            "Create a new empty plot panel and return its name. Use the returned "
+            "Create a new empty plot panel, called `name` if given, and return its name. Use the returned "
             "name with `sciqlop_exec_python` (e.g. "
             "`plot_panel('Panel3').plot_product(...)`), `sciqlop_set_time_range`, "
             "`sciqlop_screenshot_panel` and `sciqlop_wait_for_plot_data` to target "
             "that specific panel instead of relying on which one is active."
         ),
-        {"type": "object", "properties": {}, "required": []},
-        lambda _: _create(),
+        {"type": "object", "properties": {"name": {"type": "string"}}, "required": []},
+        _create,
         gated=True,
     )
 
@@ -1245,7 +1249,7 @@ def _build_panel_tool(main_window) -> Dict[str, Any]:
             return _error_content(
                 "unknown product path(s), nothing was created: " + ", ".join(unknown))
         template = build_panel.template_from_spec(spec)
-        panel_impl = main_window.new_plot_panel()
+        panel_impl = main_window.new_plot_panel(name=spec.name or None)
         try:
             template.apply(panel_impl)
         except Exception as e:
@@ -1258,10 +1262,11 @@ def _build_panel_tool(main_window) -> Dict[str, Any]:
         "sciqlop_build_panel",
         (
             "Build a whole new plot panel from a declarative spec in one call: "
-            "{time_range: {start, stop} (optional, ISO 8601), plots: "
+            "{name (optional), time_range: {start, stop} (optional, ISO 8601), plots: "
             "[{products: ['a//b//c', ...], y_log: bool (optional)}, ...]} — one "
             "entry per subplot top to bottom; several products in one entry "
-            "overlay on that subplot. Validates every product path against the "
+            "overlay on that subplot. Leave y_log out to keep each product's own "
+            "scale. Validates every product path against the "
             "products tree before creating anything: an unknown path aborts "
             "with no panel created. Always creates a NEW panel and only makes "
             "TimeSeries subplots; use the incremental tools (sciqlop_plot_product, "
@@ -1271,6 +1276,7 @@ def _build_panel_tool(main_window) -> Dict[str, Any]:
         {
             "type": "object",
             "properties": {
+                "name": {"type": "string"},
                 "time_range": {
                     "type": "object",
                     "properties": {

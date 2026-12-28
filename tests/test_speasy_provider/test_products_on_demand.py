@@ -178,7 +178,7 @@ class _Window:
         qtbot.addWidget(self.panel)
         self.panels, self.shown = [], []
 
-    def new_plot_panel(self):
+    def new_plot_panel(self, name=None):
         self.panels.append(self.panel)
         return self.panel
 

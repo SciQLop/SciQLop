@@ -4,6 +4,7 @@
 
 ### Catalogs: Shared Catalogs (cocat-rs) replaces the tscat catalogues
 
+- Catalogs (cocat-rs): when you are signed out, the first line of the catalogue pane says so. Double-click it to sign in.
 - Catalogs (cocat-rs): the default CoCat server is now `https://sciqlop.lpp.polytechnique.fr/cocat/`, which runs cocat-rs. A saved `/cocat-dev/` address keeps working: it stays as another name for the same server.
 - **The old catalogue plugins are removed**: "Tscat Catalogs" ("My Catalogs") and the old Python "Collaborative Catalogs" ("Shared"). If you need the tscat catalogues plugin itself, keep an older SciQLop. Their entries disappear from Settings › Plugins, and `tscat_gui` is no longer a dependency.
 - The cocat-rs catalogue plugin, "Catalogs (cocat-rs)" in the catalog tree, ships with SciQLop and is on by default. If you had installed it from the Plugin Store, SciQLop now loads its own copy, and the separately installed package is ignored (it can be removed from the workspace).
@@ -141,6 +142,8 @@
 
 ### Agent chat
 
+- Agents find products by words (`sciqlop_products_tree` with `search`) and virtual products by a part of their path, name the panels they make, and are told which axis each curve is drawn on, which product each fetched variable comes from, and why there is no active panel.
+- Agents: a spectrogram in a panel built by an agent keeps its logarithmic colours. A transform has the last time asked, as an ephemeris does.
 - Fixed: the pictures an agent looks at or makes, such as a screenshot of a plot, show in the chat while it works. With Vibe they never showed. With Claude they showed only once the conversation was loaded again (Claude plugin 0.2.9).
 - Agents: cancelling a background job stops the program it runs, not only the shell around it, and the job is then "cancelled" instead of "running" for ever.
 - Agents: `sciqlop_show_figure` returns the figure of the last cell the agent ran. The kernel closes figures when a cell ends, so it never found one.
@@ -212,6 +215,9 @@
 
 ### Plotting
 
+- A panel opened from a template has the name of the template. It was called `Panel3`.
+- A template that doesn't say whether an axis is logarithmic leaves it as the product has it. It made the colours of a spectrogram linear.
+- The debug report of a virtual product that returns a spectrogram describes its values. It described its energies or frequencies.
 - Properties lists only the panels that are open in SciQLop. A plot that a plugin draws in a window of its own, such as MSA's fit inspector, showed there as a "Panel" that could not be found.
 - `panel.time_range` warns when it asks for more than the panel's zoom limit (1 day by default), and says how to lift it. Before, asking for a month silently showed a day.
 - `panel.remove_plot(index)` removes a projection plot too. It raised `RuntimeError`.

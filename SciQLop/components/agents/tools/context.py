@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from SciQLop.components.plotting.panel_template import PanelTemplate
+from SciQLop.components.plotting.panel_template import PanelTemplate, _graph_axis_name
 from SciQLop.core.graph_context import last_error_of as _last_error_of
 from SciQLop.user_api.gui import get_main_window
 from SciQLop.user_api.plot import plot_panel as _plot_panel_by_name, PlotPanel
@@ -72,7 +72,12 @@ def _graph_n_points(graph) -> Optional[int]:
     return len(data[0])
 
 
-def _graph_entry(index: int, graph) -> Dict[str, Any]:
+def _axis_name(plot_impl, graph) -> str:
+    """"y2" is the right axis: a spectrogram's energies or frequencies."""
+    return _safe(lambda: _graph_axis_name(plot_impl, graph), "y")
+
+
+def _graph_entry(index: int, graph, plot_impl) -> Dict[str, Any]:
     return {
         "index": index,
         "name": _safe(graph.objectName, ""),
@@ -81,6 +86,7 @@ def _graph_entry(index: int, graph) -> Dict[str, Any]:
         "busy": bool(_safe(lambda: graph.property("busy"), False)),
         "n_points": _graph_n_points(graph),
         "last_error": _safe(lambda: _last_error_of(graph)),
+        "y_axis": _axis_name(plot_impl, graph),
     }
 
 
@@ -100,10 +106,14 @@ def _plot_entry(index: int, plot) -> Dict[str, Any]:
     entry = {
         "index": index,
         "type": _safe(lambda: plot.plot_type.name, "unknown"),
-        "graphs": [_graph_entry(i, g) for i, g in enumerate(plottables or [])],
+        "graphs": [_graph_entry(i, g, impl) for i, g in enumerate(plottables or [])],
     }
     if impl is not None:
-        entry["y_axis"] = _axis_dict(_safe(impl.y_axis))
+        used = {graph["y_axis"] for graph in entry["graphs"]} or {"y"}
+        if "y" in used:
+            entry["y_axis"] = _axis_dict(_safe(impl.y_axis))
+        if "y2" in used:
+            entry["y2_axis"] = _axis_dict(_safe(impl.y2_axis))
         if any(_is_colormap(g) for g in plottables or []):
             entry["z_axis"] = _axis_dict(_safe(impl.z_axis))
     return entry
@@ -156,6 +166,16 @@ def list_panels(_main_window) -> List[Dict[str, Any]]:
             continue
         out.append({"name": name, "time_range": _time_range_dict(p)})
     return out
+
+
+def active_panel_answer(main_window) -> Dict[str, Any]:
+    """The active panel, or why there is none."""
+    snapshot = active_panel_snapshot(main_window)
+    if snapshot is not None:
+        return snapshot
+    names = _panel_names()
+    why = "several panels are open and none was used last: name the one you mean" if names else "no panel is open"
+    return {"active_panel": None, "why": why, "open_panels": names}
 
 
 def active_panel_snapshot(main_window) -> Dict[str, Any] | None:

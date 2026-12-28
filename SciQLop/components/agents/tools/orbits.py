@@ -127,7 +127,8 @@ def fetch_transform(from_frame: Optional[str], to_frame: Optional[str], start, s
         return blocked
     from_frame, to_frame = from_frame or DEFAULT_FROM_FRAME, to_frame or DEFAULT_TO_FRAME
     try:
-        var = frames.transform_matrices(from_frame, to_frame, _to_epoch(start), _to_epoch(stop),
+        # Speasy leaves the stop out, an ephemeris has it: one more second, the finest sampling, keeps it.
+        var = frames.transform_matrices(from_frame, to_frame, _to_epoch(start), _to_epoch(stop) + 1,
                                         sampling or DEFAULT_SAMPLING_S)
     except frames.FrameError as e:
         return {"content": [{"type": "text", "text": str(e)}]}

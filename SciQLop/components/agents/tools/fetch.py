@@ -71,12 +71,12 @@ def _var_line(short: str, var) -> str:
     return f"- `{short}` [{unit}] shape {tuple(getattr(var, 'shape', ()))}{_stats(var)}"
 
 
-def _summary(name: str, mapping: Dict[str, Any], cadence, failures: List[str]) -> str:
+def _summary(name: str, mapping: Dict[str, Any], cadence, failures: List[str], products: Dict[str, str]) -> str:
     lines = [f"fetched into `{name}` — {len(mapping)} variable(s)"]
     if cadence:
         lines[0] += f", grid {cadence}"
     for short, var in mapping.items():
-        lines.append(_var_line(short, var))
+        lines.append(f"{_var_line(short, var)}, from `{products[short]}`")
     for f in failures:
         lines.append(f"- ⚠️ {f}")
     if mapping:
@@ -133,6 +133,7 @@ def fetch_products(products, start, stop, name, shell_ns, *, cadence, overwrite,
                         np.timedelta64(int(dt * 1e9), "ns"))
 
     mapping: Dict[str, Any] = {}
+    product_of: Dict[str, str] = {}
     failures: List[str] = []
     for pid in products:
         try:
@@ -147,11 +148,12 @@ def fetch_products(products, start, stop, name, shell_ns, *, cadence, overwrite,
             failures.append(f"{pid}: {type(e).__name__}: {e}")
             continue
         for var in processed:
-            mapping[_unique_key(mapping, str(getattr(var, "name", pid)))] = var
+            key = _unique_key(mapping, str(getattr(var, "name", pid)))
+            mapping[key], product_of[key] = var, pid
 
     if mapping:
         shell_ns[name] = mapping
-    content = [{"type": "text", "text": _summary(name, mapping, cadence, failures)}]
+    content = [{"type": "text", "text": _summary(name, mapping, cadence, failures, product_of)}]
     if mapping and preview:
         png = render_preview(mapping)
         content.append({"type": "image",

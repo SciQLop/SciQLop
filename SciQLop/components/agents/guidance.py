@@ -67,7 +67,8 @@ existing panel, or when you need a non-TimeSeries plot type.
 Follow this order every time; skipping a step produces empty plots or targets
 the wrong panel.
 
-1. `sciqlop_products_tree('')` — drill down to the parameter's full `//`-joined
+1. `sciqlop_products_tree(search='ace magnetic field')` finds products by words;
+   `sciqlop_products_tree('')` — drill down to the parameter's full `//`-joined
    path. This is the tree `plot_product` resolves against. Use it, not
    `sciqlop_speasy_inventory`, whose `spz_uid` paths are only valid when you
    call `speasy.get_data` yourself.

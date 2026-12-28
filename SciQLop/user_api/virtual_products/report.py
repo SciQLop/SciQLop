@@ -43,6 +43,8 @@ def describe(value: Any) -> str:
     if isinstance(value, SpeasyVariable):
         return _describe_variable(value)
     if isinstance(value, (tuple, list)) and len(value) >= 2 and hasattr(value[1], "shape"):
+        if len(value) == 3 and hasattr(value[2], "shape"):
+            return _describe_spectrogram(*map(np.asarray, value))
         return _describe_pair(np.asarray(value[0]), np.asarray(value[1]))
     return f"{type(value).__name__} {repr(value)[:80]}"
 
@@ -56,6 +58,11 @@ def _describe_variable(v: SpeasyVariable) -> str:
 
 def _describe_pair(x: np.ndarray, y: np.ndarray) -> str:
     return f"(x, values) {y.shape}, {_value_summary(y)}{_time_span(x)}"
+
+
+def _describe_spectrogram(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> str:
+    channels = f"{y.shape[-1]} channels" if y.ndim else "no channels"
+    return f"(x, y, values) {z.shape}, {channels}, {_value_summary(z)}{_time_span(x)}"
 
 
 def _value_summary(values: np.ndarray) -> str:

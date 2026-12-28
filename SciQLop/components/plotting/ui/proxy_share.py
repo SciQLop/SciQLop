@@ -67,9 +67,9 @@ def _plot_config(plot: PlotModel) -> Optional[dict]:
     if not products:
         return None
     has_colormap = any(p.is_colormap for p in plot.products)
-    config = {"products": products, "y_axis": {"log": _proxy_value_axis(plot, has_colormap).log}}
+    config = {"products": products, "y_axis": {"log": bool(_proxy_value_axis(plot, has_colormap).log)}}
     if has_colormap:
-        config["log_z"] = plot.z_axis.log
+        config["log_z"] = plot.z_axis.log is not False  # not said: a spectrogram has log colours
     return config
 
 

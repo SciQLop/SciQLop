@@ -17,7 +17,7 @@ from SciQLop.components.plotting.panel_template import (
 
 class _BuildPlotSpec(BaseModel):
     products: List[str]
-    y_log: bool = False
+    y_log: Optional[bool] = None  # None: as the product has it
 
     @field_validator("products")
     @classmethod
@@ -28,6 +28,7 @@ class _BuildPlotSpec(BaseModel):
 
 
 class BuildPanelSpec(BaseModel):
+    name: Optional[str] = None
     time_range: Optional[TimeRangeModel] = None
     plots: List[_BuildPlotSpec]
 
@@ -66,6 +67,7 @@ def template_from_spec(spec: BuildPanelSpec) -> PanelTemplate:
             PlotModel(
                 products=[ProductModel(path=path) for path in plot.products],
                 y_axis=AxisModel(log=plot.y_log),
+                y2_axis=AxisModel(log=plot.y_log),  # a spectrogram's energies
             )
             for plot in spec.plots
         ],

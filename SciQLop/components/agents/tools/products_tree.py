@@ -26,6 +26,24 @@ def render(path: str) -> str:
     return _render_folder(parts, node, ProductsModelNodeType)
 
 
+_MAX_FOUND = 30
+
+
+def search(words: str) -> str:
+    from PySide6.QtCore import QEventLoop
+    from SciQLopPlots import ProductsFlatFilterModel, ProductsModel
+    from SciQLop.components import smart_search
+    from SciQLop.components.products.search import matching_paths
+
+    paths = matching_paths(ProductsFlatFilterModel(ProductsModel.instance()), words, _MAX_FOUND,
+                           smart_scores=smart_search.query("products", words),  # empty when it is off
+                           flags=QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+    if not paths:
+        return f"no product matches `{words}`"
+    lines = [f"# Products matching `{words}`, best first (at most {_MAX_FOUND})", ""]
+    return "\n".join(lines + [f"- 📊 `{'//'.join(path[1:])}`" for path in paths])  # path[0] is the root
+
+
 def _split_path(path: str) -> List[str]:
     path = (path or "").strip().strip("/")
     if not path:

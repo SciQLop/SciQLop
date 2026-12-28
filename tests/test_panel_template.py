@@ -47,8 +47,8 @@ class TestPydanticModels:
         assert t.version == 3
         assert t.description == ""
         assert t.intervals == []
-        assert t.plots[0].y_axis.log is False
-        assert t.plots[0].z_axis.log is False
+        assert t.plots[0].y_axis.log is None
+        assert t.plots[0].z_axis.log is None
 
     def test_intervals(self):
         t = _minimal_template(intervals=[

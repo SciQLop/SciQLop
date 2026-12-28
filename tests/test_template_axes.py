@@ -96,7 +96,7 @@ def test_a_proxy_link_carries_the_energy_axis_scale(plot_panel):
 def test_a_proxy_spectrogram_plot_loads_its_scale_on_the_energy_axis():
     from SciQLop.components.plotting.ui.proxy_share import _plot_model
     plot = _plot_model({"products": [], "y_axis": {"log": True}, "log_z": True}, {})
-    assert plot.y2_axis.log is True and plot.y_axis.log is False
+    assert plot.y2_axis.log is True and not plot.y_axis.log
 
 
 def test_a_template_saved_before_right_axes_were_kept_still_loads():

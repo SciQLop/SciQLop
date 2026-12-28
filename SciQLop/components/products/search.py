@@ -20,6 +20,20 @@ def is_searchable(text: str) -> bool:
     return len(text.strip()) >= _MIN_QUERY_LENGTH
 
 
+def rank_by_smart_search(model: ProductsFlatFilterModel, scores: dict) -> None:
+    # Override, not the default Max: blending smart_search with the
+    # native fuzzy scorer lets a leaf that's merely the corpus's best
+    # NATIVE match (e.g. a coincidental literal-phrase match) tie at the
+    # same normalized ceiling as smart_search's genuinely best match --
+    # and since the underlying sort isn't stable, the relevant match can
+    # end up buried behind an unrelated one. Once smart_search has an
+    # opinion, it should be the sole authority.
+    model.set_signal_enabled("smart_search", True)
+    model.set_score_merge_strategy(ScoreMergeStrategy.Override)
+    model.set_override_signal("smart_search")
+    model.set_external_scores("smart_search", scores)
+
+
 class ProductSearch(QObject):
     found = Signal(list)  # paths, best first; again when smart search has its say
     _smart_search_scores_ready = Signal(int, dict)
@@ -102,18 +116,7 @@ class ProductSearch(QObject):
             return
         if request_id < self._latest_smart_search_request_id:
             return  # superseded (e.g. query cleared) while in flight
-        # Override, not the default Max: blending smart_search with the
-        # native fuzzy scorer lets a leaf that's merely the corpus's best
-        # NATIVE match (e.g. a coincidental literal-phrase match) tie at the
-        # same normalized ceiling as smart_search's genuinely best match --
-        # and since the underlying sort isn't stable, the relevant match can
-        # end up buried behind an unrelated one. Once smart_search has an
-        # opinion, it should be the sole authority.
-        model = self._ensure_filter_model()
-        model.set_signal_enabled("smart_search", True)
-        model.set_score_merge_strategy(ScoreMergeStrategy.Override)
-        model.set_override_signal("smart_search")
-        model.set_external_scores("smart_search", scores)
+        rank_by_smart_search(self._ensure_filter_model(), scores)
 
     def _on_filter_ready(self) -> None:
         if self._filter_model is None or not self._text:
@@ -131,9 +134,11 @@ def wait_for_results(flat, flags=QEventLoop.ProcessEventsFlag.AllEvents) -> None
         time.sleep(0.001)
 
 
-def matching_paths(flat, query: str, max_results: int, **kwargs) -> list[list[str]]:
+def matching_paths(flat, query: str, max_results: int, smart_scores: dict | None = None, **kwargs) -> list[list[str]]:
     """Paths of the products matching *query* (search bar syntax), best first. Main thread only."""
     flat.set_query(QueryParser.parse(query))
+    if smart_scores:
+        rank_by_smart_search(flat, smart_scores)
     wait_for_results(flat, **kwargs)
     count = min(flat.rowCount(), max_results)
     if count == 0:

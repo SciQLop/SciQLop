@@ -68,7 +68,7 @@ class ProductModel(BaseModel):
 
 
 class AxisModel(BaseModel):
-    log: bool = False
+    log: bool | None = None  # None: not said, the axis keeps the scale its product gives it
     range: tuple[float, float] | None = None
 
 
@@ -92,7 +92,8 @@ class IntervalModel(BaseModel):
 def _restore_axis(axis, model: Optional[AxisModel]) -> None:
     if model is None:
         return
-    axis.set_log(model.log)
+    if model.log is not None:
+        axis.set_log(model.log)
     if model.range is not None:
         axis.set_range(*model.range)
 
@@ -290,7 +291,7 @@ class PanelTemplate(BaseModel):
             panel.setProperty(DESCRIPTION_PROPERTY, self.description)
             return panel
         products_on_demand.wait(self.product_paths())
-        panel = main_window.new_plot_panel()
+        panel = main_window.new_plot_panel(name=self.name or None)
         impl = panel._impl if hasattr(panel, '_impl') else panel
         self.apply(impl)
         if self._not_found:
