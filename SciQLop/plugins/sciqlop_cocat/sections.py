@@ -9,6 +9,7 @@ from SciQLop.components.catalogs.backend.provider import Placement, Section
 
 from .public import PUBLIC
 
+SIGNED_OUT_NOTE = "Signed out: double-click to sign in"
 SIGN_IN_NOTE = "Sign in to see shared projects"
 # Short: the tree column is narrow. The tooltip and the right-click menu say the rest.
 NOTHING_SHARED_NOTE = "Nothing shared yet"
@@ -60,12 +61,19 @@ class Placing:
         if section == Section.SHARED:
             return self._shared_note()
         if section == Section.MINE:
-            return self._connection_note() or self._my_catalogues_note()
+            return self._connection_note() or self._my_catalogues_note() or (SIGNED_OUT_NOTE if self._signed_out() else None)
         return None
+
+    def open_section_note(self, section: Section) -> None:
+        if self.section_note(section) in (SIGNED_OUT_NOTE, SIGN_IN_NOTE):
+            self.start_sign_in()
+
+    def _signed_out(self) -> bool:
+        return self._session is not None and not self._session.signed_in
 
     def _shared_note(self) -> str | None:
         """Without it, an empty Shared section is hidden, and the guides send people there."""
-        if self._session is not None and not self._session.signed_in:
+        if self._signed_out():
             return SIGN_IN_NOTE
         if self._connected and not any(self.placement(r).section == Section.SHARED for r in self._room_infos
                                        if r not in self._public_ids):

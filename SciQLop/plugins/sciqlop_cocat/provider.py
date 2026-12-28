@@ -412,6 +412,9 @@ class CocatRsProvider(Discussing, Placing, Opening, Rereading, Searching, Showin
 
     # ---- server connection ----
 
+    def start_sign_in(self) -> None:
+        asyncio.ensure_future(self.sign_in())
+
     async def sign_in(self) -> bool:
         """Signs in through the browser, then connects."""
         try:
@@ -1016,7 +1019,7 @@ class CocatRsProvider(Discussing, Placing, Opening, Rereading, Searching, Showin
         elif self._session is not None and self._session.signed_in:
             actions = [self._connection_action(), sign_out]
         else:
-            actions = [action("Sign in…", lambda _: asyncio.ensure_future(self.sign_in()))]
+            actions = [action("Sign in…", lambda _: self.start_sign_in())]
         if self._session is not None:
             actions.append(action("Open CoCat in browser",
                                           lambda _: open_url(self._app_url())))

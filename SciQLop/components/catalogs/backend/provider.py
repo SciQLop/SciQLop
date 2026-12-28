@@ -400,6 +400,9 @@ class CatalogProvider(QObject):
         ``status_changed``."""
         return None
 
+    def open_section_note(self, section: Section) -> None:
+        """The person double-clicked the line of :meth:`section_note`: do what it says, if it says something to do."""
+
     def can_move_catalog(self, catalog: Catalog, path: list[str]) -> bool:
         """Whether :meth:`move_catalog` can take *catalog* to *path*; otherwise a drop copies it."""
         return Capability.MOVE_CATALOG in self.capabilities(catalog)

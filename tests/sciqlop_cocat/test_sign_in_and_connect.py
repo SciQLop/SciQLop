@@ -187,6 +187,22 @@ def test_the_sign_in_note_has_the_sign_in_menu(make_provider, qtbot):
     assert "Sign in…" in _menu_on_note(view, p, SIGN_IN_NOTE)
 
 
+def test_a_double_click_on_the_signed_out_note_signs_in(make_provider, qtbot, monkeypatch):
+    from SciQLop.components.catalogs.ui.catalog_browser import CatalogBrowser
+    from SciQLop.components.catalogs.ui.catalog_tree import _Kind
+    p = make_provider(FakeSession(signed_in=False, rooms=ROOMS))
+    asked = []
+    monkeypatch.setattr(p, "start_sign_in", lambda: asked.append(True))
+    view = CatalogBrowser()
+    qtbot.addWidget(view)
+    run(p.show_signed_out())
+    model = view._tree_model
+    notes = [n for section in model._root.children for n in section.children if n.kind == _Kind.NOTE and n.provider is p]
+    for note in notes:
+        view._on_tree_double_clicked(view._proxy_model.mapFromSource(model.createIndex(note.row(), 0, note)))
+    assert len(notes) == 2 and len(asked) == 2
+
+
 def test_the_nothing_shared_note_offers_a_new_project(make_provider, qtbot):
     from SciQLop.components.catalogs.ui.catalog_browser import CatalogBrowser
     from SciQLop.plugins.sciqlop_cocat.sections import NOTHING_SHARED_NOTE

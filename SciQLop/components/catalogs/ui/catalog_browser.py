@@ -532,7 +532,9 @@ class CatalogBrowser(QWidget):
     def _on_tree_double_clicked(self, proxy_index: QModelIndex) -> None:
         source_index = self._proxy_model.mapToSource(proxy_index)
         node = self._tree_model.node_from_index(source_index)
-        if node.is_placeholder or (node.catalog is not None and
+        if self._tree_model.is_note(node):
+            node.provider.open_section_note(node.section)
+        elif node.is_placeholder or (node.catalog is not None and
                 self._tree_model.flags(source_index) & Qt.ItemFlag.ItemIsEditable):
             self._catalog_tree.edit(proxy_index)
 

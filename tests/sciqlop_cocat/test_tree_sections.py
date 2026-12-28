@@ -102,7 +102,8 @@ def test_the_tree_shows_the_sections(make, opened):
 def test_signed_out_shared_says_why_it_is_empty(make):
     p, _ = signed_out(make)
     assert p.section_note(Section.SHARED) == "Sign in to see shared projects"
-    assert p.section_note(Section.MINE) is None
+    assert p.section_note(Section.MINE) == "Signed out: double-click to sign in"  # the first line of the pane
+    assert signed_in(make).section_note(Section.MINE) is None
     assert signed_in(make).section_note(Section.SHARED) is None
 
 
@@ -111,7 +112,7 @@ def test_my_catalogues_open_in_another_window_says_so(make):
     second, _ = signed_out(make)
     note = second.section_note(Section.MINE)
     assert "another SciQLop window" in note and "Open here" in note
-    assert first.section_note(Section.MINE) is None
+    assert first.section_note(Section.MINE) == "Signed out: double-click to sign in"
 
 
 def test_a_catalogue_moves_inside_its_project_and_is_copied_to_another(make):
