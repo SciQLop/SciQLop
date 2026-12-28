@@ -556,9 +556,10 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
         self.properties_panel.setWindowIcon(theme_adapted_icon("plot_properties"))
         self.add_side_pan(self.properties_panel)
         from SciQLop.components.plotting.ui.graph_context_inspector import (
-            install_inspector_tree_tooltips,
+            install_inspector_tree_tooltips, list_open_panels_only,
         )
         install_inspector_tree_tooltips(self.properties_panel)
+        list_open_panels_only(self.properties_panel, self.panels, self.panels_list_changed)
 
 
     def _setup_toolbar(self):

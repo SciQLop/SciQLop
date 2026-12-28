@@ -212,6 +212,7 @@
 
 ### Plotting
 
+- Properties lists only the panels that are open in SciQLop. A plot that a plugin draws in a window of its own, such as MSA's fit inspector, showed there as a "Panel" that could not be found.
 - `panel.time_range` warns when it asks for more than the panel's zoom limit (1 day by default), and says how to lift it. Before, asking for a month silently showed a day.
 - `panel.remove_plot(index)` removes a projection plot too. It raised `RuntimeError`.
 - Saving a template of a panel with a projection made from Python no longer fails: that plot is left out, with a warning in the log.
