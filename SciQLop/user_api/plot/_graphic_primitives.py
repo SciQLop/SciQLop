@@ -168,8 +168,10 @@ class Ellipse(_PlotItem):
 
         impl = plot._get_impl_or_raise()
         self._impl: _SciQLopEllipseItem = _SciQLopEllipseItem(
-            impl, bounding_box, False,
-            _coordinate_system_to_sqp(coordinate_system), tool_tip)
+            impl, bounding_box, False, _coordinate_system_to_sqp(coordinate_system))
+        # Not in the constructor: with a tooltip there, Shiboken reads (False, coordinates, tooltip)
+        # as (line_color, line_width, fill_color) and the box is taken as pixels.
+        self._impl.set_tool_tip(tool_tip)
 
         self.line_color = line_color if line_color is not None else _default_foreground(impl)
         if line_width is not None:

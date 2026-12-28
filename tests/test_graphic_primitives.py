@@ -65,6 +65,23 @@ def test_ellipse(any_plot):
     assert item.position == (2.0, 2.0)  # position == bounding-box center
 
 
+@pytest.mark.parametrize("tool_tip", ["", "a dip"])
+def test_an_ellipse_in_data_coordinates_is_drawn(direct_plot, plot_panel, tmp_path, tool_tip):
+    from PySide6.QtGui import QColor, QImage
+    from SciQLop.user_api import TimeRange
+    from SciQLop.user_api.plot import Ellipse
+
+    plot_panel.time_range = TimeRange(0.0, 100.0)
+    direct_plot.set_y_range(-1.0, 1.0)
+    item = Ellipse(direct_plot, 20.0, -0.5, 40.0, 1.0, fill_color="#ff00ff", tool_tip=tool_tip)
+    assert item._impl.tool_tip() == tool_tip
+    plot_panel.save(str(tmp_path / "ellipse.png"), width=600, height=400)
+
+    image = QImage(str(tmp_path / "ellipse.png"))
+    colors = {image.pixelColor(x, y).name() for x in range(0, 600, 5) for y in range(0, 400, 5)}
+    assert QColor("#ff00ff").name() in colors
+
+
 def test_curved_line(any_plot):
     from SciQLop.user_api.plot import CurvedLine
 

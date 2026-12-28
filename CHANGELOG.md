@@ -126,6 +126,7 @@
 - Edit mode on a panel with no catalog that accepts events is no longer a dead end. The "Add to:" box stays, greyed out, reading "No editable catalog on this panel", and a "New catalog…" button creates one, shows it on the panel and selects it, so Shift+click works right after.
 - The catalogs tutorial has two new sections: downloading data for each event with Speasy (`spz.get_data(product, catalog)`), and computing a quantity per event (mean field strength and magnetic shear) that is stored back in the catalog as columns.
 - The tutorials and the MMS examples were run cell by cell in SciQLop and corrected. The MMS dayside example compared a velocity in GSE with a magnetic field in GSM; the data manipulation tutorial called eV/m³ an SI pressure, and its plot of fill values showed none; the MMS demo's filter assumed the wrong sampling rate; exported pictures could be saved before the data arrived.
+- The tutorials are rewritten in plainer words, follow one order from the first plot to long scripts, and cover more: four new ones on styling plots, interval timelines, orbits and planetary scenes, and scripts and long jobs. The GUI tour has new pictures. They also say what surprises people: times are UTC, a long range loads one day at a time, products made in a notebook are gone when SciQLop closes, and where to look when a layer draws nothing.
 - The catalog functions `save`, `create`, `add_events` and `remove_events` say in their documentation that the change stays in memory until `catalogs.persist(path)`. The README example and the catalogs tutorial now show `persist`.
 - The start date box of a panel applies a typed date when you press Enter or leave the box. Each digit used to move the panel and start a download. The box now shows "UTC", and the flash that points at it on a new panel uses the theme's highlight colour, not red.
 - A settings file with a value that cannot be read keeps its other values: only the bad ones go back to their defaults. The original file is kept next to it with a `.bad` extension, and SciQLop says once at start which settings were reset. The whole file used to be replaced by defaults, silently.
@@ -215,6 +216,7 @@
 
 ### Plotting
 
+- `Ellipse` draws in data coordinates again. The box was read as pixels, far outside the plot, so nothing showed; only ellipses placed with `CoordinateSystem.Pixel` did.
 - A panel opened from a template has the name of the template. It was called `Panel3`.
 - A template that doesn't say whether an axis is logarithmic leaves it as the product has it. It made the colours of a spectrogram linear.
 - The debug report of a virtual product that returns a spectrogram describes its values. It described its energies or frequencies.
