@@ -231,6 +231,39 @@ def test_reduce_from_the_right_click_menu_turns_it_into_a_line(qtbot, dropped_di
     assert json.loads(graph.property("sqp_reduce"))[-1] == {"op": "integrate", "axis": "energy"}
 
 
+
+def _reduce_to(plot, mode):
+    from SciQLop.components.plotting.ui.reduce_editor import open_reduce_editor, reducible_graphs
+    [(graph, axes)] = reducible_graphs(plot)
+    window = open_reduce_editor(plot, graph, axes)
+    [energy] = _editor_in(window).rows
+    energy.mode.setCurrentIndex(energy.mode.findData(mode))
+    _apply(window)
+
+
+def test_a_summed_spectrogram_leaves_no_energy_axis_behind(qtbot, main_window):
+    from SciQLop.components.plotting.backend.data_provider import reduced
+    from SciQLop.components.plotting.ui.reduce_editor import reducible_graphs
+    from SciQLop.components.plotting.ui.time_sync_panel import plot_product
+    from SciQLop.core import TimeRange
+    from SciQLop.user_api.virtual_products import VirtualProductType, create_virtual_product
+    angles = [{"op": "mean", "axis": "theta"}, {"op": "mean", "axis": "phi"}]
+    create_virtual_product("reduce_editor/spectrogram",
+                           lambda start, stop: reduced(distribution(start, stop), angles, "spectrogram"),
+                           VirtualProductType.Spectrogram, labels=["flux"])
+    panel = main_window.new_plot_panel()
+    panel.time_range = TimeRange(1744416000.0, 1744419600.0)
+    plot_product(panel, ["reduce_editor", "spectrogram"])
+    [plot] = panel.plots()
+    for mode, spectrogram in (("sum", False), ("keep", True), ("mean", False)):
+        qtbot.waitUntil(lambda: bool(reducible_graphs(plot)), timeout=5000)
+        _reduce_to(plot, mode)
+        qtbot.waitUntil(lambda: ["ColorMap" in type(g).__name__ for g in _product_graphs(panel)] == [spectrogram],
+                        timeout=5000)
+        assert (plot.y_axis().visible(), plot.y2_axis().visible()) == (not spectrogram, spectrogram)
+    panel.close()
+
+
 def test_the_curve_s_context_says_how_it_is_reduced(qtbot, dropped_distribution):
     from SciQLop.core.graph_context import context_of
     _apply(_reduce_windows()[0])

@@ -179,6 +179,14 @@ class ReduceEditor(QWidget):
         self._apply(operations(self._axes, choices) + show_as_operations(show_as), kept(choices) == 1)
 
 
+def _hide_unused_right_axis(plot) -> None:
+    """A removed colour map leaves its energy axis on the right of the plot; a new one shows it again."""
+    from SciQLop.components.plotting.panel_introspection import plot_graphs
+    right = plot.y2_axis()
+    if not any(g.y_axis() is right for g in plot_graphs(plot)):
+        right.set_visible(False)
+
+
 def replot_reduced(plot, graph, ops: list, spectrogram: bool):
     """Replaces ``graph`` by the same product reduced with ``ops``: a colour map and a line are different graphs."""
     from SciQLop.components.plotting.ui.time_sync_panel import plot_product
@@ -187,6 +195,7 @@ def replot_reduced(plot, graph, ops: list, spectrogram: bool):
     inputs = dict(ctx.knobs) if ctx is not None and ctx.knobs else None
     time_offset = float(graph.property("sqp_time_offset") or 0.0)
     plot.remove(graph)
+    _hide_unused_right_axis(plot)
     return plot_product(plot, path.split("//"), reduce=ops, spectrogram=spectrogram, product_inputs=inputs,
                         time_offset=time_offset)
 
