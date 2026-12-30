@@ -55,14 +55,13 @@ class SciQLopApp(QApplication):
         self.setApplicationName("SciQLop")
         sciqlop_logging.setup(capture_stdout=False)
         from SciQLop.components.profiling import hang_dump, sampler, watchdog
-        self._watchdog = None
-        self._watchdog_timer = None
+        self._watchdog = watchdog.Watchdog()
+        self._watchdog_timer = watchdog.start_qt_heartbeat(self._watchdog)
+        # Once events are handled: before that, no beat is no news.
+        QtCore.QTimer.singleShot(0, self, self._watchdog.start)
         if sciqlop_logging.is_debug_mode():
             hang_dump.install_signal_dump()
             sampler.maybe_start_from_settings()
-            self._watchdog = watchdog.Watchdog()
-            self._watchdog.start()
-            self._watchdog_timer = watchdog.start_qt_heartbeat(self._watchdog)
         from SciQLop.core.ui import ComboFitStyle
         self._combo_fit_style = ComboFitStyle()  # held so its Python polish override stays alive
         self.setStyle(self._combo_fit_style)

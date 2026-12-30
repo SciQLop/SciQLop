@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import threading
 import time
 
@@ -135,3 +138,17 @@ def test_watchdog_detects_a_blocked_qt_event_loop(qtbot, tmp_path, monkeypatch):
     finally:
         wd.stop()
         timer.stop()
+
+
+def test_the_watchdog_runs_in_an_ordinary_session(tmp_path):
+    """A frozen window left no trace on a user's computer: it only ran in debug mode."""
+    code = ("from SciQLop.components.sciqlop_logging import is_debug_mode\n"
+            "from SciQLop.core.sciqlop_application import SciQLopApp\n"
+            "app = SciQLopApp([])\n"
+            "app.processEvents()\n"
+            "print('debug', is_debug_mode(), 'watched', app._watchdog.running)\n")
+    env = {k: v for k, v in os.environ.items() if "DEBUG" not in k}
+    env |= {"QT_QPA_PLATFORM": "offscreen", "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path),
+            "XDG_DATA_HOME": str(tmp_path), "XDG_CACHE_HOME": str(tmp_path)}
+    child = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+    assert "debug False watched True" in child.stdout, child.stderr[-2000:]

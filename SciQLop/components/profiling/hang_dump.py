@@ -26,6 +26,8 @@ from typing import Optional
 
 from SciQLop.components.storage import user_data_dir
 
+DUMPS_TO_KEEP = 50
+
 _signal_log_file: Optional[object] = None
 
 
@@ -45,6 +47,11 @@ def _thread_name_header() -> str:
     return "\n".join(lines) + "\n\n"
 
 
+def _drop_oldest_dumps(directory: Path, keep: int) -> None:
+    for old in sorted(directory.glob("dump-*.txt"))[:-keep]:
+        old.unlink(missing_ok=True)
+
+
 def dump_now(reason: str, directory: Optional[Path] = None) -> Path:
     """Write a fresh, timestamped all-threads traceback dump and return its
     path. Safe to call from any live thread, including while some OTHER
@@ -54,6 +61,7 @@ def dump_now(reason: str, directory: Optional[Path] = None) -> Path:
     now = datetime.datetime.now()
     stamp = now.strftime("%Y%m%d-%H%M%S-%f")
     path = directory / f"dump-{stamp}-{reason}.txt"
+    _drop_oldest_dumps(directory, keep=DUMPS_TO_KEEP - 1)
     with open(path, "w") as f:
         f.write(f"# SciQLop diagnostic dump\n# reason: {reason}\n"
                 f"# time: {now.isoformat()}\n\n")

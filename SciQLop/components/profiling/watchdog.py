@@ -129,6 +129,7 @@ class Watchdog:
             self._last_heartbeat = time.monotonic()
 
     def start(self) -> None:
+        self.heartbeat()
         settings = ProfilingSettings()
         if not settings.watchdog_enabled or self.running:
             return

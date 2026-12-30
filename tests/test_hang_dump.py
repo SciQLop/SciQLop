@@ -63,3 +63,11 @@ def test_install_signal_dump_is_a_no_op_without_sigusr1(tmp_path, monkeypatch):
     assert hang_dump.install_signal_dump(tmp_path) is None
     hang_dump.uninstall_signal_dump()
     assert not (tmp_path / "signal_dumps.log").exists()
+
+
+def test_only_the_newest_dumps_are_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(hang_dump, "DUMPS_TO_KEEP", 2)
+    (tmp_path / "notes.txt").write_text("mine")
+    paths = [hang_dump.dump_now("stall", tmp_path) for _ in range(4)]
+    assert sorted(tmp_path.glob("dump-*")) == paths[2:]
+    assert (tmp_path / "notes.txt").exists()
