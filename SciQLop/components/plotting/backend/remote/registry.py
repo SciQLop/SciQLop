@@ -25,11 +25,12 @@ def plugin_key_for(callback) -> str:
 
 class RemoteRegistry:
     def __init__(self):
-        self._specs: Dict[_Key, Tuple[bytes, int, str]] = {}   # path -> (blob, arity, plugin_key)
+        self._specs: Dict[_Key, Tuple[bytes, int, int, str]] = {}   # path -> (blob, arity, parallel, plugin_key)
         self._colored: set = set()
         self._workers: Dict[str, RemoteWorker] = {}
 
-    def register(self, path: str, callback, arity: int, colored: bool = False) -> None:
+    def register(self, path: str, callback, arity: int, colored: bool = False,
+                 parallel: int = 1) -> None:
         try:
             blob = cloudpickle.dumps(callback)
         except Exception as e:
@@ -37,7 +38,7 @@ class RemoteRegistry:
                 f"product '{path}' is out_of_process but its callback cannot be "
                 f"pickled for the worker: {e}"
             ) from e
-        self._specs[_key(path)] = (blob, arity, plugin_key_for(callback))
+        self._specs[_key(path)] = (blob, arity, parallel, plugin_key_for(callback))
         (self._colored.add if colored else self._colored.discard)(_key(path))
 
     def unregister(self, product_path) -> None:
@@ -51,12 +52,11 @@ class RemoteRegistry:
     def is_colored(self, product_path: list) -> bool:
         return _key(product_path) in self._colored
 
-    def spec_for(self, product_path: list) -> Tuple[bytes, int]:
-        blob, arity, _ = self._specs[_key(product_path)]
-        return blob, arity
+    def spec_for(self, product_path: list) -> Tuple[bytes, int, int]:
+        return self._specs[_key(product_path)][:3]
 
     def worker_for(self, product_path: list) -> RemoteWorker:
-        _, _, plugin_key = self._specs[_key(product_path)]
+        *_, plugin_key = self._specs[_key(product_path)]
         worker = self._workers.get(plugin_key)
         if worker is None or worker._proc is None:
             worker = RemoteWorker(plugin_key=plugin_key)

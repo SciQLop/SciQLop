@@ -10,7 +10,7 @@ from typing import List, NamedTuple
 import numpy as np
 
 # main -> worker
-INSTALL = "INSTALL"      # (INSTALL, channel_id, cloudpickle_blob, arity)
+INSTALL = "INSTALL"      # (INSTALL, channel_id, cloudpickle_blob, arity, parallel)
 REQUEST = "REQUEST"      # (REQUEST, channel_id, req_id, start, stop, knobs)
 FREE = "FREE"            # (FREE, channel_id, shm_name)
 RELEASE = "RELEASE"      # (RELEASE, channel_id)

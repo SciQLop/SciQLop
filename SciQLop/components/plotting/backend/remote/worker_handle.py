@@ -159,9 +159,10 @@ class RemoteWorker(QObject):
     def register_channel(self, channel) -> None:
         self._channels[channel.channel_id] = channel
 
-    def install(self, channel_id: int, blob: bytes, arity: int) -> None:
+    def install(self, channel_id: int, blob: bytes, arity: int, parallel: int = 1) -> None:
+        """*parallel*: how many requests may run at once while this channel's runs."""
         with tracing.zone("RemoteWorker.install", cat="remote", channel=channel_id):
-            self._send((P.INSTALL, channel_id, blob, arity))
+            self._send((P.INSTALL, channel_id, blob, arity, parallel))
 
     # --- transport interface (called by RemoteChannel) ----------------------
     def send_request(self, channel_id: int, req_id: int, start: float, stop: float, knobs: dict) -> None:

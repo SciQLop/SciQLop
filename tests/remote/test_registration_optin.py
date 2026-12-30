@@ -92,3 +92,11 @@ def test_out_of_process_scalar_with_knobs_gets_knob_state(qtbot, main_window):
     assert graph._knob_state.values == {"gain": 2.0}
 
     qtbot.wait(500)
+
+
+@pytest.mark.parametrize("out_of_process, parallel", [(True, 1), (4, 4)])
+def test_a_number_says_how_many_requests_may_run_at_once(qapp, out_of_process, parallel):
+    from SciQLop.components.plotting.backend.easy_provider import EasyScalar
+    EasyScalar(path=f"test_remote/parallel {parallel}", get_data_callback=lambda start, stop: None,
+               component_name="dens", metadata={}, out_of_process=out_of_process)
+    assert remote_registry().spec_for(["test_remote", f"parallel {parallel}"])[2] == parallel

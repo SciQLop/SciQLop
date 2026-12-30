@@ -14,13 +14,13 @@ class _Conn:
 
 def test_a_bad_colour_is_reported_and_does_not_kill_the_worker():
     from SciQLop.components.plotting.backend.remote import protocol as P
-    from SciQLop.components.plotting.backend.remote.worker import _WorkerState, _serve_request
+    from SciQLop.components.plotting.backend.remote.worker import _WorkerState, _compute, _reply
     state = _WorkerState()
     t = np.linspace(0.0, 1.0, 4)
     state.callables[1] = lambda start, stop: Colored((t, np.zeros((4, 3))), color=np.zeros(3))
     state.arity[1] = 2
     conn = _Conn()
-    _serve_request(conn, state, 1, 7, 0.0, 1.0, {})
+    _reply(conn, state, 1, 7, *_compute(state.callables[1], 2, 1, 7, 0.0, 1.0, {}))
     assert [m[0] for m in conn.sent] == [P.ERROR]
     assert "colour" in conn.sent[0][3]
 
@@ -105,10 +105,10 @@ def test_colored_with_no_data_is_an_empty_answer_like_in_process():
     """In-process, Colored(None, ...) means "no data here"; out of process it
     used to die in reduce_result and show the user a traceback."""
     from SciQLop.components.plotting.backend.remote import protocol as P
-    from SciQLop.components.plotting.backend.remote.worker import _WorkerState, _serve_request
+    from SciQLop.components.plotting.backend.remote.worker import _WorkerState, _compute, _reply
     state = _WorkerState()
     state.callables[1] = lambda start, stop: Colored(None, color=np.zeros(0))
     state.arity[1] = 2
     conn = _Conn()
-    _serve_request(conn, state, 1, 7, 0.0, 1.0, {})
+    _reply(conn, state, 1, 7, *_compute(state.callables[1], 2, 1, 7, 0.0, 1.0, {}))
     assert [m[0] for m in conn.sent] == [P.EMPTY]

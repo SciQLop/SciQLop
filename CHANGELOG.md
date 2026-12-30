@@ -312,6 +312,7 @@
 
 ### Virtual products
 
+- `out_of_process=4` lets a plugin's process answer up to four requests at once, so slow downloads no longer queue one behind the other. `out_of_process=True` still answers one at a time. The callback must be safe to run in several threads. Older versions of SciQLop read the number as `True`.
 - When the window stops responding for more than 3 seconds, SciQLop now writes what it was doing to a file in its `diagnostics` folder. The setting (Settings › Application › Profiling) was on by default but only worked in debug mode.
 - The first plot of an out-of-process virtual product no longer blocks the window while its process starts (up to 15 seconds before, on a busy computer). If that process stops, its plots now say so instead of showing as busy for ever, and a line has its name in the legend before its first data. Starting one such process no longer removes the results that another one is handing over.
 - Open plots follow their virtual product. Defining it again, with `create_virtual_product` or by re-running a `%%vp` cell, updates them at once, with its new labels and inputs; the inputs' values are kept. Before, they kept running the old function unless a `%%vp` cell changed nothing but the function's body. When the new version is drawn another way, or the product is removed, the plot says so and keeps its data, instead of showing "Internal C++ object already deleted". Products that run in another process still need to be plotted again.

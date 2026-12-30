@@ -43,8 +43,7 @@ def plot_remote(target, node, provider, product: list, *, plot_type: PlotType = 
                             name="/".join(product), error_reporter=error_reporter)
     graph._remote_channel = channel
     worker.register_channel(channel)
-    blob, arity = reg.spec_for(product)
-    worker.install(channel.channel_id, blob, arity)
+    worker.install(channel.channel_id, *reg.spec_for(product))
     pipeline.data_requested.connect(channel.on_data_requested)
     graph.destroyed.connect(lambda *_: channel.dispose())
     apply_color_axis(plot, graph, provider.color_axis(node))

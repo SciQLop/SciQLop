@@ -21,7 +21,7 @@ function with hot reload; ``Scalar``/``Vector``/``MultiComponent``/``Spectrogram
 are injected into the cell. Keep the arithmetic on ``SpeasyVariable`` (NumPy
 protocols keep the time axis and units) so the plot gets labels for free.
 """
-from typing import List, Optional
+from typing import List, Optional, Union
 from enum import Enum
 
 from SciQLop.components.plotting.backend.easy_provider import EasyVector as _EasyVector, EasyScalar as _EasyScalar, \
@@ -74,7 +74,7 @@ class VirtualProduct:
 class VirtualScalar(VirtualProduct):
     def __init__(self, path: str, callback: VirtualProductCallback, label: str,
                  debug: Optional[bool] = False, cachable: Optional[bool] = False,
-                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: bool = False,
+                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: Union[bool, int] = False,
                  color_axis=None, display_name: Optional[str] = None):
         super(VirtualScalar, self).__init__(path, callback, VirtualProductType.Scalar)
         if not isinstance(label, str) or not label.strip():
@@ -89,7 +89,7 @@ class VirtualScalar(VirtualProduct):
 class VirtualVector(VirtualProduct):
     def __init__(self, path: str, callback: VirtualProductCallback, labels: List[str],
                  debug: Optional[bool] = False, cachable: Optional[bool] = False,
-                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: bool = False,
+                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: Union[bool, int] = False,
                  color_axis=None, display_name: Optional[str] = None):
         super(VirtualVector, self).__init__(path, callback, VirtualProductType.Vector)
         if not isinstance(labels, (list, tuple)) or len(labels) != 3:
@@ -104,7 +104,7 @@ class VirtualVector(VirtualProduct):
 class VirtualMultiComponent(VirtualProduct):
     def __init__(self, path: str, callback: VirtualProductCallback, labels: List[str],
                  debug: Optional[bool] = False, cachable: Optional[bool] = False,
-                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: bool = False,
+                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: Union[bool, int] = False,
                  color_axis=None, display_name: Optional[str] = None):
         super(VirtualMultiComponent, self).__init__(path, callback, VirtualProductType.MultiComponent)
         if not isinstance(labels, (list, tuple)) or not labels:
@@ -119,7 +119,7 @@ class VirtualMultiComponent(VirtualProduct):
 class VirtualSpectrogram(VirtualProduct):
     def __init__(self, path: str, callback: VirtualProductCallback, debug: Optional[bool] = False,
                  cachable: Optional[bool] = False,
-                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: bool = False,
+                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: Union[bool, int] = False,
                  display_name: Optional[str] = None):
         super(VirtualSpectrogram, self).__init__(path, callback, VirtualProductType.Spectrogram)
         self._impl = _EasySpectrogram(path, callback, metadata={}, debug=debug, cacheable=cachable,

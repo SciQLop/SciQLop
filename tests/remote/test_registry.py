@@ -9,7 +9,7 @@ def test_register_pickles_and_stores_blob():
     reg = RemoteRegistry()
     reg.register("radio/eovsa", lambda s, e: None, arity=3)
     assert reg.is_remote(["radio", "eovsa"])
-    blob, arity = reg.spec_for(["radio", "eovsa"])
+    blob, arity, parallel = reg.spec_for(["radio", "eovsa"])
     assert isinstance(blob, bytes) and arity == 3
 
 

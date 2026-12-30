@@ -152,7 +152,7 @@ class EasyProvider(DataProvider):
                  cacheable=False, debug=False,
                  knobs_model: Optional[type] = None,
                  knobs_kwarg_name: str = "knobs",
-                 out_of_process: bool = False,
+                 out_of_process: Union[bool, int] = False,
                  display_name: Optional[str] = None,
                  color_axis: Optional[ColorAxis] = None,
                  columns: Optional[List[str]] = None):
@@ -209,7 +209,8 @@ class EasyProvider(DataProvider):
             remote_callback = _build_remote_callback(
                 callback, self._range_stack, knobs_model, knobs_kwarg_name)
             arity = PRODUCT_KINDS.get(kind_id).arity
-            remote_registry().register(path, remote_callback, arity, colored=color_axis is not None)
+            remote_registry().register(path, remote_callback, arity, colored=color_axis is not None,
+                                       parallel=max(1, int(out_of_process)))
 
         # The node announces the provider, GUI code may call it right away; the contribution comes after the
         # node so withdrawal followers always find one.
@@ -496,7 +497,7 @@ def follow_virtual_products() -> None:
 class EasyScalar(EasyProvider):
     def __init__(self, path, get_data_callback: VirtualProductCallback, component_name: str, metadata: dict,
                  data_order: DataOrder = DataOrder.Y_FIRST, cacheable=False, debug=False,
-                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: bool = False,
+                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: Union[bool, int] = False,
                  color_axis: Optional[ColorAxis] = None, display_name: Optional[str] = None):
         super().__init__(path=path, callback=get_data_callback, parameter_type=ParameterType.Scalar,
                          metadata={**metadata, "components": component_name},
@@ -519,7 +520,7 @@ class EasyScalar(EasyProvider):
 class EasyVector(EasyProvider):
     def __init__(self, path, get_data_callback: VirtualProductCallback, components_names: List[str], metadata: dict,
                  data_order: DataOrder = DataOrder.Y_FIRST, cacheable=False, debug=False,
-                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: bool = False,
+                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: Union[bool, int] = False,
                  color_axis: Optional[ColorAxis] = None, display_name: Optional[str] = None):
         super().__init__(path=path, callback=get_data_callback, parameter_type=ParameterType.Vector,
                          metadata={**metadata, "components": ';'.join(components_names)},
@@ -544,7 +545,7 @@ class EasyVector(EasyProvider):
 class EasyMultiComponent(EasyVector):
     def __init__(self, path, get_data_callback: VirtualProductCallback, components_names: List[str], metadata: dict,
                  data_order: DataOrder = DataOrder.Y_FIRST, cacheable=False, debug=False,
-                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: bool = False,
+                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: Union[bool, int] = False,
                  color_axis: Optional[ColorAxis] = None, display_name: Optional[str] = None):
         # Skip EasyVector.__init__ intentionally — same logic but with Multicomponents type
         EasyProvider.__init__(self, path=path, callback=get_data_callback,
@@ -559,7 +560,7 @@ class EasyMultiComponent(EasyVector):
 class EasySpectrogram(EasyProvider):
     def __init__(self, path, get_data_callback: VirtualProductCallback, metadata: dict,
                  data_order: DataOrder = DataOrder.Y_FIRST, cacheable=False, debug=False,
-                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: bool = False,
+                 knobs_model=None, knobs_kwarg_name="knobs", out_of_process: Union[bool, int] = False,
                  display_name: Optional[str] = None):
         super().__init__(path=path, callback=get_data_callback,
                          parameter_type=ParameterType.Spectrogram,

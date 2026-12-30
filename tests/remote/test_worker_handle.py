@@ -322,7 +322,7 @@ def test_install_with_large_blob_never_raises_and_arrives_intact(qtbot):
     reader.start()
     worker.shutdown()                                # flushes what's queued, then EOF
     reader.join(5.0)
-    assert received == [(P.INSTALL, 7, blob, 3), (P.REQUEST, 7, 1, 0.0, 1.0, {}), (P.SHUTDOWN,)]
+    assert received == [(P.INSTALL, 7, blob, 3, 1), (P.REQUEST, 7, 1, 0.0, 1.0, {}), (P.SHUTDOWN,)]
 
 
 def test_shutdown_with_a_stalled_worker_is_bounded_and_does_not_raise(qtbot):
