@@ -50,7 +50,7 @@ def test_health_counters_emitted_around_request_response_cycle(qtbot, monkeypatc
     worker = RemoteWorker(plugin_key="test_plugin_counters")
     worker.start()
     try:
-        assert ("remote.worker_alive", 1, "remote") in calls
+        qtbot.waitUntil(lambda: ("remote.worker_alive", 1, "remote") in calls, timeout=15000)
         pipe = CollectingPipeline()
         from SciQLop.components.plotting.backend.remote.channel import RemoteChannel
         ch = RemoteChannel(pipeline=pipe, channel_id=1, transport=worker)
@@ -117,14 +117,11 @@ def test_worker_can_import_callable_from_extra_plugins_folder(qtbot, tmp_path):
             worker.register_channel(ch)
             worker.install(1, cloudpickle.dumps(module.make_wave), arity=2)
             ch.on_data_requested_values(0.0, 6.28)
-            # worker._conn is reset to None by _on_worker_died() the moment
-            # the subprocess dies, so this is race-safe (unlike polling
-            # worker._proc, which _on_worker_died() may already have set to
-            # None by the time we get here).
+            # worker._proc is None once the subprocess died.
             qtbot.waitUntil(
-                lambda: len(pipe.results) == 1 or worker._conn is None,
-                timeout=5000)
-            assert worker._conn is not None, (
+                lambda: len(pipe.results) == 1 or worker._proc is None,
+                timeout=15000)
+            assert worker._proc is not None, (
                 "worker subprocess crashed -- likely ModuleNotFoundError "
                 "unpickling the INSTALL blob for a folder-plugin callable")
             x, y = pipe.results[0]

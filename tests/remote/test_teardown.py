@@ -28,23 +28,59 @@ def test_dispose_releases_without_touching_graph(qtbot):
         worker.shutdown()
 
 
-def test_start_times_out_if_worker_never_connects(monkeypatch, qtbot):
+def _worker_running(monkeypatch, code):
+    """A worker whose process runs *code* in place of the real one."""
     import sys
     from SciQLop.components.plotting.backend.remote import worker_handle as wh
     real_popen = wh.subprocess.Popen
+    monkeypatch.setattr(wh.subprocess, "Popen",
+                        lambda args, **kwargs: real_popen([sys.executable, "-c", code], **kwargs))
+    return wh.RemoteWorker(plugin_key="t")
 
-    def fake_popen(args, **kwargs):  # launch a process that never connects back
-        return real_popen(
-            [sys.executable, "-c", "import sys,time; sys.stdin.read(); time.sleep(30)"],
-            **kwargs)
 
-    monkeypatch.setattr(wh.subprocess, "Popen", fake_popen)
-    w = wh.RemoteWorker(plugin_key="t")
-    w._accept_timeout = 1.0
-    with pytest.raises(RuntimeError, match="did not connect"):
-        w.start()
-    # the UI is not frozen and no live handle is left behind
-    assert w._proc is None
+class _Channel:
+    channel_id = 1
+
+    def __init__(self):
+        self.errors = []
+
+    def on_error(self, req_id, message):
+        self.errors.append((req_id, message))
+
+
+def test_starting_does_not_wait_for_the_process(monkeypatch, qtbot):
+    import time
+    worker = _worker_running(monkeypatch, "import time; time.sleep(30)")
+    started = time.monotonic()
+    worker.start()
+    worker.send_request(1, 1, 0.0, 1.0, {})
+    assert time.monotonic() - started < 0.5
+    worker._proc.kill()
+    qtbot.waitUntil(lambda: worker._proc is None, timeout=5000)
+
+
+def test_a_process_that_dies_while_starting_is_said_on_its_plots(monkeypatch, qtbot):
+    worker, channel = _worker_running(monkeypatch, "raise SystemExit(3)"), _Channel()
+    worker.start()
+    worker.register_channel(channel)
+    worker.send_request(1, 4, 0.0, 1.0, {})
+    qtbot.waitUntil(lambda: bool(channel.errors), timeout=5000)
+    [(request, message)] = channel.errors
+    assert request == 4 and "has stopped" in message
+    assert worker._proc is None
+
+
+def test_requests_pending_or_made_after_the_process_died_end_with_an_error(qtbot):
+    worker, channel = RemoteWorker(plugin_key="t"), _Channel()
+    worker.start()
+    worker.register_channel(channel)
+    worker._proc.kill()
+    worker._proc.wait()
+    worker.send_request(1, 1, 0.0, 1.0, {})
+    qtbot.waitUntil(lambda: [r for r, _ in channel.errors] == [1], timeout=5000)
+    worker.send_request(1, 2, 0.0, 1.0, {})
+    qtbot.waitUntil(lambda: [r for r, _ in channel.errors] == [1, 2], timeout=5000)
+    assert "stopped" in channel.errors[-1][1]
 
 
 def test_worker_death_is_survived(qtbot):

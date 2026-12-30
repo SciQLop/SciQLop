@@ -4,7 +4,7 @@ https://github.com/python/cpython/blob/main/Lib/multiprocessing/connection.py),
 so one end can use a plain ``Connection`` while the other reads and writes a
 non-blocking socket incrementally.
 
-Pickle is the existing wire format of this private, authkey-protected pipe
+Pickle is the existing wire format of this private, inherited pipe
 between SciQLop and the worker it spawned (single trust domain, see the
 security note in worker.py); no untrusted data is ever decoded here.
 """

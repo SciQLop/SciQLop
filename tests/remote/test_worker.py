@@ -1,13 +1,17 @@
+import os
+import subprocess
+import sys
 import threading
 import numpy as np
 import cloudpickle
+import pytest
 from multiprocessing import Pipe
 from multiprocessing import shared_memory
 from SciQLop.components.plotting.backend.remote import protocol as P
 from SciQLop.components.plotting.backend.remote.protocol import unpack_arrays
 import SciQLop.components.plotting.backend.remote.worker as worker_module
 from SciQLop.components.plotting.backend.remote.worker import (
-    serve, _coalesce, _WorkerState, _parse_startup_payload,
+    serve, _coalesce, _WorkerState,
 )
 
 
@@ -88,21 +92,6 @@ def test_two_channels_get_non_colliding_shm_segment_names():
         seg1.shm.unlink()
 
 
-def test_parse_startup_payload_splits_fixed_size_authkey_and_trace_path():
-    authkey = bytes(range(32))  # os.urandom(32) is always exactly 32 bytes
-    raw = authkey + "/tmp/worker-trace.json".encode("utf-8")
-    parsed_key, trace_path = _parse_startup_payload(raw)
-    assert parsed_key == authkey
-    assert trace_path == "/tmp/worker-trace.json"
-
-
-def test_parse_startup_payload_empty_trace_path_when_absent():
-    authkey = bytes(range(32))
-    parsed_key, trace_path = _parse_startup_payload(authkey)
-    assert parsed_key == authkey
-    assert trace_path == ""
-
-
 def test_serve_request_emits_tracing_zones(monkeypatch):
     zone_calls = []
     from contextlib import contextmanager
@@ -163,3 +152,20 @@ def test_serve_exits_quietly_when_parent_closes_pipe_mid_reply():
         (P.REQUEST, 1, 1, 0.0, 1.0, {}),
     ])
     serve(conn)  # must return cleanly, not raise BrokenPipeError
+
+
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="segments are files in /dev/shm on Linux only")
+def test_the_sweep_leaves_the_segments_of_live_workers():
+    from multiprocessing import shared_memory
+    from SciQLop.components.plotting.backend.remote.worker import _stale_sweep
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    alive, stale = (shared_memory.SharedMemory(name=f"sciqlop_987_{pid}_1", create=True, size=8, track=False)
+                    for pid in (os.getpid(), gone.pid))
+    try:
+        _stale_sweep()
+        assert os.path.exists(f"/dev/shm/{alive.name}") and not os.path.exists(f"/dev/shm/{stale.name}")
+    finally:
+        alive.close()
+        stale.close()
+        alive.unlink()

@@ -206,3 +206,31 @@ def test_non_remote_product_unaffected(qtbot, main_window, simple_vp_callback):
     assert not hasattr(graph, "remote_channel") or graph.remote_channel() is None
 
     qtbot.wait(200)
+
+
+def _remote_line(path):
+    from SciQLop.components.plotting.backend.easy_provider import EasyScalar
+    EasyScalar(path=path, get_data_callback=_scalar_source, component_name="dens", metadata={}, out_of_process=True)
+    return path.split("/")
+
+
+def test_a_remote_line_has_its_name_before_its_data(qtbot, main_window):
+    from SciQLop.components.plotting.ui.time_sync_panel import plot_product
+    from SciQLop.user_api.plot import create_plot_panel
+    _, graph = plot_product(create_plot_panel()._impl, _remote_line("test_remote_plot/named"))
+    assert graph.name() == "named"
+
+
+def test_a_worker_that_cannot_be_created_leaves_no_plot_behind(qtbot, main_window, monkeypatch):
+    from SciQLop.components.plotting.backend.remote.worker_handle import RemoteWorker
+    from SciQLop.components.plotting.ui.time_sync_panel import plot_product
+    from SciQLop.user_api.plot import create_plot_panel
+
+    def fail(self):
+        raise OSError("AF_UNIX path too long")
+
+    monkeypatch.setattr(RemoteWorker, "start", fail)
+    panel = create_plot_panel()._impl
+    with pytest.raises(OSError):
+        plot_product(panel, _remote_line("test_remote_plot/unstartable"))
+    assert panel.plots() == []

@@ -9,9 +9,11 @@ over a private pipe (single trust domain); see the design spec's pickle trust
 boundary section. No untrusted pickle data is ever loaded here."""
 from __future__ import annotations
 
+import os
 import sys
 import traceback
-from typing import Dict, Tuple
+from multiprocessing.connection import Connection
+from typing import Dict
 
 import cloudpickle
 
@@ -21,18 +23,29 @@ from .protocol import pack_arrays, total_nbytes
 from .reduction import ensure_overlaps_request, reduce_result
 from .shm_pool import ShmPool
 
-_AUTHKEY_SIZE = 32  # os.urandom(32) in worker_handle.py -- always this size
+
+def _is_alive(pid: str) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def _stale_sweep(prefix: str = "sciqlop") -> None:
     """Best-effort removal of leaked segments from a previously hard-killed
-    worker (same prefix, dead pid). Safe to skip if /dev/shm is unavailable."""
-    import glob, os
+    worker (same prefix, dead pid): other workers of this SciQLop or of
+    another one are using theirs. Safe to skip if /dev/shm is unavailable."""
+    import glob
     base = "/dev/shm"
     if not os.path.isdir(base):
         return
     for path in glob.glob(os.path.join(base, f"{prefix}_*")):
         try:
+            if _is_alive(path.rsplit("_", 2)[1]):
+                continue
             from multiprocessing import shared_memory
             shm = shared_memory.SharedMemory(name=os.path.basename(path), track=False)
             try:
@@ -139,23 +152,13 @@ def serve(conn) -> None:
             state.release(ch)
 
 
-def _parse_startup_payload(raw: bytes) -> Tuple[bytes, str]:
-    """The parent writes authkey (always exactly `_AUTHKEY_SIZE` bytes --
-    os.urandom(32)) followed by an optional UTF-8 trace path (empty when
-    no trace session is active) on our stdin, then closes it."""
-    authkey, trace_path_bytes = raw[:_AUTHKEY_SIZE], raw[_AUTHKEY_SIZE:]
-    return authkey, trace_path_bytes.decode("utf-8")
-
-
 def _main() -> None:
-    import multiprocessing.connection as mpc
-    address = sys.argv[1]
-    authkey, trace_path = _parse_startup_payload(sys.stdin.buffer.read())
+    trace_path = sys.stdin.buffer.read().decode("utf-8")
     _stale_sweep()
     if trace_path:
         tracing.enable(trace_path)
     try:
-        with mpc.Client(address, authkey=authkey) as conn:
+        with Connection(int(sys.argv[1])) as conn:
             serve(conn)
     finally:
         if trace_path:

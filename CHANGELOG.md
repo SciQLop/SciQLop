@@ -312,6 +312,7 @@
 
 ### Virtual products
 
+- The first plot of an out-of-process virtual product no longer blocks the window while its process starts (up to 15 seconds before, on a busy computer). If that process stops, its plots now say so instead of showing as busy for ever, and a line has its name in the legend before its first data. Starting one such process no longer removes the results that another one is handing over.
 - Open plots follow their virtual product. Defining it again, with `create_virtual_product` or by re-running a `%%vp` cell, updates them at once, with its new labels and inputs; the inputs' values are kept. Before, they kept running the old function unless a `%%vp` cell changed nothing but the function's body. When the new version is drawn another way, or the product is removed, the plot says so and keeps its data, instead of showing "Internal C++ object already deleted". Products that run in another process still need to be plotted again.
 - Changing an input declared with `Depends(...)` and re-running the `%%vp` cell now uses the new input. The product silently kept the old one until SciQLop restarted. The same went for the type of `start` and `stop`.
 - The test call of a `%%vp` cell (`--debug`, or no return annotation) passes `start` and `stop` in the type the function asks for, as plots do. A function written for `datetime` or `np.datetime64` got plain numbers there, and failed only in the cell.

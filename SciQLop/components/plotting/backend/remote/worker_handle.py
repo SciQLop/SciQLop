@@ -11,14 +11,12 @@ import select
 import socket
 import subprocess
 import sys
-import tempfile
-import threading
 import time
-from multiprocessing.connection import Listener
+from multiprocessing import Pipe
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
-from PySide6.QtCore import QObject, QSocketNotifier
+from PySide6.QtCore import QObject, QSocketNotifier, QTimer
 
 from SciQLop.core import tracing
 from SciQLop.components.plugins.backend.loader.loader import plugins_folders
@@ -27,6 +25,8 @@ from .framing import FrameDecoder
 from .outbox import Outbox
 
 log = logging.getLogger(__name__)
+
+STOPPED = "the process that computes this product has stopped; plot the product again to restart it"
 
 
 class RemoteWorker(QObject):
@@ -41,7 +41,6 @@ class RemoteWorker(QObject):
         self._outbox = Outbox()
         self._decoder = FrameDecoder()
         self._channels: Dict[int, object] = {}
-        self._accept_timeout = 15.0   # seconds to wait for the worker to connect
         # One in-flight request per channel -- matches worker.py's own
         # coalescing (only the latest REQUEST per channel is ever served),
         # so a newer send_request for a channel simply replaces its entry.
@@ -77,21 +76,24 @@ class RemoteWorker(QObject):
 
     # --- lifecycle ----------------------------------------------------------
     def start(self) -> None:
+        """Start the process and return at once. It inherits its end of the
+        pipe, so what is sent before it is ready waits in the pipe (or in the
+        outbox), and a process that dies while starting is seen as any other
+        dead worker: the pipe closes."""
         if self._proc is not None:
             return
-        authkey = os.urandom(32)
-        address = os.path.join(tempfile.gettempdir(), f"sciqlop-remote-{os.getpid()}-{id(self)}")
-        listener = Listener(address, authkey=authkey)
-        self._proc = subprocess.Popen(
-            [sys.executable, "-m",
-             "SciQLop.components.plotting.backend.remote.worker", address],
-            stdin=subprocess.PIPE,
-            env=self._worker_env(),
-        )
-        trace_path = self._derive_worker_trace_path()
-        self._proc.stdin.write(authkey + trace_path.encode("utf-8"))
+        ours, theirs = Pipe()
+        with theirs:
+            self._proc = subprocess.Popen(
+                [sys.executable, "-m",
+                 "SciQLop.components.plotting.backend.remote.worker", str(theirs.fileno())],
+                stdin=subprocess.PIPE,
+                pass_fds=[theirs.fileno()],
+                env=self._worker_env(),
+            )
+        self._proc.stdin.write(self._derive_worker_trace_path().encode("utf-8"))
         self._proc.stdin.close()
-        self._attach(self._accept_or_timeout(listener))
+        self._attach(ours)
 
     def _attach(self, conn) -> None:
         """Wire an established duplex connection. All I/O goes through a
@@ -113,10 +115,9 @@ class RemoteWorker(QObject):
         tracing.counter("remote.worker_alive", 1, cat="remote")
 
     def _derive_worker_trace_path(self) -> str:
-        """When a trace session is active, tell the worker (via stdin,
-        alongside the authkey -- see worker._parse_startup_payload) to
-        record its own sibling trace, merged back in on Stop via
-        tracing.merge_worker_traces(). Known v1 limitation: only workers
+        """When a trace session is active, tell the worker (via stdin, since
+        the file name holds its process id) to record its own sibling trace,
+        merged back in on Stop via tracing.merge_worker_traces(). Known v1 limitation: only workers
         SPAWNED while a session is active get one -- an already-running
         worker (registry.py caches across Start/Stop cycles) won't
         retroactively start tracing."""
@@ -127,31 +128,6 @@ class RemoteWorker(QObject):
         suffix = p.suffix or ".json"
         stem = p.name[: -len(suffix)] if suffix and p.name.endswith(suffix) else p.stem
         return str(p.with_name(f"{stem}.worker-{self.plugin_key}-{self._proc.pid}{suffix}"))
-
-    def _accept_or_timeout(self, listener):
-        """Accept the worker's connection without blocking the UI forever: if
-        the worker fails to connect within the timeout, kill it and raise
-        (the registry respawns lazily on the next request)."""
-        result = {}
-
-        def _accept():
-            try:
-                result["conn"] = listener.accept()
-            except Exception:   # listener.close() below lands here, unblocking accept()
-                pass
-
-        t = threading.Thread(target=_accept, daemon=True)
-        t.start()
-        t.join(self._accept_timeout)
-        if "conn" not in result:
-            self._proc.kill()
-            listener.close()    # unblocks the still-waiting accept() in the thread
-            self._proc, self._conn = None, None
-            raise RuntimeError(
-                f"remote worker for {self.plugin_key!r} did not connect within "
-                f"{self._accept_timeout:.0f}s")
-        listener.close()
-        return result["conn"]
 
     def shutdown(self) -> None:
         self._send((P.SHUTDOWN,))
@@ -178,7 +154,6 @@ class RemoteWorker(QObject):
         self._conn, self._sock = None, None
         self._notifier, self._write_notifier = None, None
         self._outbox.clear()
-        self._pending.clear()
 
     # --- channels -----------------------------------------------------------
     def register_channel(self, channel) -> None:
@@ -194,6 +169,10 @@ class RemoteWorker(QObject):
                           channel=channel_id, req=req_id, start=start, stop=stop):
             self._pending[channel_id] = (req_id, time.monotonic())
             tracing.counter("remote.pending_requests", len(self._pending), cat="remote")
+            if self._conn is None:
+                # Later: the graph is still in the middle of asking.
+                QTimer.singleShot(0, self, self._fail_pending)
+                return
             self._send((P.REQUEST, channel_id, req_id, start, stop, knobs))
 
     def send_free(self, channel_id: int, name: str) -> None:
@@ -237,6 +216,7 @@ class RemoteWorker(QObject):
             if not writable:
                 return
             self._flush()
+
     def _on_readable(self) -> None:
         with tracing.zone("RemoteWorker._on_readable", cat="remote"):
             try:
@@ -288,6 +268,16 @@ class RemoteWorker(QObject):
 
     def _on_worker_died(self) -> None:
         log.warning("remote worker for %s died", self.plugin_key)
+        QTimer.singleShot(0, self, self._fail_pending)
         self._detach()
         self._proc = None
         tracing.counter("remote.worker_alive", 0, cat="remote")
+
+    def _fail_pending(self) -> None:
+        """No reply will come: say so on each plot that waits for one."""
+        pending, self._pending = self._pending, {}
+        tracing.counter("remote.pending_requests", 0, cat="remote")
+        for channel_id, (req_id, _) in pending.items():
+            channel = self._channels.get(channel_id)
+            if channel is not None:
+                channel.on_error(req_id, STOPPED)

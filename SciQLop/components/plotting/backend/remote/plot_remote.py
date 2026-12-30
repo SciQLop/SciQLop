@@ -28,6 +28,7 @@ def plot_remote(target, node, provider, product: list, *, plot_type: PlotType = 
     Qt lifetime rules: disposed never touches the dying widget.
     """
     reg = remote_registry()
+    worker = reg.worker_for(product)  # first: if it cannot start, no empty plot is left behind
     plot = _new_plot(target, plot_type)
     kind = product_kind_of(node)
     if kind is not None and kind.arity == 3:
@@ -35,8 +36,8 @@ def plot_remote(target, node, provider, product: list, *, plot_type: PlotType = 
     else:
         labels = list(provider.labels(node))
         graph = plot.add_remote_line_graph(labels=labels)
+        graph.set_name(node.display_name())
     pipeline = graph.remote_channel()
-    worker = reg.worker_for(product)
     channel = RemoteChannel(pipeline=pipeline, channel_id=next(_channel_ids),
                             transport=worker, colored=reg.is_colored(product),
                             name="/".join(product), error_reporter=error_reporter)
