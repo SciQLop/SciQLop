@@ -78,6 +78,13 @@
    "center": "Mercury"
   },
   {
+   "id": 1606199,
+   "id_provider": "3DView",
+   "name": "MESM",
+   "desc": "Mercury-centric Solar Magnetospheric",
+   "center": "Mercury"
+  },
+  {
    "id": 10011,
    "id_provider": "NAIF",
    "name": "IAU_MERCURY",
@@ -144,14 +151,14 @@
    "id": 1605399,
    "id_provider": "3DView",
    "name": "GSM",
-   "desc": "Geocentric solar magnetospheric system  (definition not valid after 31/12/2014)",
+   "desc": "Geocentric solar magnetospheric system",
    "center": "Earth"
   },
   {
    "id": 1606399,
    "id_provider": "3DView",
    "name": "SM",
-   "desc": "Solar magnetic coordinates (definition not valid after 31/12/2014)",
+   "desc": "Solar magnetic coordinates",
    "center": "Earth"
   },
   {

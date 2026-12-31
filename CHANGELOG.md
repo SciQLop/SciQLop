@@ -63,6 +63,7 @@
 
 ### Fixes before the release
 
+- 3DView products: dropping one on a plot no longer asks the 3DView server for its coordinate frames, which held the window until the server answered. The list comes with SciQLop, now with the Mercury frame `MESM`.
 - **SciQLop no longer freezes at start for people who follow public catalogues.** Every public catalogue ever opened was opened and read again at each start: 20 s of frozen window and several GB of memory with a few big ones. They are now opened when you use them, from the copy on your computer, and read in the background. Links to catalogues of shared projects too.
 - **Public catalogues you never opened are no longer downloaded.** With one selected, signing out, a reconnection, "Unfollow" or a search in the catalogue tree opened the ones below it one after the other, and followed them for good. If you follow some you never chose, right-click them and take "Unfollow".
 - "Public catalogues here" works as soon as you are signed in, even with no project open.

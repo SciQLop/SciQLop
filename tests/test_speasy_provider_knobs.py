@@ -33,21 +33,18 @@ def _plugin(index):
     return p
 
 
-def test_3dview_knob_is_a_frame_choice_from_the_live_list(monkeypatch):
-    monkeypatch.setattr(sp, "_3dview_frames", lambda: ["J2000", "GSE", "GSM"])
-    knobs = _plugin(_Index("cdpp3dview", "ACE")).get_knobs(_Node("cdpp3dview/ACE"))
-    assert [k.name for k in knobs] == ["coordinate_frame"]
-    frame = knobs[0]
-    assert isinstance(frame, ChoiceKnob)
-    assert frame.default == "J2000"
-    assert [c[1] for c in frame.choices] == ["J2000", "GSE", "GSM"]
+class _SlowThreeDView:
+    def get_frames(self):
+        raise AssertionError("asked the 3DView server, in the window's thread")
 
 
-def test_3dview_frames_fall_back_when_the_service_is_unreachable(monkeypatch):
+def test_3dview_frames_are_offered_without_asking_the_server(monkeypatch):
     from speasy.core.requests_scheduling.request_dispatch import PROVIDERS
-    monkeypatch.delitem(PROVIDERS, "cdpp3dview", raising=False)
-    frames = sp._3dview_frames()
-    assert "J2000" in frames and "GSE" in frames
+    monkeypatch.setitem(PROVIDERS, "cdpp3dview", _SlowThreeDView())
+    [frame] = _plugin(_Index("cdpp3dview", "ACE")).get_knobs(_Node("cdpp3dview/ACE"))
+    assert isinstance(frame, ChoiceKnob)
+    assert (frame.name, frame.default) == ("coordinate_frame", "J2000")
+    assert {"J2000", "GSE", "GSM", "IAU_SATURN", "MESM"} <= {value for _, value in frame.choices}
 
 
 def test_ssc_knob_unchanged():

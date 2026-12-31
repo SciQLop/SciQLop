@@ -51,8 +51,6 @@ _SSC_COORDINATE_KNOB = ChoiceKnob(
     choices=(("GSE", "gse"), ("GSM", "gsm"), ("SM", "sm"), ("GEO", "geo"), ("GM", "gm"),
              ("GEI_TOD", "gei_tod"), ("GEI_J_2000", "gei_j_2000")),
 )
-_3DVIEW_FALLBACK_FRAMES = ("J2000", "ECLIPJ2000", "HEE", "HEEQ", "HCI", "GSE", "GSM", "SM", "MAG",
-                           "GEO", "MSO", "VSO", "JSO", "KSO")
 
 
 def _speasy_provider(name: str):
@@ -63,20 +61,11 @@ def _speasy_provider(name: str):
     return PROVIDERS.get(name)
 
 
-def _3dview_frames() -> list:
-    """Live frame list from the 3DView service, falling back to the usual
-    frames when the service (or the provider) is unavailable."""
-    provider = _speasy_provider("cdpp3dview")
-    try:
-        frames = provider.get_frames() if provider is not None else []
-    except Exception:
-        frames = []
-    return list(frames) or list(_3DVIEW_FALLBACK_FRAMES)
-
-
 def _3dview_frame_knob() -> ChoiceKnob:
+    """From SciQLop's own copy of the list: asking 3DView here would hold the window until its server answers."""
+    from SciQLop.components.scenes.frames import frame_centres
     return ChoiceKnob(name="coordinate_frame", label="Coordinate frame", default="J2000",
-                      choices=tuple((f, f) for f in _3dview_frames()))
+                      choices=tuple((f, f) for f in frame_centres()))
 
 
 def _provider_knobs(index) -> List[KnobSpec]:
