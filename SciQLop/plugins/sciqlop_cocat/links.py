@@ -90,9 +90,9 @@ class Linking:
 
     def link_tip(self, catalog: Catalog) -> str:
         link = self._links[catalog.uuid]
-        readable = self._linked_catalogue(catalog) is not None
-        return tips.link_tip(catalog.name, link, events=self._events.get(catalog.uuid, []) if readable else None,
-                             problem=None if readable else self._link_problem(link))
+        cocat_cat = self._linked_catalogue(catalog)
+        return tips.link_tip(catalog.name, link, cocat_cat=cocat_cat, events=self._events_read(catalog),
+                             problem=self._link_problem(link) if cocat_cat is None else None)
 
     def _link_problem(self, link: dict) -> str:
         project = link["project_name"]

@@ -73,10 +73,19 @@ def _span(events) -> str:
     return f"{_date(events[0].start)} → {_date(max(e.stop for e in events))}"
 
 
-def _contents(catalogues: int, smart: int, linked: int, events: int) -> str:
+def _events_rows(events: list | None, count: int | None) -> list[tuple[str, str]]:
+    """`events` None until something used them: a catalogue is read then. `count` is known without reading,
+    None for one that follows a rule."""
+    if events is None:
+        return [("Events", "not read yet" if count is None else _plural(count, "event"))]
+    return [("Events", _plural(len(events), "event")), ("Covers", _span(events))]
+
+
+def _contents(catalogues: int, smart: int, linked: int, events: int | None) -> str:
     kinds = [f"{smart} smart"] * bool(smart) + [f"{linked} linked"] * bool(linked)
     detail = f" ({', '.join(kinds)})" if kinds else ""
-    return f"{_plural(catalogues, 'catalogue')}{detail}, {_plural(events, 'event')}"
+    total = "" if events is None else f", {_plural(events, 'event')}"
+    return f"{_plural(catalogues, 'catalogue')}{detail}{total}"
 
 
 def _sharing(info) -> str:
@@ -86,8 +95,8 @@ def _sharing(info) -> str:
 
 
 def project_tip(info, *, state: str | None, local: bool, default: bool, catalogues: int,
-                smart: int = 0, linked: int = 0, events: int = 0) -> str:
-    """`state` is the sync state, or None when the project is not joined."""
+                smart: int = 0, linked: int = 0, events: int | None = 0) -> str:
+    """`state` is the sync state, or None when the project is not joined; `events` None when not all are read."""
     if local:
         rows = [("Stored", "on this computer only")]
     else:
@@ -130,10 +139,17 @@ def unreadable_tip(name: str, error: str) -> str:
     return _html(name, [("Invalid rule", error)], ["This smart catalogue shows no events until its rule is fixed"])
 
 
-def catalogue_tip(cocat_cat, events: list) -> str:
+def all_events_tip(name: str, events: list | None) -> str:
+    return _html(name, _events_rows(events, None), ["Every event of the project outside the trash: read-only here"])
+
+
+def _count(cocat_cat) -> int | None:
+    return cocat_cat.event_count if cocat_cat.rule is None else None
+
+
+def catalogue_tip(cocat_cat, events: list | None) -> str:
     shape = f"along {cocat_cat.shape_axis[0]} ({cocat_cat.shape_axis[1]})" if cocat_cat.shape_axis else ""
-    rows = [("Events", _plural(len(events), "event")),
-            ("Covers", _span(events)),
+    rows = [*_events_rows(events, _count(cocat_cat)),
             ("By", cocat_cat.author or ""),
             ("Created", _date(cocat_cat.created) if cocat_cat.created else ""),
             ("Tags", ", ".join(sorted(getattr(cocat_cat, "tags", None) or [], key=str.lower))),
@@ -143,13 +159,13 @@ def catalogue_tip(cocat_cat, events: list) -> str:
     return _html(cocat_cat.name, rows, notes)
 
 
-def link_tip(name: str, link: dict, *, events: list | None, problem: str | None) -> str:
-    """`events` None when the linked catalogue cannot be read; `problem` then says why."""
+def link_tip(name: str, link: dict, *, cocat_cat, events: list | None, problem: str | None) -> str:
+    """`cocat_cat` None when the linked catalogue cannot be read; `problem` then says why."""
     rows = [("Linked from", link["project_name"]),
             ("Linked", " ".join(filter(None, [_date(link.get("at")) if link.get("at") else "",
                                               f"by {link['by']}" if link.get("by") else ""])))]
-    if events is not None:
-        rows += [("Events", _plural(len(events), "event")), ("Covers", _span(events))]
+    if cocat_cat is not None:
+        rows += _events_rows(events, _count(cocat_cat))
     return _html(name, rows, [problem or "Read-only here: edit it there"])
 
 
@@ -192,12 +208,11 @@ def _index_span(row: dict) -> str:
     return f"{_date(row['first'])} → {_date(row['last'])}" if row.get("first") and row.get("last") else ""
 
 
-def public_tip(row: dict, *, state: str | None, events: list) -> str:
+def public_tip(row: dict, *, state: str | None, events: list | None) -> str:
     """A listed public catalogue; `row` is the server's listing of it, `state` None until it is loaded.
     Servers before cocat-rs 0.13.22 send no span (`first`, `last`) nor `tags`: those rows are left out."""
     if state:
-        rows = [("Sync", STATES.get(state, state)), ("Events", _plural(len(events), "event")),
-                ("Covers", _span(events))]
+        rows = [("Sync", STATES.get(state, state)), *_events_rows(events, row.get("count"))]
         notes = []
     else:
         count = row.get("count")

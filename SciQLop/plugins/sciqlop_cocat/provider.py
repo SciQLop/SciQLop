@@ -1177,17 +1177,19 @@ class CocatRsProvider(Discussing, Placing, Opening, Rereading, Searching, Showin
             return self.link_tip(catalog)
         if node_type == NodeType.CATALOG and catalog is not None and catalog.uuid in self._public_views:
             room_id = self._public_room_id(catalog)
-            return tips.public_tip(self._public_views[catalog.uuid], events=self._events.get(catalog.uuid, []),
+            return tips.public_tip(self._public_views[catalog.uuid], events=self._events_read(catalog),
                                    state=self.room_status(room_id) if room_id in self._rooms else None)
         if node_type == NodeType.FOLDER and path == [PUBLIC]:
             return tips.public_folder_tip(len(self._public_views))
         if node_type == NodeType.CATALOG and catalog is not None:
             if catalog.uuid in self._unreadable:
                 return tips.unreadable_tip(catalog.name, self._unreadable[catalog.uuid])
+            if self._is_all_events(catalog):
+                return tips.all_events_tip(catalog.name, self._events_read(catalog))
             cocat_cat = self._cocat_catalogue(catalog)
             if cocat_cat is None:
                 return None
-            tip = tips.catalogue_tip(cocat_cat, self._events.get(catalog.uuid, []))
+            tip = tips.catalogue_tip(cocat_cat, self._events_read(catalog))
             note = self._read_notes.get(catalog.uuid)
             return f"{tip}<br><i>{escape(note)}</i>" if note else tip
         if node_type == NodeType.FOLDER and path and len(path) == 1 and path[0] in self._room_infos:
@@ -1202,11 +1204,12 @@ class CocatRsProvider(Discussing, Placing, Opening, Rereading, Searching, Showin
             return tips.closed_local_tip(self._room_infos[room_id].name, room_id in self._elsewhere)
         catalogs = [c for c in self._catalogs_of(room_id) if not self._is_all_events(c)]
         own = [c for c in catalogs if c.uuid not in self._links]
+        read = [self._events_read(c) for c in own]
         tip = tips.project_tip(self._room_infos[room_id], state=self.room_status(room_id) if joined else None,
                                local=room_id in self._local_ids, default=room_id == self._default_room_id,
                                catalogues=len(catalogs), smart=sum(c.uuid in self._smart for c in own),
                                linked=len(catalogs) - len(own),
-                               events=len({e.uuid for c in own for e in self._events.get(c.uuid, [])}))
+                               events=None if None in read else len({e.uuid for events in read for e in events}))
         return tip + self._account_tip() if self._is_my_catalogues(room_id) else tip
 
     def _account_tip(self) -> str:

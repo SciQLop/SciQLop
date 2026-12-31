@@ -45,6 +45,19 @@ def test_a_project_tip_is_formatted_and_counts_its_events_once(connected):
     assert "2 catalogues" in text and "1 event" in text
 
 
+def test_a_project_tip_gives_no_event_total_until_its_catalogues_are_read(connected, qtbot):
+    from .conftest import HOUR, T0, loaded
+    p, room = connected, connected._rooms["a"]
+    event = room.create_event(start=T0, stop=T0 + HOUR, author="me")
+    room.create_catalogue(name="shocks", author="me").add_events([event.uuid])
+    p.attach_room("a", room)
+    p.room_status_changed("a", "synced")
+    text = tip(p, NodeType.FOLDER, ["a"])
+    assert "1 catalogue" in text and "event" not in text
+    loaded(p, next(c for c in p.catalogs() if c.name == "shocks"), qtbot)
+    assert "1 catalogue, 1 event" in tip(p, NodeType.FOLDER, ["a"])
+
+
 def test_a_project_name_is_escaped(make_provider):
     p = make_provider(FakeSession(rooms=[cocat_rs.ProjectInfo("x", "A<B & C", "editor")]))
     run(p.connect())
@@ -129,6 +142,7 @@ def test_a_copied_catalogue_says_where_it_comes_from():
     from SciQLop.plugins.sciqlop_cocat.tips import catalogue_tip
 
     class Copied:
+        event_count = 0
         name, author, created, rule, shape_axis, tags = "shocks", "me", None, None, None, ["mms", "bow"]
         copied_from = [{"project_name": "Old", "catalogue_name": "first", "at": None, "by": None},
                        {"project_name": "Team", "catalogue_name": "bow shocks", "at": None, "by": "ana"}]

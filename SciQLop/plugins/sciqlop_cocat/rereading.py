@@ -151,6 +151,12 @@ class Rereading:
             self._queue_rereads([catalog])
         return super().events(catalog, start, stop)
 
+    def _events_read(self, catalog: Catalog) -> list | None:
+        """What a tooltip may say of them: it does not count as a use, and None is "not read yet"."""
+        if catalog.uuid in self._unread or catalog.uuid in self._first_reads:
+            return None
+        return self._events.get(catalog.uuid, [])
+
     def is_loading(self, catalog: Catalog) -> bool:
         return catalog.uuid in self._first_reads or super().is_loading(catalog)
 
