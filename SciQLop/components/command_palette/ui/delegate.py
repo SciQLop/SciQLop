@@ -7,7 +7,7 @@ PADDING = 8
 
 class PaletteItemDelegate(QtWidgets.QStyledItemDelegate):
     def sizeHint(self, option, index):
-        return QtCore.QSize(option.rect.width(), ITEM_HEIGHT)
+        return QtCore.QSize(0, ITEM_HEIGHT)  # the list widens rows to its own width
 
     def paint(self, painter: QtGui.QPainter, option, index):
         painter.save()
