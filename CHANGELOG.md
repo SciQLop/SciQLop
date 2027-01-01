@@ -286,6 +286,13 @@
 - uv 0.11 to 0.14. uv removes options in its 0.x releases, so a newer one is allowed once SciQLop is tested with it.
 - Speasy 1.11.0 at least. Frame rotation matrices now come from speasy's 3DView provider (`cdpp3dview/Transforms/<frame>`), in one place for scenes and the AI assistant's `sciqlop_transform` tool, and speasy keeps them in its cache. They stay out of the products tree: a 3×3 matrix is nothing to plot. The assistant's matrices name their frames the speasy way (`COORDINATE_SYSTEM` to `TARGET_SYSTEM`), no longer `from_frame`/`to_frame`. Scenes read a 3DView trajectory's frame from the tag speasy now puts on it, where SciQLop used to parse it out of the description.
 - Speasy 1.10.0 at least. It brings the data reductions that panel templates use (`reduce`), so a template's product is now always drawn reduced. Speasy no longer needs astroquery; pycdfpp moves to 0.20 and pysciqlop-cache to 0.4.
+- SciQLopPlots 0.54.1:
+  - Contour lines on spectrograms and 2D histograms go through the data, as in matplotlib. They followed the edges of the coloured cells, up to half a cell away. Each line has one label, and moving around a map with labelled contours is about 3 times faster.
+  - A spectrogram on a logarithmic x axis draws its columns where they belong.
+  - Lines and scatters whose x is not sorted show all their points, and no longer lose some when you zoom in.
+  - Dragging a span starts after 3 pixels and catches up with the mouse; the crosshair follows it during the drag.
+  - An image drawn on a plot takes the width and height it is given.
+  - A plot added to a panel gets a fair share of the height, and a parametric curve given only a name shows it in the legend.
 - SciQLopPlots 0.54.0. The product search shows only what matches: with smart search on, products listed before its answer came stayed in the list, matching or not.
 - SciQLopPlots 0.53.1, with PySide6 6.12.0 and PySide6-QtAds 5.1.1.1 (the build for PySide6 6.12). SciQLopPlots 0.53 reviewed its whole Python API: wrong arguments now raise an error where they used to be ignored, and several names were renamed (the old ones still work, with a warning). 0.53.1 fixes span clicks and drags, and says which time is under a pixel of a plot.
 - PySide6 6.12.0 destroys twice the widgets of a row that was filled before being added to a window's layout ([PYSIDE-3479](https://bugreports.qt.io/browse/PYSIDE-3479), fixed in 6.12.1). SciQLop corrects this at start, for its own code and for plugins, on 6.12.0 only.

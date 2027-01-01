@@ -3505,7 +3505,7 @@ requires-dist = [
     { name = "qtconsole", marker = "extra == 'all'" },
     { name = "scipy", marker = "extra == 'all'" },
     { name = "sciqlop", extras = ["all"], marker = "extra == 'dev'" },
-    { name = "sciqlopplots", marker = "extra == 'all'", specifier = "==0.54.0" },
+    { name = "sciqlopplots", marker = "extra == 'all'", specifier = "==0.54.1" },
     { name = "seaborn", marker = "extra == 'all'" },
     { name = "shiboken6", marker = "extra == 'all'", specifier = "==6.12.0" },
     { name = "speasy", extras = ["native-inventory"], marker = "extra == 'all'", git = "https://github.com/SciQLop/speasy?rev=main" },
@@ -3522,21 +3522,21 @@ dev = [{ name = "sciqlop", extras = ["dev"] }]
 
 [[package]]
 name = "sciqlopplots"
-version = "0.54.0"
+version = "0.54.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "pyside6" },
     { name = "shiboken6" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e4/89/9a3095059c616989f0f1b734022dce4e826363d9ef37cebbdb8c49a88afb/sciqlopplots-0.54.0.tar.gz", hash = "sha256:0b9219e595a130706f61ac091568c8f67cb418afec7b6882dde92b7f04914c67", size = 5707345, upload-time = "2026-12-24T16:25:25.562Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/88/826b08583e467bb5e23860ac3b788d4d662489e1080a36322760ecc07dd9/sciqlopplots-0.54.1.tar.gz", hash = "sha256:9cc9dd22e3995b3866109bd8e9f0e7804dec6738391973830dcbbc3d5fcf10d3", size = 5719120, upload-time = "2027-01-01T16:05:33.706Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/65/18bcecf5946b5f2e4352a3530ae918b79d38e7a2546ec85ce6a13053d702/sciqlopplots-0.54.0-cp312-abi3-macosx_13_0_arm64.whl", hash = "sha256:c086de020cc4dba24e84d2ffc9331df2a76b07261ded3671232a49d3ad827f8f", size = 5926429, upload-time = "2026-12-24T16:25:16.06Z" },
-    { url = "https://files.pythonhosted.org/packages/ce/1e/38f3420df84395207c366baaf23a2c466adcc658f5a74f69bb634213671c/sciqlopplots-0.54.0-cp312-abi3-macosx_13_0_x86_64.whl", hash = "sha256:6afeed129efbfaee07109c66397ccede4d21d17a249d7982e8efe9d5ac15d698", size = 6379243, upload-time = "2026-12-24T16:25:18.141Z" },
-    { url = "https://files.pythonhosted.org/packages/74/65/a0f9f8bf6f1097a8827daa39c327065adfa863113a5234e942e276457780/sciqlopplots-0.54.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:e9492af0a5a86b69b670f36d055ae80d72d81147720dd0fb5480639cf3de3380", size = 8339961, upload-time = "2026-12-24T16:25:19.464Z" },
-    { url = "https://files.pythonhosted.org/packages/2d/78/962ebcd9100898d33250975470c3177dac6ef6eaf47358a98206a7d84592/sciqlopplots-0.54.0-cp312-abi3-manylinux_2_39_aarch64.whl", hash = "sha256:735e20422bf20fefb9454643829048c56215d20160edf3293f1e9ed838b3bed4", size = 7796359, upload-time = "2026-12-24T16:25:21.101Z" },
-    { url = "https://files.pythonhosted.org/packages/c7/d6/2ce4ff3f6507998a4c81fd272a2ff301e64a83e7672196490568b465e067/sciqlopplots-0.54.0-cp312-abi3-win_amd64.whl", hash = "sha256:a32a1f06b3da7aaace081a77ce3a668a39a9a7b7aa1b29c93fab3b6e067fd68a", size = 4899841, upload-time = "2026-12-24T16:25:22.979Z" },
-    { url = "https://files.pythonhosted.org/packages/3a/5c/a2e1096c14322aadf5784d963d2e98bccdfec1de456405dbe5254395d855/sciqlopplots-0.54.0-cp312-abi3-win_arm64.whl", hash = "sha256:035c0c29c87da62afe848c410286127fd31ec1505415a92b6299d8ed4f06a063", size = 5186130, upload-time = "2026-12-24T16:25:24.263Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/b7/efc0d1067af6fb4be18cc87b183662dc1c4f5b510d5b8b846a2aa9b6e0ca/sciqlopplots-0.54.1-cp312-abi3-macosx_13_0_arm64.whl", hash = "sha256:37d48ca25d441a368f1aac1303eeeffe28d6c33d71c5126e27402916e3d4ad07", size = 5983005, upload-time = "2027-01-01T16:05:24.195Z" },
+    { url = "https://files.pythonhosted.org/packages/91/97/6598d9433198550f1c2432afd3b43356a65bfbdf3cdf86b0cd4890135d0d/sciqlopplots-0.54.1-cp312-abi3-macosx_13_0_x86_64.whl", hash = "sha256:96a537f8d8ecb1a91313310570a3286c54023182b612f439dca8d06d62f45463", size = 6450088, upload-time = "2027-01-01T16:05:26.267Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/b7/1abce39a52a2fafc88020cb7bdc0d412b483deb3b04af0e73ec9cbd29233/sciqlopplots-0.54.1-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:d733bdb9e36a85c5c6af279e5a9945291370134fe87a62c88969fe97f22d73d4", size = 8413770, upload-time = "2027-01-01T16:05:27.747Z" },
+    { url = "https://files.pythonhosted.org/packages/39/e1/87228f106f4f36ee290f91008bde8a73b5dabaeb84ded7cc7a8fa9ee9271/sciqlopplots-0.54.1-cp312-abi3-manylinux_2_39_aarch64.whl", hash = "sha256:611e824c63cfe96413832570d32ecde93ae11c45ab7671bc543a6a58ad3ff945", size = 7879558, upload-time = "2027-01-01T16:05:29.361Z" },
+    { url = "https://files.pythonhosted.org/packages/08/74/0ee47001f608d0e2ed092e8318d410bb4d7c22db455424d537330cddd7c6/sciqlopplots-0.54.1-cp312-abi3-win_amd64.whl", hash = "sha256:435decf2954f43bef4c42755884084d8130c7884b8c39fc8d096e00db103562f", size = 4953290, upload-time = "2027-01-01T16:05:31.254Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/96/0b9b9cfeda00523364b4cf6b18e9ce4d978ef705495cd1428edc9cc12e1c/sciqlopplots-0.54.1-cp312-abi3-win_arm64.whl", hash = "sha256:a3d82b1498239bc9ebb2d38f3dd5b31a32632a94d2e7d67ce07a896c57f8029f", size = 5234330, upload-time = "2027-01-01T16:05:32.543Z" },
 ]
 
 [[package]]
