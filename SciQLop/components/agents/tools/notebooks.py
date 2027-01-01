@@ -263,6 +263,9 @@ def _new_cell(cell_type: str, source: str):
     raise ValueError(f"unknown cell_type: {cell_type!r}")
 
 
+_CELL_CHANGED = "\nThe cell was changed or deleted while it ran: its outputs were not written to the notebook."
+
+
 def run_cell(km, rel_path: str, index: int, sink=None, approved: Optional[str] = None):
     """Run a code cell on the embedded kernel, write its outputs back via the
     sink, and return a concurrent.futures.Future[str] summary. ``km`` is the
@@ -294,8 +297,8 @@ def run_cell(km, rel_path: str, index: int, sink=None, approved: Optional[str] =
     def _done(cf):
         try:
             result = cf.result()
-            the_sink.write_outputs(rel_path, index, result.outputs, result.execution_count)
-            out.set_result(_summarize(result))
+            written = the_sink.write_outputs(rel_path, index, cell, result.outputs, result.execution_count)
+            out.set_result(_summarize(result) + ("" if written else _CELL_CHANGED))
         except Exception as e:  # noqa: BLE001
             out.set_result(f"error: {type(e).__name__}: {e}")
 

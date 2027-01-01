@@ -23,3 +23,19 @@ def test_run_cell_writes_outputs_and_summarizes(tmp_path, qtbot, monkeypatch):
         assert reloaded.cells[0]["execution_count"] == 1
     finally:
         km.shutdown()
+
+
+def test_the_agent_learns_that_the_cell_changed_while_it_ran(tmp_path, qtbot, monkeypatch):
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+    from SciQLop.components.agents.tools import notebooks
+    from tests.cell_results import cell_result, value
+    path = tmp_path / "nb.ipynb"
+    nbformat.write(nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell("6 * 7")]), str(path))
+    monkeypatch.setattr(notebooks, "_resolve_notebook", lambda rel: path)
+    cell = Future()
+    summary = notebooks.run_cell(SimpleNamespace(run_cell=lambda code: cell), str(path), 0)
+    nbformat.write(nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell("other")]), str(path))
+    cell.set_result(cell_result(value("42")))
+    assert "42" in summary.result(timeout=1) and "not written" in summary.result()
+    assert not notebooks.failed(summary.result())

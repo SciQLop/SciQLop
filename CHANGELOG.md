@@ -145,6 +145,7 @@
 
 ### Agent chat
 
+- An agent runs a cell of a notebook: its outputs go under that cell, even if cells were added or removed above it meanwhile. They went under whichever cell had its number.
 - Agents find products by words (`sciqlop_products_tree` with `search`) and virtual products by a part of their path, name the panels they make, and are told which axis each curve is drawn on, which product each fetched variable comes from, and why there is no active panel.
 - Agents: a spectrogram in a panel built by an agent keeps its logarithmic colours. A transform has the last time asked, as an ephemeris does.
 - Fixed: the pictures an agent looks at or makes, such as a screenshot of a plot, show in the chat while it works. With Vibe they never showed. With Claude they showed only once the conversation was loaded again (Claude plugin 0.2.9).
