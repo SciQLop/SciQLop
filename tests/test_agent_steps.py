@@ -143,13 +143,14 @@ def test_code_that_raises_is_a_failed_step(monkeypatch, success):
     import concurrent.futures
     from types import SimpleNamespace
     from SciQLop.components.agents.tools import _builder
+    from .cell_results import cell_result, failure
 
     def submit(_code):
         future = concurrent.futures.Future()
-        future.set_result({"success": success, "error": "ZeroDivisionError"})
+        future.set_result(cell_result() if success else cell_result(failure("ZeroDivisionError")))
         return future
 
-    monkeypatch.setattr(_builder, "_kernel_manager", lambda: SimpleNamespace(submit_cell=submit))
+    monkeypatch.setattr(_builder, "_kernel_manager", lambda: SimpleNamespace(run_cell=submit))
     result = asyncio.run(_builder._exec_python_tool()["handler"]({"code": "1/0"}))
     assert bool(result.get("isError")) is not success
 

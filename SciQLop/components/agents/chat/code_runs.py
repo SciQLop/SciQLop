@@ -52,7 +52,7 @@ class CodeRuns(QObject):
 
         kernel = self._kernel()
         try:
-            run.future = kernel.run_cell_capture(code, on_start=on_start) if kernel else None
+            run.future = kernel.run_cell(code, on_start=on_start) if kernel else None
         except RuntimeError:  # it is starting
             pass
         if run.future is None:
@@ -71,8 +71,8 @@ class CodeRuns(QObject):
         elif run.future.exception() is not None:
             run.end([{"type": "text", "text": f"{run.future.exception()}"}], True)
         else:
-            captured = run.future.result()
-            run.end(shown_output(captured, run.stopped), not (captured["success"] or run.stopped))
+            result = run.future.result()
+            run.end(shown_output(result, run.stopped), not (result.success or run.stopped))
         self.changed.emit()
 
     def _stop(self, run: Run) -> None:

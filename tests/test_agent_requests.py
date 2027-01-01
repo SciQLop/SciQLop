@@ -457,7 +457,7 @@ class _FakeKernel:
     def __init__(self):
         self.ran = []
 
-    def run_cell_capture(self, code):
+    def run_cell(self, code):
         from concurrent.futures import Future
         self.ran.append(code)
         return Future()

@@ -29,29 +29,30 @@ def main() -> None:
 
     QApplication.instance() or QApplication([])
 
+    from SciQLop.components.agents.cell_outputs import last_picture
     from SciQLop.components.jupyter.kernel.manager import KernelManager
 
     km = KernelManager()
     km.start()
     try:
         caller = threading.current_thread().ident
-        km.submit_cell(
+        km.run_cell(
             "import threading as _t; _tid = _t.current_thread().ident"
         ).result(timeout=10)
         _require("cell runs off the caller thread", km.shell.user_ns["_tid"] != caller)
 
-        out = km.submit_cell("print('hello agent')").result(timeout=10)
-        _require("captures stdout", "hello agent" in out["stdout"])
+        out = km.run_cell("print('hello agent')").result(timeout=10)
+        _require("captures stdout", out.outputs[0]["text"] == "hello agent\n")
 
-        err = km.submit_cell("1/0").result(timeout=10)
+        err = km.run_cell("1/0").result(timeout=10)
         _require(
             "reports errors",
-            err["success"] is False and "ZeroDivisionError" in (err["error"] or ""),
+            not err.success and "ZeroDivisionError" in err.error,
         )
 
-        drawn = km.submit_cell("import matplotlib.pyplot as plt\nplt.plot([1, 3, 2]);").result(timeout=30)
-        _require("hands over the figure a cell drew", (drawn["figure"] or b"").startswith(b"\x89PNG"))
-        _require("a cell that draws nothing has no figure", km.submit_cell("1").result(timeout=10)["figure"] is None)
+        drawn = km.run_cell("import matplotlib.pyplot as plt\nplt.plot([1, 3, 2]);").result(timeout=30)
+        _require("hands over the figure a cell drew", (last_picture(drawn.outputs) or b"").startswith(b"\x89PNG"))
+        _require("a cell that draws nothing has no figure", last_picture(km.run_cell("1").result(timeout=10).outputs) is None)
 
         _require("blocking cell keeps the awaiting loop responsive", _loop_stays_live(km))
     finally:
@@ -115,7 +116,7 @@ async def _scenario(km) -> list:
             ticks.append(time.monotonic())
             await asyncio.sleep(0.05)
 
-    cell = asyncio.wrap_future(km.submit_cell("import time; time.sleep(0.8)"))
+    cell = asyncio.wrap_future(km.run_cell("import time; time.sleep(0.8)"))
     await asyncio.gather(cell, ticker())
     return ticks
 

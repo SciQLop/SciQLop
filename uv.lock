@@ -1457,7 +1457,7 @@ wheels = [
 
 [[package]]
 name = "jupyqt"
-version = "0.7.2"
+version = "0.8.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -1467,9 +1467,9 @@ dependencies = [
     { name = "jupyverse", extra = ["jupyterlab"] },
     { name = "pyside6" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ff/1f/c166d54a9b8da345b587c7854de7484b016d47b6c1f9791df7cba2c2e1aa/jupyqt-0.7.2.tar.gz", hash = "sha256:ca0f2407d6989ae17bf816658684e9e10e0fee07467b4ee3203fcd26e70f689d", size = 94784, upload-time = "2026-11-27T21:38:21.011Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c6/aa/ac20d23a2483bfec3d1b4f25abbc1d97cabee36fee6f5a349cc2c3fc7e51/jupyqt-0.8.1.tar.gz", hash = "sha256:8209f6815aaf8a0a10a3ba3f2216b3515ddfc99c58bab191719a3a8cb1818daa", size = 124480, upload-time = "2027-01-01T17:07:58.167Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/30/19/b8f63fca15e61ce56d331f9315ebaa4a02bae753ca116b20fcbaf8d0cba3/jupyqt-0.7.2-py3-none-any.whl", hash = "sha256:ee929db9843a0b5f0a1d09fa076fb6f4fc08ca902efe24b9f68fea27383d60ba", size = 39276, upload-time = "2026-11-27T21:38:19.938Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/cd/20644a3c68e2625437ebe8968431474702e95875174ea87188f5df7836c1/jupyqt-0.8.1-py3-none-any.whl", hash = "sha256:8524a4459a4009a1664d1503139d9d845053cdb4009adbd8d687eb65e35ef481", size = 61205, upload-time = "2027-01-01T17:07:56.819Z" },
 ]
 
 [[package]]
@@ -3477,7 +3477,7 @@ requires-dist = [
     { name = "ipython", marker = "extra == 'all'" },
     { name = "ipywidgets", marker = "extra == 'all'" },
     { name = "jinja2", marker = "extra == 'all'" },
-    { name = "jupyqt", marker = "extra == 'all'", specifier = ">=0.7.2" },
+    { name = "jupyqt", marker = "extra == 'all'", specifier = ">=0.8.1" },
     { name = "jupyterlab-widgets", marker = "extra == 'all'" },
     { name = "keyring", marker = "extra == 'all'" },
     { name = "markdown-it-py", marker = "extra == 'all'" },

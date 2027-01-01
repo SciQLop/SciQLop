@@ -287,6 +287,10 @@
 - uv 0.11 to 0.14. uv removes options in its 0.x releases, so a newer one is allowed once SciQLop is tested with it.
 - Speasy 1.11.0 at least. Frame rotation matrices now come from speasy's 3DView provider (`cdpp3dview/Transforms/<frame>`), in one place for scenes and the AI assistant's `sciqlop_transform` tool, and speasy keeps them in its cache. They stay out of the products tree: a 3×3 matrix is nothing to plot. The assistant's matrices name their frames the speasy way (`COORDINATE_SYSTEM` to `TARGET_SYSTEM`), no longer `from_frame`/`to_frame`. Scenes read a 3DView trajectory's frame from the tag speasy now puts on it, where SciQLop used to parse it out of the description.
 - Speasy 1.10.0 at least. It brings the data reductions that panel templates use (`reduce`), so a template's product is now always drawn reduced. Speasy no longer needs astroquery; pycdfpp moves to 0.20 and pysciqlop-cache to 0.4.
+- jupyqt 0.8.1 at least:
+  - A cell shows what it prints while it runs, and a plot shows without `plt.show()`.
+  - JupyterLab opens web links in your browser. Its copy buttons, printing and full screen work, and renaming a notebook onto another file asks first.
+  - In the agent chat, the text and pictures of a run come in the order the cell made them.
 - SciQLopPlots 0.54.1:
   - Contour lines on spectrograms and 2D histograms go through the data, as in matplotlib. They followed the edges of the coloured cells, up to half a cell away. Each line has one label, and moving around a map with labelled contours is about 3 times faster.
   - A spectrogram on a logarithmic x axis draws its columns where they belong.

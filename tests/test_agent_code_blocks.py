@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from .cell_results import cell_result, display, failure, stream, value
 from .fixtures import qapp_cls, sciqlop_resources  # noqa: F401 — fixtures
 
 from SciQLop.components.agents.chat import ChatMessage, TextBlock
@@ -12,10 +13,6 @@ from SciQLop.components.agents.chat.code_blocks import code_blocks, shown_output
 from SciQLop.components.agents.chat.render_model import transcript_model
 
 _ANSWER = "Try:\n\n1. this\n   ```python\n   a = 1\n   ```\n2. that\n\n```sh\nls\n```\n\n```\nplain\n```\n"
-
-
-def _captured(**fields):
-    return {"stdout": "", "stderr": "", "result": None, "displays": [], "success": True, "error": None} | fields
 
 
 def _codes(message, runs=lambda _id: None):
@@ -46,33 +43,34 @@ def test_two_answers_with_the_same_code_have_their_own_buttons():
 
 
 def test_the_output_reads_without_the_colours_of_the_terminal():
-    assert shown_output(_captured(stdout="\x1b[31mred\x1b[39m\n", result="3")) == [
+    assert shown_output(cell_result(stream("\x1b[31mred\x1b[39m\n"), value("3"))) == [
         {"type": "text", "text": "red"}, {"type": "text", "text": "3"}]
 
 
-def test_a_picture_is_shown_and_its_text_is_not():
-    out = shown_output(_captured(displays=[{"data": {"image/png": "QUJD", "text/plain": "<Figure>"}, "metadata": {}},
-                                           {"data": {"text/plain": "a table"}, "metadata": {}}]))
-    assert out == [{"type": "image", "data_url": "data:image/png;base64,QUJD"}, {"type": "text", "text": "a table"}]
+def test_a_picture_is_shown_where_it_was_drawn_and_its_text_is_not():
+    out = shown_output(cell_result(stream("before\n"), display(image_png="QUJD", text_plain="<Figure>"),
+                                   stream("after\n"), display(text_plain="a table")))
+    assert out == [{"type": "text", "text": "before"}, {"type": "image", "data_url": "data:image/png;base64,QUJD"},
+                   {"type": "text", "text": "after"}, {"type": "text", "text": "a table"}]
 
 
 def test_a_picture_cannot_leave_its_attribute():
-    out = shown_output(_captured(displays=[{"data": {"image/png": '"><script>', "text/plain": "x"}, "metadata": {}}]))
+    out = shown_output(cell_result(display(image_png='"><script>', text_plain="x")))
     assert out == [{"type": "text", "text": "x"}]
 
 
-def test_an_error_is_told_once():
-    told = _captured(stdout="Traceback…\nZeroDivisionError: division by zero\n", success=False,
-                     error="ZeroDivisionError: division by zero")
-    assert [p["text"].count("ZeroDivisionError") for p in shown_output(told)] == [1]
-    silent = _captured(success=False, error="ValueError: ")
-    assert shown_output(silent) == [{"type": "text", "text": "ValueError"}]
+def test_an_error_is_told_once_with_where_it_comes_from():
+    raised = failure("ZeroDivisionError", "division by zero",
+                     ["-" * 75, "\x1b[31mZeroDivisionError\x1b[39m  Traceback (most recent call last)", "----> 1 1/0"])
+    assert shown_output(cell_result(raised)) == [
+        {"type": "text", "text": "ZeroDivisionError  Traceback (most recent call last)\n----> 1 1/0"}]
+    assert shown_output(cell_result(failure("ValueError"))) == [{"type": "text", "text": "ValueError"}]
 
 
 def test_a_stopped_run_keeps_what_it_printed_without_a_traceback():
-    printed = f"step 1\n{'-' * 75}\nKeyboardInterrupt      Traceback (most recent call last)\n…"
-    assert shown_output(_captured(stdout=printed, success=False, error="KeyboardInterrupt: "), stopped=True) == [
-        {"type": "text", "text": "step 1"}, {"type": "text", "text": "Stopped."}]
+    stopped = cell_result(stream("step 1\n"), failure("KeyboardInterrupt", "", ["KeyboardInterrupt  Traceback", "…"]))
+    assert shown_output(stopped, stopped=True) == [{"type": "text", "text": "step 1"},
+                                                   {"type": "text", "text": "Stopped."}]
 
 
 # ---------------------------------------------------------------- runs
@@ -81,7 +79,7 @@ class _Kernel:
     def __init__(self):
         self.cells, self.interrupted = [], 0
 
-    def run_cell_capture(self, code, on_start=None):
+    def run_cell(self, code, on_start=None):
         future = Future()
         self.cells.append((code, future, on_start))
         return future
@@ -105,7 +103,7 @@ def test_a_run_shows_that_it_runs_then_its_output(qtbot, runs, kernel):
     runs.toggle("c1", "1+1")
     assert runs.of("c1").running and runs.of("c2") is None
     with qtbot.waitSignal(runs.changed):
-        kernel.cells[0][1].set_result(_captured(result="2"))
+        kernel.cells[0][1].set_result(cell_result(value("2")))
     run = runs.of("c1")
     assert (run.running, run.failed, run.output) == (False, False, [{"type": "text", "text": "2"}])
 
@@ -122,12 +120,12 @@ def test_stop_interrupts_only_a_cell_that_started(qtbot, runs, kernel):
     runs.toggle("c2", "sleep()")
     assert kernel.interrupted == 1 and len(kernel.cells) == 2
     with qtbot.waitSignal(runs.changed):  # a cell that awaited ends without an error
-        kernel.cells[1][1].set_result(_captured())
+        kernel.cells[1][1].set_result(cell_result())
     assert runs.of("c2").output == [{"type": "text", "text": "Stopped."}] and not runs.of("c2").failed
 
 
 class _StartingKernel:
-    def run_cell_capture(self, code, on_start=None):
+    def run_cell(self, code, on_start=None):
         raise RuntimeError("kernel thread is not running")
 
 

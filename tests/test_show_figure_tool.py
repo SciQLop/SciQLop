@@ -48,11 +48,12 @@ def test_the_figure_of_the_agent_s_last_cell_is_found(qtbot, monkeypatch):
     That the kernel hands the picture over is checked with a real one in _kernel_subproc_checks.py."""
     import matplotlib.pyplot as plt
     from SciQLop.components.agents.tools import _builder as builder, figure
+    from .cell_results import cell_result, display
     plt.close("all")
     monkeypatch.setattr(figure, "_last_drawn", None)
     answer = Future()
-    answer.set_result({"success": True, "figure": b"the picture"})
-    monkeypatch.setattr(builder, "_kernel_manager", lambda: SimpleNamespace(submit_cell=lambda _code: answer))
+    answer.set_result(cell_result(display(image_png=base64.b64encode(b"the picture").decode())))
+    monkeypatch.setattr(builder, "_kernel_manager", lambda: SimpleNamespace(run_cell=lambda _code: answer))
     tools = {t["name"]: t["handler"] for t in builder.build_sciqlop_tools(MagicMock())}
     ran = asyncio.run(tools["sciqlop_exec_python"]({"code": "plt.plot([1, 3, 2])"}))
     assert "sciqlop_show_figure" in ran["content"][0]["text"]

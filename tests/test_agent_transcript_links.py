@@ -63,8 +63,6 @@ class _FakeLabWidget:
 
 
 class _FakeJupyter:
-    _launcher = None
-
     def __init__(self):
         self.lab = _FakeLabWidget()
         self.opened = []
@@ -76,10 +74,13 @@ class _FakeJupyter:
         self.opened.append(path)
         return self.lab
 
+    def set_theme(self, theme):
+        pass
 
-def test_open_in_lab_opens_the_file_in_the_running_lab_without_reloading():
+
+def test_open_in_lab_opens_the_file_in_the_running_lab_without_reloading(qapp):
     from SciQLop.components.jupyter.kernel.manager import KernelManager
-    km = KernelManager.__new__(KernelManager)
+    km = KernelManager()
     km._jupyter = _FakeJupyter()
     assert km.open_in_lab("sub dir/a b.png") is km._jupyter.lab
     assert km._jupyter.opened == ["sub dir/a b.png"]

@@ -11,6 +11,7 @@ import time
 from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from jupyqt.cells import CellResult
 from PySide6.QtCore import QCoreApplication, Qt
 
 QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
@@ -63,11 +64,14 @@ class _Kernel:
     def __init__(self):
         self.cells = []
 
-    def run_cell_capture(self, code, on_start=None):
+    def run_cell(self, code, on_start=None):
         self.cells.append(code)
         future = Future()
-        future.set_result({"stdout": "<i>out</i>\n", "stderr": "", "result": "2", "success": True, "error": None,
-                           "displays": [{"data": {"image/png": DOT}}]})
+        future.set_result(CellResult([
+            {"output_type": "stream", "name": "stdout", "text": "<i>out</i>\n"},
+            {"output_type": "display_data", "data": {"image/png": DOT}, "metadata": {}},
+            {"output_type": "execute_result", "data": {"text/plain": "2"}, "metadata": {}, "execution_count": 1},
+        ], None, 1))
         return future
 
 

@@ -15,6 +15,9 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from jupyqt.cells import CellResult
+
+from SciQLop.components.agents.cell_outputs import error_text, last_picture, printed, value_text
 from SciQLop.core import memory_watch, products_loading, products_on_demand
 from SciQLop.user_api.threading import on_main_thread
 from SciQLop.user_api import jobs as user_api_jobs
@@ -1312,13 +1315,14 @@ def _exec_python_tool() -> Dict[str, Any]:
         if km is None:
             return _error_content("embedded IPython kernel is not available")
         try:
-            result = await asyncio.wrap_future(km.submit_cell(str(payload["code"])))
+            result = await asyncio.wrap_future(km.run_cell(str(payload["code"])))
         except Exception as e:
             return _error_content(f"{type(e).__name__}: {e}")
-        if result.get("figure"):
-            figure.remember(result["figure"])
+        picture = last_picture(result.outputs)
+        if picture:
+            figure.remember(picture)
         content = {"content": [{"type": "text", "text": _format_exec_result(result)}]}
-        return content if result.get("success") else _as_error(content)
+        return content if result.success else _as_error(content)
 
     return {
         "name": "sciqlop_exec_python",
@@ -1351,18 +1355,15 @@ def _truncate_traceback(text: str, head: int = 20, tail: int = 20, max_lines: in
     return "\n".join(lines[:head] + [f"  … [{omitted} lines elided] …"] + lines[-tail:])
 
 
-def _format_exec_result(result: Dict[str, Any]) -> str:
-    lines: List[str] = []
-    if result.get("stdout"):
-        lines.append(f"stdout:\n{result['stdout'].rstrip()}")
-    if result.get("stderr"):
-        lines.append(f"stderr:\n{result['stderr'].rstrip()}")
-    if result.get("result") is not None:
-        lines.append(f"result: {result['result']}")
-    if result.get("figure"):
+def _format_exec_result(result: CellResult) -> str:
+    outputs = result.outputs
+    lines = [f"{stream}:\n{text.rstrip()}" for stream in ("stdout", "stderr") if (text := printed(outputs, stream))]
+    value = value_text(outputs)
+    if value is not None:
+        lines.append(f"result: {value}")
+    if last_picture(outputs):
         lines.append("figure: drawn, sciqlop_show_figure returns it")
-    if not result.get("success") and result.get("error"):
-        lines.append(f"error: {_truncate_traceback(str(result['error']))}")
+    lines += [f"error: {_truncate_traceback(error_text(o))}" for o in outputs if o["output_type"] == "error"]
     return "\n\n".join(lines) if lines else "ok (no output)"
 
 

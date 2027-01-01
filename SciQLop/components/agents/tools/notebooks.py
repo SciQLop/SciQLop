@@ -10,6 +10,8 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from SciQLop.components.agents.cell_outputs import printed, value_text
+
 _PRUNED_DIRS = {
     ".venv", ".venv-b", "venv", ".ipynb_checkpoints", "__pycache__", ".git",
     "node_modules", "site-packages", "archive", ".tox", ".mypy_cache",
@@ -268,7 +270,6 @@ def run_cell(km, rel_path: str, index: int, sink=None, approved: Optional[str] =
     import nbformat
     from concurrent.futures import Future
     from ._notebook_sink import DiskNotebookSink
-    from ._outputs import to_nbformat
 
     nb_path = _resolve_notebook(rel_path)
     nb = nbformat.read(str(nb_path), as_version=4)
@@ -287,15 +288,14 @@ def run_cell(km, rel_path: str, index: int, sink=None, approved: Optional[str] =
     _refuse_other_code(cell, approved)
     the_sink = sink or DiskNotebookSink()
 
-    cap_future = km.run_cell_capture(source)
+    cap_future = km.run_cell(source)
     out: Future = Future()
 
     def _done(cf):
         try:
-            captured = cf.result()
-            outputs = to_nbformat(captured)
-            the_sink.write_outputs(rel_path, index, outputs, captured["execution_count"])
-            out.set_result(_summarize(captured))
+            result = cf.result()
+            the_sink.write_outputs(rel_path, index, result.outputs, result.execution_count)
+            out.set_result(_summarize(result))
         except Exception as e:  # noqa: BLE001
             out.set_result(f"error: {type(e).__name__}: {e}")
 
@@ -309,14 +309,13 @@ def failed(summary: str) -> bool:
     return head.startswith("error:") or (head.startswith("[") and head.endswith("] error"))
 
 
-def _summarize(captured) -> str:
-    n = captured.get("execution_count")
-    head = f"[{n}] " + ("ok" if captured.get("success") else "error")
-    parts = [head]
-    if captured.get("stdout"):
-        parts.append("stdout: " + captured["stdout"].strip()[:500])
-    if captured.get("result") is not None:
-        parts.append("result: " + str(captured["result"])[:500])
-    if not captured.get("success"):
-        parts.append(captured.get("error") or "cell failed")
+def _summarize(result) -> str:
+    parts = [f"[{result.execution_count}] " + ("ok" if result.success else "error")]
+    stdout, value = printed(result.outputs, "stdout"), value_text(result.outputs)
+    if stdout:
+        parts.append("stdout: " + stdout.strip()[:500])
+    if value is not None:
+        parts.append("result: " + value[:500])
+    if not result.success:
+        parts.append(result.error)
     return "\n".join(parts)
