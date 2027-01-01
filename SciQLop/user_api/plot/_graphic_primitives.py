@@ -112,9 +112,11 @@ class Pixmap(_PlotItem):
 
         bounding_box = QRectF(QPointF(x, y), QPointF(x + width, y + height))
 
+        impl = plot._get_impl_or_raise()
         self._impl: _SciQLopPixmapItem = _SciQLopPixmapItem(
-            plot._get_impl_or_raise(), pixmap, bounding_box,
+            impl, pixmap, bounding_box,
             False, _coordinate_system_to_sqp(coordinate_system))
+        impl.replot()
 
     @property
     @on_main_thread
@@ -172,6 +174,7 @@ class Ellipse(_PlotItem):
         # Not in the constructor: with a tooltip there, Shiboken reads (False, coordinates, tooltip)
         # as (line_color, line_width, fill_color) and the box is taken as pixels.
         self._impl.set_tool_tip(tool_tip)
+        impl.replot()
 
         self.line_color = line_color if line_color is not None else _default_foreground(impl)
         if line_width is not None:

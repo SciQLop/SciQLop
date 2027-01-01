@@ -96,6 +96,27 @@ def test_pixmap(any_plot):
     assert item.position is not None
 
 
+@pytest.mark.parametrize("name, arguments", [
+    ("Text", dict(text="HELLO", x=60, y=60, color="#ff0000", font_size=40)),
+    ("CurvedLine", dict(start=(60, 60), stop=(160, 160), color="#ff0000", line_width=9)),
+    ("Ellipse", dict(x=60, y=60, width=90, height=90, fill_color="#ff0000")),
+    ("Pixmap", dict(x=60, y=60, width=90, height=90, image=_png_bytes()))])
+def test_a_drawing_appears_without_waiting_for_the_next_redraw(main_window, direct_plot, qtbot, name, arguments):
+    from SciQLop.user_api import plot as api
+    from SciQLop.user_api.plot.enums import CoordinateSystem
+
+    def red():
+        image = direct_plot._get_impl_or_raise().grab().toImage()
+        return sum(image.pixelColor(x, y).name() == "#ff0000" for x in range(40, 220, 2) for y in range(40, 220, 2))
+
+    main_window.resize(900, 600)
+    main_window.show()
+    qtbot.wait(500)
+    assert red() == 0
+    item = getattr(api, name)(direct_plot, coordinate_system=CoordinateSystem.Pixel, **arguments)  # noqa: F841
+    qtbot.waitUntil(lambda: red() > 20, timeout=3000)
+
+
 def test_horizontal_line(any_plot):
     from SciQLop.user_api.plot import HorizontalLine
 

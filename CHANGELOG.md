@@ -218,6 +218,7 @@
 
 ### Plotting
 
+- An `Ellipse` or a `Pixmap` shows at once. It waited for the plot's next redraw, a mouse move for example.
 - `Ellipse` draws in data coordinates again. The box was read as pixels, far outside the plot, so nothing showed; only ellipses placed with `CoordinateSystem.Pixel` did.
 - A panel opened from a template has the name of the template. It was called `Panel3`.
 - A template that doesn't say whether an axis is logarithmic leaves it as the product has it. It made the colours of a spectrogram linear.
