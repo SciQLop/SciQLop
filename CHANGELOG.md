@@ -2,401 +2,199 @@
 
 ## Unreleased
 
-### Catalogs: Shared Catalogs (cocat-rs) replaces the tscat catalogues
+**In short**
 
-- Catalogs (cocat-rs): when you are signed out, the first line of the catalogue pane says so. Double-click it to sign in.
-- Catalogs (cocat-rs): the default CoCat server is now `https://sciqlop.lpp.polytechnique.fr/cocat/`, which runs cocat-rs. A saved `/cocat-dev/` address keeps working: it stays as another name for the same server.
-- **The old catalogue plugins are removed**: "Tscat Catalogs" ("My Catalogs") and the old Python "Collaborative Catalogs" ("Shared"). If you need the tscat catalogues plugin itself, keep an older SciQLop. Their entries disappear from Settings › Plugins, and `tscat_gui` is no longer a dependency.
-- The cocat-rs catalogue plugin, "Catalogs (cocat-rs)" in the catalog tree, ships with SciQLop and is on by default. If you had installed it from the Plugin Store, SciQLop now loads its own copy, and the separately installed package is ignored (it can be removed from the workspace).
-- **Your tscat catalogues are imported at the first start**: events, attributes, ratings, tags, the trash, and dynamic catalogues as smart catalogues. Signed in, they go into your account's own project, which is private and cannot be shared. Signed out, they go into "My catalogues", kept on this computer, and SciQLop offers to move them into your account when you sign in. What cannot be kept as it was (an event dated before 1677 or after 2262, a filter CoCat cannot express) is listed in a message and in the log. If another program holds the tscat database (an older SciQLop still running), SciQLop says so once and tries again quietly at each start. "Import tscat catalogues" in a project's menu does the same on request, and never makes duplicates.
-- Catalogs (cocat-rs): bringing catalogues into your account (the move at sign-in, "Move into …", the tscat import at the first start and from the menu) never loses what your account already holds. What only one side has comes in or stays. When a catalogue is on both sides in different versions (the same tscat catalogues imported on two computers, then changed), or two catalogues share one name in one folder, one window lists them with a summary of each side (events, events only on that side, events that differ, last change) and you choose for each: keep your account's, keep this computer's, or keep both (this computer's under a name you type, "… (from this computer)" to start with; a name already in that folder is refused). By default your account's version stays, and two catalogues of one name are both kept. Cancel brings nothing in and asks again later. Before, one of the two versions was dropped at random. "All events" no longer disappears after an import or a move, and a catalogue made and trashed before another computer syncs no longer shows there. The move question names the local catalogues as the tree shows them ("On this computer").
-- **Going back to an older SciQLop**: the tscat database is only read, never changed. An older SciQLop finds your tscat catalogues as they were at the upgrade. Catalogues made or edited in SciQLop since then are not in tscat, and do not go back into it.
-- A smart catalogue whose rule cannot be used says so: its tooltip reads "Invalid rule" with the reason, instead of asking to update cocat-rs, and the status bar tells it once.
-- A smart catalogue has a funnel in its colour in the catalog tree, instead of the dot of a catalogue you fill by hand. Its colour still matches its events on the plots.
-- Catalogs: each open project shows "All events", every event of the project outside the trash, read when you open it and kept up to date. It is a view: nothing to rename, delete or edit.
-- Catalogs: the event table shows a catalogue's columns in its file's own order, when the catalogue keeps one (AMDA catalogues shared through the relay do): "Col 2" comes before "Col 10" again. Other columns follow, sorted, as before.
-- Catalogs: the event table's filter no longer slows typing on big catalogues (it matches in the background), says how many events it keeps ("1,203 of 116,370"), and is remembered for each catalogue until SciQLop closes. "Show only these on the plots" (off by default) makes the panels draw only the events the filter keeps.
-- Notebooks and agents: `catalogs.filter(path, text)` gives the events of any catalogue that the browser's filter box would keep.
-- Catalogs (cocat-rs): a project or a public catalogue opens in the background. The window no longer stops while a big one is read from its copy on this computer; meanwhile its icon, tooltip and menu say "Opening…". SciQLop needs cocat-rs 0.13.33, which also gives the memory of a closed project back: before, each sign-out, reconnection or "Unfollow" kept it until SciQLop was closed, hundreds of MB for a big catalogue.
-- Catalogs (cocat-rs): signing in no longer freezes SciQLop for seconds. Opening a project read every catalogue's events on the spot, 4 s for one of 87,000 events; now a catalogue is read in the background when first used (opened, plotted, searched), as smart catalogues already were.
-- Catalogs: a catalogue of 100,000 events opens in about 0.2 s instead of 8 s, and each change of its filter shows in about 25 ms instead of 2 to 11 s. The event table now sorts and filters its events itself, once per change, instead of row by row.
-- Catalogs (cocat-rs): the box above a catalogue's events is the CoCat web app's search box. It takes plain words or a search (`tag:shock confidence:>=0.7`), filters as you type without freezing on big projects, colours the parts of a search, completes fields, tags, authors and catalogue names, says what is wrong in plain words with the wrong part underlined (the table keeps the last good filter meanwhile), and offers the web app's presets. "Save as smart catalogue…" makes a smart catalogue of the search, looking in the shown catalogue or in all events of the project, and opens it. `catalogs.filter` takes the same language on these catalogues. Needs cocat-rs 0.12.
-- Catalogs (cocat-rs): "Search in" under the box, as in the web app. "This catalogue" filters what it holds; nothing is saved. "All events" searches the whole project and "Public catalogues" the public catalogues on the server: the table shows what the catalogue would hold with that search as its own, with how many events would match, and the public catalogue each event comes from. "Save" keeps it, "Revert" gives the saved search back. A catalogue with a search opens on where it looks. A project's "All events" has a "Public catalogues" switch instead, which only shows what they hold. A search with no text form (merge, shift, window…) says so and offers "Edit as JSON…". A text that does not read yet (half typed) leaves the table as it was before it, instead of showing "0 of N".
-- Catalogs (cocat-rs): a catalogue's right-click menu has "Save version…", where its History is: it saves the whole project as a version named after the catalogue, and the catalogue's History lists it when it changed the catalogue. On a project, the entry now reads "Save version of the whole project…".
-- Catalogs (cocat-rs): "New catalogue…" and "New folder…" show again in My catalogues and in the projects you can edit (rows in the tree, and the New menu), not only in a folder made later. The tree placed each project from the project list, before it was joined and writable, and was never told it now was.
-- Catalogs (cocat-rs): Tab completes in the search box. With the list open, it takes the highlighted suggestion, or the first; with the list closed, it takes the only suggestion for the word at the cursor, or opens the list when several fit. With nothing to complete, Tab moves on as before; Shift+Tab always moves back.
-- Catalogs (cocat-rs): in "Public catalogues", the search box completes and checks `catalogue:` with the server's public catalogue names, not the project's: a suggestion it offers is never refused afterwards ("No catalogue is named …"). While the line has a mistake, or the public catalogues cannot be asked, there is no count and no Save. When the server sends only the first public events of more, the count says so. Needs cocat-rs 0.12.8.
-- Catalogs (cocat-rs): the search box completes the right word, and underlines the right part, after an emoji; a mistake at the end of the line (`tag:`) is underlined too.
-- Catalogs (cocat-rs): event discussions, as in the web app. An event with messages shows a bubble with their count at the start of its row in the event table. Right-click an event (in the table or on a plot) › Discussion… opens its messages: write one, mention a member of the project with Mention (or @ and their email), delete your own. When someone mentions you, SciQLop tells you. Counts are checked every 45 s while signed in and online. A project kept on this computer, or a followed public catalogue, has no discussions. Providers can show their own badge on event rows (`CatalogProvider.event_badge`).
-- Catalogs (cocat-rs): a panel's right-click › Catalogs › "Public catalogues here…" lists the public catalogues with events in the panel's time range, most events first, with how many are in the range. Tick one to show its events on the panel; it loads if needed. This is the web app's "catalogues with events on a date", from the server's search of every public catalogue. When the range holds more than the 10,000 events the server sends, the window says some catalogues may be missing. Shown while signed in and online. Plugins can add their own entries to this Catalogs submenu (menu location `panel.catalogs`).
-- Catalogs (cocat-rs): a public catalogue's tooltip says when its events run, and its phenomenon, observer and tags, before it is loaded. The CoCat server sends these from cocat-rs 0.13.22; with an older server the tooltip is as before.
-- Catalogs (cocat-rs): SciQLop needs cocat-rs 0.13.27. The search box offers `note:`: `note:shock` finds the events whose note contains "shock", `_exists_:note` those that have a note. A smart catalogue made on the web with `note:` is no longer shown as having an invalid rule. In the Jupyter console and notebooks, projects, catalogues and events print as one readable line, and as a card in a notebook. A CSV with no stop column, or an empty stop, imports as instant events.
-- Catalogs (cocat-rs): SciQLop needs cocat-rs 0.13.6. When the CoCat server is out of reach in a way other than refusing the connection (it says nothing, the connection drops, a proxy answers 502, 503 or 504), SciQLop now starts with your last session's catalogues and tries again, instead of showing no catalogue and not being able to quit. An edit made while a project is syncing with the server is no longer lost to an error.
-- Catalogs (cocat-rs): SciQLop needs cocat-rs 0.12.11. On Windows, a new install no longer fails right after sign-in with "Cannot open project …: Access denied (os error 5)". In a search of the public catalogues, the search box completes attribute values (`region_name:Ma` offers Magnetosheath, Magnetopause…), also after a closing quote. It no longer loses a saved search on the public catalogues when it is read back (0.12.7), no longer crashes now and then when an event is added just after joining a project, and underlines a misspelt field (`auhtor:alice`) in a search of the public catalogues.
-- Catalogs (cocat-rs): the search box's completion list shows each suggestion's kind (field, attribute, tag, catalogue, author, value or keyword) in small grey at the right of its row. The suggestions come ranked: names you began typing first, then by kind. AND is offered where OR is. Needs cocat-rs 0.12.5.
-- Catalogs (cocat-rs): a catalogue's saved search reads back as you typed it, whichever "Search in" it uses: a search on the public catalogues such as `start:>2018` no longer comes back with no text form, editable only as JSON. SciQLop needs cocat-rs 0.12.4 for this. With cocat-rs 0.12.3, a smart catalogue or "All events" emptied itself after any edit; fixed. A misspelt field (`auhtor:me`) is underlined again, with its "did you mean".
-- Catalogs: one "New" submenu in the catalogue tree's right-click menus, listing only what can be made there, always in the same order: Catalogue, Smart catalogue…, Folder (in My catalogues, a project, a folder), and Project… (on the sections). Read-only projects and public catalogues have none. "Smart catalogue…" makes an empty catalogue there, selects it and opens its search box on "All events": what you type shows in the table, and Save makes it the catalogue's search (the presets are behind the box's Presets button). A smart catalogue's menu has "Edit search…". The "New catalogue…" and "New folder…" rows in the tree stay as the one-click path. Each catalogue provider declares what it can make.
-- Catalogs: if a catalogue's own filter box fails to open (a broken or outdated plugin), the browser shows the plain text filter instead and writes the error to the logs. Before, the filter bar was left empty. The cocat-rs plugin also asks for cocat-rs 0.12 now, like SciQLop: it used to ask for 0.11 and downgraded it at startup.
-- Workspaces: the plugins shipped with SciQLop get their packages from SciQLop itself (`sciqlop[all]` now includes cocat-rs and tscat). The launcher no longer copies their version pins into the workspace: an older launcher used to write its own, older pins (cocat-rs 0.11) and downgrade what the workspace's SciQLop needed.
-- Notebooks and agents: `catalogs.create_smart(path, search, source=None)`, `search_of`, `set_search`, `rule_of`, `set_rule`, `remove_search` and `freeze`. A wrong search raises a `cocat_rs.QueryError` that says where and suggests the field meant.
-- In the catalog tree, a smart catalogue offers "Edit as JSON…" (its rule as JSON, checked as you type by previewing what it would hold, for searches one line cannot say: merge, shift, window…), "Freeze…" (a normal catalogue holding the events it picks now) and "Remove the search…" (it keeps the events it lists and stops adding events).
-- Smart catalogues are read when you first open them, in the background, never when their project opens. Opening a project with a 116 000-event smart catalogue no longer freezes SciQLop (1.9 s before), and an edit in it freezes it for about 50 ms instead of over a second: a re-read now changes only the events that changed.
-- Events that no catalogue lists in tscat are shown, after the import, by a smart catalogue "Not in any catalogue" in the project they went to. Importing again does not make a second one, even renamed, and none is made when every event is in a catalogue.
-- Notebook paths: `"My Catalogs//events"` becomes `"Catalogs (cocat-rs)//events"`. Without a project, a path means your default project (your account's own project, or "My catalogues" signed out); `catalogs.list()` prints the full path, with the project's id. Changes are stored at once: `catalogs.persist()` is not needed for them.
-- **The Catalogs panel is in three sections**: My catalogues (your own catalogues, shown directly, where new ones go), Shared (projects shared with others, yours or theirs) and Reference (public catalogues, AMDA, plugin lists). A project's state (synced, offline, read-only, on this computer, open in another window...) is a badge on its icon, explained in its tooltip, instead of words after its name. Signed out, Shared says "Sign in to see shared projects". Dropping a catalogue on another project copies it. When two rows side by side have the same name but come from different providers, each shows its provider's name in grey. Notebook paths do not change: they still start with the provider's name.
-- Smart catalogues whose rule searches the public catalogues now work in projects kept on this computer when you are signed in, and are read again every 5 minutes, since the public catalogues change on the server. Signed out, their tooltip says to sign in. Needs cocat-rs 0.10.1.
-- `catalogs.get()` returns each event's tags and rating with Catalogs (cocat-rs), and they follow changes made elsewhere (another person, a public catalogue). Needs cocat-rs 0.10.2.
-- Smart catalogues and links are read again in the background after an edit: in a big project an edit no longer freezes SciQLop for a moment (about a third of a second with 100 000 events and five smart catalogues). Needs cocat-rs 0.10.2.
-- Several SciQLop windows can run at once. A project kept on this computer is open in one window at a time: the others show it as "open in another SciQLop window". Right-click it > Release in the window that has it, then > Open here in the other one. A window that crashes frees its projects. Projects on the CoCat server stay live in every window that is signed in; a second window downloads them again at each start, and shows them only while it is connected to the server. The tscat import runs once, even when two windows start together.
+- New catalogues, shared live with other people, with smart catalogues and a real search. Your tscat catalogues are imported.
+- SciQLop starts sooner and takes far less memory.
+- The AI chat is new: one tab per conversation, `@` and `#` to name things, Undo, and links to your plots.
+- Planetary scenes: orbits with the magnetopause and the bow shock.
+- 3D particle distributions can be plotted: choose how to reduce them.
+- `sciqlop --batch script.py` makes plots without a window.
+- Short animated guides, a new guided tour, rewritten tutorials, and a cleaner look.
+
+It also has all the fixes of 0.14.2.
+
+### Before you upgrade
+
+- **Your tscat catalogues are imported at the first start**, with their events, attributes, ratings, tags, trash and dynamic catalogues. What cannot be kept as it was (an event before 1677 or after 2262, a filter that has no equivalent) is listed in a message and in the log. "Import tscat catalogues", in a project's menu, does it again on request and never makes duplicates.
+- **You can go back to an older SciQLop**: the tscat database is only read, never changed. The older version finds your catalogues as they were at the upgrade, without what you changed since.
+- The two old catalogue plugins, "Tscat Catalogs" and "Collaborative Catalogs", are gone. If you had installed Catalogs (cocat-rs) from the Plugin Store, SciQLop now uses its own copy.
+- In notebooks, catalogue paths start with `Catalogs (cocat-rs)//` instead of `My Catalogs//`. The old paths still reach the imported catalogues. Changes are stored at once: `catalogs.persist()` is not needed for them.
+- Plugins: see "For plugin authors" below.
+
+### Known issue
+
+- SciQLop can close by itself, rarely and at random. The cause is in PySide6 6.12 and is reported there ([PYSIDE-3523](https://bugreports.qt.io/browse/PYSIDE-3523), [PYSIDE-3524](https://bugreports.qt.io/browse/PYSIDE-3524)), not fixed yet.
+
+### Catalogues
+
+**Where they are**
+
+- The Catalogs panel has three sections: My catalogues (yours), Shared (projects shared with others) and Reference (public catalogues, AMDA, plugin lists). A badge on a project's icon says its state: synced, offline, read-only…
+- Signed out, your catalogues stay on this computer. Sign in to a free CoCat account to find them on your other computers and to share projects. SciQLop then offers to move them into your account.
+- When the account already holds another version of a catalogue, or one with the same name, a window shows both and you choose: keep one, the other, or both. Nothing is dropped without asking.
+- Without network, SciQLop starts with the catalogues of your last session and tries again by itself.
+- Several SciQLop windows can run at once. A project kept on this computer is open in one of them at a time.
+
+**Finding events**
+
+- The box above a catalogue's events takes plain words or a search such as `tag:shock confidence:>=0.7`. It completes names, and says what is wrong in plain words.
+- It can search this catalogue, all events of the project, or the public catalogues on the server.
+- **Smart catalogues**: save a search as a catalogue, and it fills itself. "Freeze…" makes a normal catalogue of what it holds now.
+- "All events" shows every event of a project.
+- A panel's right-click › Catalogs › "Public catalogues here…" lists the public catalogues with events in the panel's time range.
+- "Show only these on the plots" makes the panels draw only the events the filter keeps.
+
+**Working on events**
+
+- Right-click an event on a plot to edit its attributes, zoom to it, copy its times or delete it. The Menu key opens the same menu for the selected event.
+- Discuss an event with the members of its project: right-click › Discussion… You are told when someone mentions you.
+- Save versions of a project, and see a catalogue's history.
+- Events without duration show as a clear line on plots. Settings › Catalogs › Spans chooses which events get solid edges.
+- Edit mode on a panel without an editable catalogue offers "New catalog…", instead of leaving you stuck.
+- Event times show milliseconds when they have some, and say that they are UTC.
+
+**Speed**
+
+- A catalogue of 100,000 events opens in about 0.2 s instead of 8 s, and filtering it no longer slows your typing.
+- Closing SciQLop after working with big catalogues no longer takes minutes.
+
+**From Python**
+
+- `catalogs.filter(path, text)` gives the events a search finds. `create_smart`, `search_of`, `set_search`, `remove_search` and `freeze` handle smart catalogues.
+- `catalogs.get()` returns tags and ratings. `save()`, `create()` and `add_events()` keep the attributes and the identity of Speasy events.
+
+### AI agents
+
+**The chat**
+
+- One tab per open conversation, whichever agent it is with. Several can work at once, and one list shows the conversations of every agent.
+- You are told when an answer is ready or when an agent needs you, by a mark on the chat's icon and a notice. Settings › Agent chat › Notifications changes this.
+- Enter sends, Shift+Enter starts a new line. A message sent while the agent answers waits its turn, and can be edited or removed.
+- Sign in to an agent from the chat, without a terminal or a restart (Mistral Vibe). Claude Code updates are offered there too.
+- Steps read in plain words ("Plotted a product: FGM b_gse") and open for the details. A failed answer has "Try again".
+- Stop always works: an agent that does not react within 3 seconds is replaced, and the conversation goes on.
+
+**Your plots and the chat**
+
+- Name things instead of describing them: `@` for products, catalogues and files, `#` for what is on screen, `/` for the agent's commands. You can also drag products, events, catalogues and files into the chat.
+- "Ask the assistant…" is in the right-click menu of plots, events, catalogues and products.
+- Times and products in an answer are links to your plots. Links to files open in the JupyterLab pane.
+- Undo takes back what an answer did to your plots, and leaves what you did since.
+- Python code in an answer can be run where you read it, copied, or added to a notebook.
+- The pictures an agent makes show in the chat while it works.
+
+**What agents may do**
+
+- The modes are "Read-only", "Asks first" and "Auto-approve". They hold for Mistral Vibe too, which used to change files without asking when its own settings allowed it.
+- Questions say in plain words what the agent wants to do, and show the whole code, command or change.
+- Only the agents SciQLop started can use its tools. Before, any program on the computer could.
+- A notebook cell's results go under the cell that ran, even if cells were added or removed above it meanwhile.
+- An agent plugin that fails to start no longer stops the others.
+
+### Start and memory
+
+- The window shows several seconds sooner (2 s instead of 10 s on a fast Linux machine). It no longer waits for the data servers: each archive appears in the products tree when its server answers.
+- After the start, SciQLop takes 0.9 GB instead of 3.5 GB, measured on Linux with every archive on. Smart search takes 1.5 GB instead of 4.7 GB.
+- SciQLop warns once when the computer runs low on memory, and names the largest notebook variables.
+- When the window stops responding for more than 3 seconds, SciQLop writes what it was doing in its `diagnostics` folder. This helps us fix freezes.
 
 ### Products
 
-- For now SciQLop's main requires Speasy's main, to try its new inventory before Speasy 1.12 is released. It is installed with git, so a workspace that follows SciQLop's main needs git on the computer, on Windows too.
-- SciQLop starts with far less memory, and its products are ready sooner: the products tree now reads Speasy's inventory in place instead of copying it. On a Linux machine with every archive on, the memory after the start goes from 3.5 GB to 0.9 GB, and the products are complete 3.5 s after the start instead of 11.4 s (inventories already in Speasy's cache). Paths, names and tooltips are the same.
-- The products tree follows Speasy: an inventory refreshed or a Speasy virtual product registered in a notebook shows at once. Plots keep working and open folders stay open.
-- Searching the products no longer freezes the window: the search runs in the background, and creates no node. Products with the same score can come in another order than before.
-- Smart search (off by default) is lighter: with it on, SciQLop takes 1.5 GB instead of 4.7 GB, and adding a product no longer freezes the window for up to 0.7 s, several times in a row. Ranking by words is now Speasy's inventory's own. Your virtual products rank with the rest, as before.
-- HAPI servers that Speasy fills only when needed now show in the products tree: all of them without Speasy's proxy, and those you add in Speasy's settings (`extra_servers`). They were hidden before. Open a server to load its datasets, then a dataset to load its parameters; the window stays usable meanwhile. When a server does not answer, SciQLop says so and closes the folder: open it again to retry. A template, a notebook cell, `%plot` or the AI assistant naming a product of such a server loads it first. The products search only finds what is already loaded.
-- In the products search, `provider:` now takes the archive: `provider:cda`, `provider:amda`... It used to know only `Speasy` for all of them.
-- Plugins: a smart-search domain whose entries take long to read can return a function from `snapshot()`: it runs in a worker. One that ranks by words itself can say so with `word_scores(text)`.
-- Plugins: `speasy_provider.explore_nodes`, `make_product` and `get_components` are gone. A plugin that rebuilt an archive's nodes after changing Speasy's inventory has nothing to do any more.
-
-### Fixes before the release
-
-- 3DView products: dropping one on a plot no longer asks the 3DView server for its coordinate frames, which held the window until the server answered. The list comes with SciQLop, now with the Mercury frame `MESM`.
-- Catalogs (cocat-rs): the tooltip of a catalogue you have not opened yet gives its real number of events, or "not read yet", instead of "0 events". A project's tooltip leaves its total out until its catalogues are read. "All events" has a tooltip: hovering it wrote an error to the log.
-- **SciQLop no longer freezes at start for people who follow public catalogues.** Every public catalogue ever opened was opened and read again at each start: 20 s of frozen window and several GB of memory with a few big ones. They are now opened when you use them, from the copy on your computer, and read in the background. Links to catalogues of shared projects too.
-- **Public catalogues you never opened are no longer downloaded.** With one selected, signing out, a reconnection, "Unfollow" or a search in the catalogue tree opened the ones below it one after the other, and followed them for good. If you follow some you never chose, right-click them and take "Unfollow".
-- "Public catalogues here" works as soon as you are signed in, even with no project open.
-- A big catalogue put on a panel while its events were still loading no longer freezes the window when they arrive.
-- A catalogue listed again after a reconnection no longer looks like it is loading for ever, and the comparison window shows its events.
-- Starting the installed SciQLop with `SCIQLOP_STARTUP_TIMINGS=1`, to see where the start spends its time, no longer fails with "No module named 'psutil'".
-- `%%vp --debug`: the message on the debug plot is about that plot only. With the same virtual product in another panel, moving that panel replaced it.
-- A plot can be widened whatever the tabs beside it. Every tab of the area counted, closed ones too: a plugin's tool never opened, such as the MSA Fit Inspector, could keep a plot narrow. In a narrow plot panel, the time bar is cut and the plots still fit.
-- Properties: the adjustable inputs of a virtual product show their names again. In a pane of the usual width only the values were left.
-- Drop-down lists with many entries open at once. Filling one of 1000 entries froze the window for 2 s, 5000 for a minute. A very long entry, such as a catalogue's path, now widens the list that opens and no longer the whole panel.
-- `catalogs.list()` stays fast with many projects.
-- **The guided tour is redone.** It now goes from a first plot to a first event: search a product and plot it, move through time, add a second one from the tree, change the look and export, create a catalog, put it on the panel, create an event, go from event to event. Next always leads somewhere: it creates the panel or plots the example for you when you only want to read. The card no longer covers what it talks about, and the tour closes the side panels it opened. "Take a tour" starts it directly.
-- Side panels open again when the mouse rests on their icon, and close when it leaves. This also applies to a panel opened with a click: use its pin to keep it open.
-- Guides: two new ones, "Search a product and plot it" (also behind "Show me how" on an empty panel) and "Save a panel as an image or as code". The others show the products, menus and icons SciQLop really has, and the list shows its titles in full.
-- Catalogs: in Jump mode, clicking the event that is already selected goes to it. An event you had just created did nothing when clicked.
-- Catalogs: a panel's right-click › Catalogs names a project ("My catalogues"), not its internal id. The catalogue tree is wide enough to read its rows.
-- Memory: SciQLop warns once, without blocking anything, when the computer runs low on memory (less than a tenth of it, or 1.5 GB, left), and names the largest notebook variables. Running out ends SciQLop at once, with no chance to save. The AI assistant is told too: in its next tool result, or with your next message. It also gets a `sciqlop_memory` tool to check before loading a lot of data. The session log records memory use every five minutes, so a crash report shows whether memory ran out. The status bar meter's tooltip now says it counts every program, not only SciQLop.
-- The session log now holds SciQLop's own log lines: warnings, errors and the memory lines. They only reached the Logs pane before, so a crash report never saw them.
-- The launcher, which waits beside SciQLop all session, uses about 170 MB less memory: it no longer loads speasy and matplotlib.
-- SciQLop works with uv 0.14, which removed an option SciQLop passed to it: creating a workspace, and installing or removing a package or a plugin, failed at once. Any older uv works too.
-- `sciqlop` installed with pip starts without activating its venv first: it finds the uv installed beside it.
-- `SCIQLOP_STARTUP_TIMINGS=1` also says how much memory each startup step took.
-- Plots: "Edit attributes…" in a catalog event's menu opens a proper editor: label, start and stop at the top, then one row per attribute, each with its own editor (as in the catalog browser's table) and a button to remove it. "Add attribute" takes a name and a type, with the same rules as the browser. Nothing is saved until "Save event"; Cancel or Escape leaves the event as it was, and asks first if something was changed. Where the event can't be changed, the editor says why and only shows it.
-- Plots: the Menu key, or Shift+F10, opens the menu of the catalog event selected on a plot (click its span to select it): the same menu as a right-click on the span. It opens at the mouse when the mouse is over the event, else at the span. With no event selected, these keys do what they did before. The Menu key can be changed in the keyboard shortcuts settings.
-- Plots: right-clicking a catalog event finds it again, short events included. SciQLop measured where the click fell from the plot's left edge, and the event from the left edge of the plotting area: the two differed by the width of the y axis, so a short event was missed and the menu showed no event entries.
-- Plots: a click on a catalog event never moves the event any more: an event moves only while the left button is held and the mouse has gone a few pixels. Before, a right-click or a menu could leave the event following the mouse, and growing, once the mouse came back over the plot. Finding the event under the mouse no longer needs the crosshair, and the Menu key now opens the menu right on the event's centre.
-- Plugin Store updates: once a plugin update is installed, the welcome page's "plugin update available" note goes away, and the Store shows the new version. The update only runs after a restart, so both kept reading the old version, even after reloading the page.
-- Plots: a plot moved into a gap of its data says "No data for … in this time range." again. Inside a product's coverage, Speasy answers a range without samples with an empty variable, which counted as data: the plot stayed blank with no word.
-- Notebooks: old tscat catalogue paths work again. `catalogs.get("My Catalogs//X")` and `"Tscat Catalogs//X"` reach the catalogue imported from tscat (folders kept), instead of failing with `KeyError: Provider not found`. A project can be named in a path as the Catalogs pane shows it (`"Catalogs (cocat-rs)//My catalogues//X"`), not only by its id, and `catalogs.list()` prints the names. An unknown provider name says which providers there are.
-- Catalogs (CoCat): signing in and connecting say what happens. A browser sign-in that expires or fails says so, with "Start again", instead of closing its box silently; Cancel no longer leaves an error in the log. The sign-in box says a free CoCat account is needed, made on the page that opens, and that CoCat sends a mail to check the address. "Connect" is gone: while SciQLop loads the projects, the menu shows "Connecting…" and My catalogues a note. If CoCat cannot be reached, My catalogues says so, the menu offers "Try again", and SciQLop tries again by itself every 30 s, also when it shows the last session's projects. Right-clicking a note such as "Sign in to see shared projects" opens its section's menu. Signed in with nothing shared yet, the Shared section stays, with "Nothing shared yet" and New > Project… in its menu.
-- Workspaces: following SciQLop main no longer needs git, so it works on Windows machines without it. SciQLop main now comes from GitHub as a zip of its current commit, and the workspace records that commit. Without network, a workspace keeps the commit it has; a new one says GitHub cannot be reached. `install_packages("gh:owner/repo@tag")` and `%install gh:…` install the same way.
-- Workspaces: finding the commit of SciQLop main or of a `gh:` package no longer uses GitHub's API, which allows 60 lookups an hour for a whole lab sharing one address. SciQLop asks GitHub the way git does. When GitHub answers but gives no commit, the message says why (private or unknown repository, unknown branch or tag, too many requests) instead of saying the network is missing.
-- `sciqlop` installed with pip, or from a source checkout, starts again. It stopped at once with "cannot import name 'import_string' … circular import" (PySide 6.12 and pydantic loaded in the wrong order), and then, past that, failed while preparing the workspace with "must run on the main thread". The installers were not affected.
-- macOS: a crash in a web page (welcome page, Plugin Store, agent chat) no longer closes SciQLop. Web pages ran inside SciQLop's own process on macOS; they now run apart, as on Linux and Windows. A page whose renderer dies reloads itself, and stops trying after three crashes within a minute.
-- Export to PDF works again, from the panel's Export menu and from `panel.save("….pdf")`. It failed with "called with wrong argument types" and wrote no file.
-- Startup: the window no longer waits for speasy's servers, and shows several seconds sooner (2 s instead of 10 s on a fast Linux machine). Each data archive appears in the products tree as soon as its server answers; a server that is slow or out of reach (5 tries of 5 s each, half a minute) no longer holds back the window or the archives before it. Batch scripts, notebook cells, agent tools and plugins built on the speasy plugin wait for the products by themselves, so a product named by its path is always found. Catalogs (cocat-rs): catalogues and events the server sends right after signing in are no longer read until a catalogue is used; they froze SciQLop for up to 4.5 s.
-- Startup: about 0.7 s faster before the window shows. seaborn is no longer imported at startup (only a plot panel's colours use it), and the speasy product tree reads each product's components once. Set `SCIQLOP_STARTUP_TIMINGS=1` to have each startup phase, each plugin, the workspace `uv sync`, and every stall of the window over 100 ms in its first 30 s written to the session log.
-- Welcome page: the quickstart cards have equal widths and clearer icons; "What's new" shows its first two items when folded, and "Show all" says how many there are; "Up to date" is a quiet line instead of a band at the top.
-- Welcome page and Plugin Store: cards have a soft outline and lift slightly under the mouse instead of zooming over their neighbours; thumbnails are no longer faded at the bottom; template cards look like the other cards and "Import a template…" has a proper card; section titles line up; in the store the current tab is underlined and long descriptions end with an ellipsis.
-- Date and time fields: the up and down arrows are drawn like those of number fields (they showed as a broken glyph). The calendar of the time bar and of the catalog date editor follows the theme: no red weekends, no week numbers, no grid, themed arrows.
-- Themes, third pass: a selected row is a tint of the accent colour under normal text instead of a saturated bar with white text; rows under the mouse get a neutral tint; the time bar's step buttons are flat until the mouse is over them.
-- Themes, second pass: ticked checkboxes and radio buttons are drawn in the accent colour; tabs are flat with an underline; tables show row lines only; a tree's selection covers the whole row; sliders, group boxes and date fields are styled; buttons use a neutral fill so the accent colour only marks the main action. The scroll bar handle no longer vanishes under the mouse in the light themes.
-- The CPU and memory meters in the status bar are readable: their text changes colour where the bar is filled.
-- Themes: the controls look less dated in every theme. Buttons, fields and lists are taller, corners are rounder, outlines are softer and turn to the accent colour under the mouse, the default button of a dialog is filled, table headers are flat, scroll bars are a little wider.
-- Themes: labels, checkboxes and radio buttons no longer paint their own background. They showed as lighter bands on toolbars and dialogs, for example "Zoom limit:" in the time bar.
-- Themes: a selected row in a tree, list or table stays readable when its window is not the active one (a dialog or a floating panel has the focus). In the six light themes it was white text on a pale fill.
-- Catalogs (cocat-rs 0.11): an event edited so that it stops before it starts is not saved; the status bar says so and the event goes back to its times. The other edits made at the same moment are kept.
-- Catalogs: `catalogs.save()`, `create()` and `add_events()` keep the meta and identity of a list of speasy events (for example the events of `catalogs.get()`, edited). Each was read as a bare start and stop, so its meta was dropped and it became a new event.
-- Catalogs: changing an event's tags or rating (in the table, or with `catalogs.save()`) is kept. It was stored beside CoCat's own tags and rating, so the old value came back at the next read and collaborators never saw the change. Removing them works too.
-- Agents: links in the agent's replies work. A file of the workspace opens in the JupyterLab pane (a notebook as a notebook), a web link opens in your browser, and a link to anything else says why it can't be opened, under the chat.
-- JupyterLab (jupyqt 0.7.0): images, PDFs and SVGs open in the JupyterLab pane, and notebooks start on SciQLop's kernel without asking which kernel to use. A file opened from an agent's link appears in the running Lab without reloading it.
-- JupyterLab: PDFs opened in the JupyterLab pane show again instead of a blank white page (jupyqt 0.7.1).
-- JupyterLab: the JupyterLab pane reloads itself when its web renderer dies, instead of staying blank (jupyqt 0.7.2).
-- Agents: closing SciQLop stops the agent processes started by the Agents panel. They were only stopped when a session was replaced, so one could keep running after SciQLop had quit.
-- "Restart now", opening another workspace and the store's restart now ask about unsaved catalog changes and running jobs, like closing the window does. They used to quit directly and the edits were lost. Answering No keeps SciQLop open.
-- Muted text is readable on dark themes: "Add a product to this panel", the tour's "1 / 14" and the hints in Settings were drawn in half-transparent black. A theme that sets no `PlaceholderText` colour now gets its `UnselectedText` colour.
-- Deleting a workspace now says what is lost: its folder, notebooks and saved files included. The buttons are Delete and Cancel.
-- The time bar's duration box shows the real length of the window after a zoom (for example "3d" or "2.53h") and the step buttons move by that length. It showed the nearest preset and the next step shrank the window to it. The box can be typed into: "90m", "3d", "1.5h", "45s".
-- The palette's "Set time range" is now "Set time range for new panels", which is what it does, and confirms in the status bar.
-- A workspace that cannot be prepared at start-up says why in plain words above the traceback: no network on a first start (with the proxy setting to check), or a broken environment (with how to reset it).
-- Edit mode on a panel with no catalog that accepts events is no longer a dead end. The "Add to:" box stays, greyed out, reading "No editable catalog on this panel", and a "New catalog…" button creates one, shows it on the panel and selects it, so Shift+click works right after.
-- The catalogs tutorial has two new sections: downloading data for each event with Speasy (`spz.get_data(product, catalog)`), and computing a quantity per event (mean field strength and magnetic shear) that is stored back in the catalog as columns.
-- The tutorials and the MMS examples were run cell by cell in SciQLop and corrected. The MMS dayside example compared a velocity in GSE with a magnetic field in GSM; the data manipulation tutorial called eV/m³ an SI pressure, and its plot of fill values showed none; the MMS demo's filter assumed the wrong sampling rate; exported pictures could be saved before the data arrived.
-- The tutorials are rewritten in plainer words, follow one order from the first plot to long scripts, and cover more: four new ones on styling plots, interval timelines, orbits and planetary scenes, and scripts and long jobs. The GUI tour has new pictures. They also say what surprises people: times are UTC, a long range loads one day at a time, products made in a notebook are gone when SciQLop closes, and where to look when a layer draws nothing.
-- The catalog functions `save`, `create`, `add_events` and `remove_events` say in their documentation that the change stays in memory until `catalogs.persist(path)`. The README example and the catalogs tutorial now show `persist`.
-- The start date box of a panel applies a typed date when you press Enter or leave the box. Each digit used to move the panel and start a download. The box now shows "UTC", and the flash that points at it on a new panel uses the theme's highlight colour, not red.
-- A settings file with a value that cannot be read keeps its other values: only the bad ones go back to their defaults. The original file is kept next to it with a `.bad` extension, and SciQLop says once at start which settings were reset. The whole file used to be replaced by defaults, silently.
-- The settings window refuses a value that breaks a rule, such as a low percentile above the high one, and says why under the field. It used to save it, and the next start reset the file.
-- New File menu: New plot panel (Ctrl+N), Switch workspace… (shows the welcome page) and Quit (Ctrl+Q). Both shortcuts can be changed in Settings › Keyboard Shortcuts.
-- The Help menu now has Documentation and tutorials, Take a tour… (moved from Tools), Report a problem… and About SciQLop, which shows the version. Profiling and Reload theme moved to Help › Troubleshooting.
-- The getting-started tour no longer starts by itself. At the first start SciQLop asks once, "New here? Take the guided tour, or watch the short guides first", with Take the tour, Watch the guides and Not now. A tour left with Skip or Escape is no longer listed as completed.
-- Welcome page: with only the default workspace, Examples and Templates start open. The news banner holds five plain lines about this version and stays closed once dismissed. The quick-start row starts with New plot panel.
-- The Logs pane takes its background and text colour from the theme; it was white with yellow text. Lines no longer repeat the level, and the source file and line number show only in debug mode. The session log file is unchanged.
-- Guides: seven short animations that each show one manipulation in a simplified window (add a panel and set its time range, plot a product, choose where a dropped product goes, show a catalog, create an event, go from event to event, resize or delete an event). They are under Help › Guides and in the command palette as "Guide: …". The welcome page has a "Watch the guides" card. An empty panel offers "Show me how", and a "?" next to a panel's Catalog mode box opens the guide for the current mode. They take the colours of the current theme and need no web view.
-- Plugins can add guides: `register_guide(Guide(id, title, caption, path, keywords, contexts))` from `SciQLop.components.guides.registry` (extension point `sciqlop.guides`), and place a `GuideButton(context)` in their own widgets. The drawing kit is `SciQLop.components.guides.authoring`, and the bundled agent skill `sciqlop-gesture-guides` explains how to make one. Provisional, like the rest of the plugin API.
-- Each line SciQLop writes to its log no longer holds the window up for about 7 ms: opening and closing panels, and anything else that logs several lines, is a little quicker.
-- Plugin Store: an install, update or removal asked for while another is running waits for its turn. It used to fail with "An update is already in progress". Updating SciQLop itself waits too. Each plugin shows its own progress ("Waiting…", then "Updating…"), error and restart notice; they could appear on the page of another plugin.
-
-### Agent chat
-
-- An agent runs a cell of a notebook: its outputs go under that cell, even if cells were added or removed above it meanwhile. They went under whichever cell had its number.
-- Agents find products by words (`sciqlop_products_tree` with `search`) and virtual products by a part of their path, name the panels they make, and are told which axis each curve is drawn on, which product each fetched variable comes from, and why there is no active panel.
-- Agents: a spectrogram in a panel built by an agent keeps its logarithmic colours. A transform has the last time asked, as an ephemeris does.
-- Fixed: the pictures an agent looks at or makes, such as a screenshot of a plot, show in the chat while it works. With Vibe they never showed. With Claude they showed only once the conversation was loaded again (Claude plugin 0.2.9).
-- Agents: cancelling a background job stops the program it runs, not only the shell around it, and the job is then "cancelled" instead of "running" for ever.
-- Agents: `sciqlop_show_figure` returns the figure of the last cell the agent ran. The kernel closes figures when a cell ends, so it never found one.
-- Agents: a plot's message (an error, "No data") comes with its screenshot; the image alone leaves it out.
-- **Sign in to an agent from the chat.** When Mistral Vibe needs you to sign in, the chat says so with a "Sign in" button: your browser opens Mistral's page, then your models are listed and the message that was refused is sent by itself. No terminal, and no restart of SciQLop. A sign-in done in a terminal counts at your next message. Any agent that speaks ACP and offers a sign-in gets this.
-- **Claude Code updates are offered in the chat** (Claude plugin 0.2.7). An outdated Claude Code lacks the latest models. When a newer version is out, the chat says so with "Update" and "Not now". Answers in progress are not cut, and your next message uses the new version. An agent plugin can offer its own program's updates the same way (`available_update`, `install_update`).
-- **One tab per open conversation, whichever agent it is with.** You can work with Claude and Vibe side by side, or with two conversations of the same agent, and switch with a click. Each tab says what its conversation does: working, new answer, needs you. It stays open until you close it. "+" asks which agent to start with.
-- **The conversation list shows every agent's conversations**, each with the name of its agent. It no longer freezes SciQLop while an agent reads its list, which took 2.5 seconds with Vibe.
-- **You are told when an answer is ready or an agent needs you.** The chat's icon has a mark: a ring while an agent works, a dot for a new answer, a number for conversations that wait for you. If you don't look at the conversation, SciQLop shows a notice; if you use another application, your desktop does. A click opens the conversation. Settings › Agent chat › Notifications limits this to when an agent needs you, or turns it off.
-- To save memory, the program of a conversation left alone for ten minutes is stopped. It starts again when you come back.
-- **Undo what the agent did to your plots.** An answer that changed a panel says so ("Changed Panel0") and has an Undo button. It takes back exactly what the agent did: plots and curves added, removed or moved, the time range, log axes, new panels. What you did since stays. A plot whose data came from Python can't come back, and the chat says so.
-- **Drag things into the chat**: products or folders of the products tree, events, catalogues, files. Each becomes a name such as `@b_gse`, and the agent is told exactly what it is. A text or an image can also be dropped on the conversation, not only in the box.
-- macOS: a file copied in Finder and pasted into the chat is given to the agent. The chat took the picture of the file's icon instead, for image files too.
-- A name in your message, such as `@notes.md` or `#Panel0`, tells what it stands for when the mouse is on it: for a file, where it is.
-- **Times and products in an answer are links.** A click on "2015-10-16 13:00–13:10" shows it in the plot panel you used last. A click on a product offers where to plot it.
-- **"Ask the assistant…"** in the right-click menu of a plot, an event, a catalogue or a product names it in the chat. You write the question. The command palette has it too.
-- The question before an agent runs or deletes a notebook cell shows the code of that cell, not only its number.
-- Fixed: "New conversation" could go back to an agent's default model (opencode, Vibe, Kimi, Antigravity) while the button still named yours.
-- **Run the code of an answer where you read it.** Each block of code has Copy. Python code also has Run, which runs it in SciQLop's Python session and shows its output and figures under the block (press Stop to end it), and To notebook, which adds it to a notebook of the workspace. A notebook open in JupyterLab keeps the changes you didn't save.
-- An empty conversation offers up to four things to ask, from what is on screen. A click puts the text in the box, it isn't sent.
-- Fixed: Python code with `await` always failed when an agent ran it.
-- Fixed: interrupting the Python session while it had nothing to compute ended it for good.
-- **A new layout, close to the chats you know.** The top line has the conversation list (☰), the conversation's name (click to rename it), "New conversation" and a menu. The agent and its model, what it may do, and how full its context is are in the input box. It all fits in 400 pixels.
-- In a narrow chat, the conversation list opens over the chat and folds away once you pick a conversation. With room, it stays beside the chat.
-- **Enter sends the message**, Shift+Enter starts a new line. Ctrl+Enter still sends. The input box grows with its text, up to eight lines.
-- Images show as small pictures above the text, each with ✕, instead of `[image:…]` in the text.
-- Your messages are bubbles on the right. Wide tables and code scroll alone.
-- The price of a conversation shows only when it is billed. Agents can mark it as an estimate, for a subscription: the details then say what it would have cost at API prices (#155).
-- **Name things instead of describing them.** In the input box, `@` lists products (with the same search as an empty panel), catalogues and files of the workspace. `#` lists what is on screen: the current panel, its time range, the selected event, the other panels, your variables. `/` lists the agent's commands with what they do. Pick with ↑ ↓ and Enter, Tab or the mouse; Esc closes the list. The text keeps a short name such as `@b_gse`, and the agent is told the exact path or times.
-- "This panel" is now the last panel you worked in. Before, with several panels open, the agent could not tell which one you meant as soon as you clicked in the chat.
-- Messages can be sent while the assistant answers: they wait above the input box, in order, and can be edited or removed. After Stop or a failed answer they stay there until you press "Send now".
-- What you type stays with its conversation: open another one or another assistant, come back, and the text and images are still there. What was not sent when SciQLop quits is in the prompt history (↑).
-- A message sent with Ctrl+Enter during an answer was lost. It is not any more.
-- A message sent while another conversation was still loading went to the previous one. It now waits, and goes to the one you opened. If that one can't be opened, you get the previous one back and the reason.
-- Stop always stops: an assistant that does not react within 3 seconds is replaced, and the conversation goes on with the same model. Permission questions still open are closed with it.
-- An answer cut short (refusal, output limit, too many steps) is shown as an error.
-- Permission questions show the assistant's words as plain text, and name the tool the assistant really uses instead of the title it gives to the action. Vibe's questions now say what is asked. One action is asked about once.
-- Albert and GitHub Copilot: no error message any more after each answer.
-- The prompt history can no longer be emptied when the disk is full while it is saved.
-- What an assistant asks shows as a card above the input box, no longer as a pop-up. It says in plain words what it wants to do, and shows the whole code, command or file change. "Allow for this conversation" stops it asking again about that tool of SciQLop. A double click can't answer two cards.
-- A conversation that waits for you while you look at another one says so above the input box, with a "Show" button. With the chat folded away, SciQLop's status bar says it.
-- Choosing "Read-only" refuses the permissions still waiting.
-- "Read-only" and "Ask before changes" hold for Mistral Vibe too. It used to change files without asking when its own settings accept edits.
-- Only the assistant SciQLop started can call SciQLop's tools. Before, any program on the same computer could.
-- What an assistant does reads in plain words, one line per step: "Plotted a product: FGM b_gse". Each line says whether it went well, failed (and why) or still runs. A click shows what it was given and what came back. Once the answer is there, more than three steps fold into one line: "7 steps, 1 failed".
-- An action refused in "Read-only", or that you didn't allow, says so in the conversation. Before, some assistants just stopped there without a word.
-- An assistant's plan shows as a check list. Its thinking folds into one line.
-- A failed answer has a "Try again" button, and every message a "Copy" button.
-- The "Activity" setting of the chat is gone: steps are always short, and open one by one.
-- The conversation is always drawn as a web page; the plainer Qt version and its "Transcript renderer" setting are gone.
-- The conversation's scroll bar follows the theme. It was bright grey, also in the dark themes.
-- "Chat settings…" in the chat's ⋯ menu opens the settings on the chat's section. How many recent conversations are listed, and the NASA ADS token, no longer need "Show advanced settings".
-- The chat has one text size, the application's: the conversation was bigger, and on macOS the title and the names of the agent and mode were smaller. Its symbols are drawn icons, big enough to see.
-
-### Batch mode
-- `sciqlop --batch script.py [args...]` runs a Python script inside SciQLop with no window, then exits with the script's exit code. The script uses the usual API: build panels, set the time range, `panel.save("ql.png")`, in a loop if needed. Relative paths are relative to the folder you ran the command from. It needs no display: Qt renders offscreen unless `QT_QPA_PLATFORM` says otherwise, so it runs in a container or a cron job. Arguments after the script name are passed to it in `sys.argv`; `-w` picks the workspace as usual.
-- `sciqlop --no-webengine` starts SciQLop without its embedded browser (Chromium): the welcome page and plugin store stay blank, the agent chat says that it needs the browser, and no browser processes run. `--batch` runs without the browser by default. A script that needs it can turn it back on with `--webengine`, placed before `--batch`.
-- When a `--batch` script ends, SciQLop shuts down like a normal quit: plugins close and save their state. It does not ask about running jobs or unsaved catalogs. Instead, it prints a warning naming the catalogs whose unsaved changes are lost.
-- A panel saved from a `--batch` script was a thin strip: 727×50 pixels for one plot. The hidden window was never laid out. Batch mode now lays it out off-screen at 1920×1080, so a saved panel has a usable size.
-- `panel.save(path, width=..., height=..., scale=...)` picks the image size. `scale=2` doubles the resolution of a PNG, JPG or BMP. A PDF takes `width` and `height` only.
-- `panel.settle(timeout=None)` waits until a panel shows its data, ready to export. It raises `TimeoutError` if the panel is still loading after `timeout` seconds; with no timeout it waits as long as it takes.
-- `panel.wait_for_data()` and the agents' `sciqlop_wait_for_plot_data` returned as soon as the download ended, before the plot had drawn the new data and rescaled its axes. An export made right after could show the old axis range, with the loading marker still in the legend. Both now wait until the panel has settled.
-- `capture_window()` now shows the plots in batch mode. On a headless (offscreen) platform the plots came out blank, because they draw through the GPU path, which isn't available there.
-- Batch sessions no longer start the guided tour. It had no one to follow it and covered the screenshots.
-- A batch run no longer ends with "loop ... is not the running loop" and "Task was destroyed but it is pending" on the console. The exit code was already right.
-- At shutdown, the welcome page's background checks (plugin updates, new releases, featured plugins) could raise "Signal source has been deleted" when they finished after the page closed. They now drop their result quietly.
-- JupyterLab opens from a batch script started with `--webengine`. Batch mode doesn't start the Jupyter server, and opening Lab raised "Call start() before requesting widget or browser". The server now starts the first time Lab is opened.
-- `PlotPanel.save()` now exports at the screen's pixel ratio by default, so a PNG matches what is on screen. Before, a HiDPI display gave an image at half its resolution.
+- Searching the products no longer freezes the window. `provider:` takes the archive, as in `provider:amda`.
+- More HAPI servers show in the tree, and load when you open them.
+- The tree follows Speasy: a refreshed inventory, or a virtual product registered in a notebook, shows at once.
 
 ### Plotting
 
-- An `Ellipse` or a `Pixmap` shows at once. It waited for the plot's next redraw, a mouse move for example.
-- `Ellipse` draws in data coordinates again. The box was read as pixels, far outside the plot, so nothing showed; only ellipses placed with `CoordinateSystem.Pixel` did.
-- A panel opened from a template has the name of the template. It was called `Panel3`.
-- A template that doesn't say whether an axis is logarithmic leaves it as the product has it. It made the colours of a spectrogram linear.
-- The debug report of a virtual product that returns a spectrogram describes its values. It described its energies or frequencies.
-- Properties lists only the panels that are open in SciQLop. A plot that a plugin draws in a window of its own, such as MSA's fit inspector, showed there as a "Panel" that could not be found.
-- `panel.time_range` warns when it asks for more than the panel's zoom limit (1 day by default), and says how to lift it. Before, asking for a month silently showed a day.
-- `panel.remove_plot(index)` removes a projection plot too. It raised `RuntimeError`.
-- Saving a template of a panel with a projection made from Python no longer fails: that plot is left out, with a warning in the log.
-- Right-click a plot to edit it without the inspector. "Properties" lists the plot and its visible axes, then one submenu per curve with its components (B ▸ Bx, By, Bz); a curve of one component, or a spectrogram, is one entry. "Inputs" lists the curves that have adjustable inputs. Each entry opens the inspector's own editor in a small window at the mouse. Escape closes it, and it closes by itself when what it edits is removed. A value typed in an inputs box just before closing it is no longer lost; this also fixes the inspector's box.
-- Catalogue events whose start is their stop show as a clear line on plots. A span's edges used to be as see-through as its fill, so such an event was hard to see on an empty plot. Settings › Catalogs › Spans › "solid edges" picks which events get solid edges: events without duration (the default), all events, or none. Open panels follow the change at once.
-- Copy Python code › "as a notebook (matplotlib)": the catalogue events the panel shows are drawn too, on every plot, in their colours on the panel (per catalogue, or per attribute). They come as a small table at the end of the snippet, one line per event in the panel's time range. An instant event is a line. A catalogue whose events are hidden is left out.
-- Export › Copy Python code is shorter. It offers "Whole panel", "Whole panel as a notebook (matplotlib)" (one figure, one subplot per plot, in panel order, sharing the time axis over exactly the panel's time range; spectrograms and line plots line up, their colorbars sit in a column of their own) and, after a right-click on a plot, "This plot (<curves>)" and "This plot as a notebook (matplotlib)", one snippet that plots all of the plot's curves on one figure. The "Plot N" items and the list of every curve of every plot are gone.
-- Copy Python code: a product, curve or plot name can no longer break out of the copied snippet. A name with a line break or a quote could end a comment or a string, and the rest ran as code when the snippet was pasted. Names are now written as Python strings, and comments stay on one line.
-- Copy Python code: the "Whole panel" and plot snippets import the function behind each virtual product they plot (once per function), so they work in a fresh session. A function that cannot be imported by name (defined in a notebook cell) gets a comment saying to re-run that cell first.
-- Plotting: data with more than one axis besides time, such as a particle distribution, is no longer refused by the plot. An editor opens over the plot first, one row per axis (name, unit, range): keep it, pick one value, or sum, average or integrate it, over the whole axis or between two values. Keeping one axis draws a spectrogram, keeping none a line. Right-click › Reduce opens it again, also on any spectrogram (integrate over energy to get a line). The choices are the template's `reduce` list, so saving the panel keeps them, and the notebook (matplotlib) export reduces the data the same way with speasy's `apply_operations`.
-- Plotting: the reduce editor can show a phase space density kept along its energy axis as an energy flux, so it looks like the instrument's omni spectrogram: f × 2E²/m² for protons, electrons, alpha particles or O⁺ (in keV/(cm² s sr keV)), or f × E² alone when the particle is unknown. Offered only when the data's unit is a phase space density (s³/cm⁶, s³/m⁶, s³/km⁶) and the kept axis is in eV, keV or MeV. On MMS FPI ions it matches the omni product within 20% (the editor averages angles without solid-angle weights).
-- Panel templates: a product can carry `reduce`, a list of data reductions (`[{op: mean, axis: phi}, {op: mean, axis: theta}]`; `isel`, `sel`, `sum`, `mean`, `integrate`), next to its knobs, in v2 and v3 templates. SciQLop keeps it when it reads and saves a template, and applies it to the data before drawing it: a 3D particle distribution averaged over its angles shows as an energy spectrogram. SciQLop applies them with speasy's own template code, so a template reduces the same in SciQLop and in speasy's quicklooks. An unknown operation shows as an error on the graph; with a speasy older than its data-reduction release, the product is drawn unreduced and the log says why, once.
-- `panel.plot_product(product, time_offset=seconds)` draws a product shifted in time: data is fetched `time_offset` later and drawn at the panel's time, e.g. 27 days to overlay the next solar rotation. The legend says it is shifted (`B (+27 days, 0:00:00)`), and panel templates keep the shift.
-- Everything the Properties panel edits can now be set from Python, so notebooks and the agent can do what a user does by clicking. `graph.lines` gives each line of a graph, with its colour, width, dash style, marker, marker size and colour, and visibility; the same settings on the graph apply to all its lines. `plot.axis("y")` styles an axis label, its tick labels and its autoscaling. Plots gain `name`, `crosshair`, `equal_aspect_ratio`, `scroll_factor`, `auto_scale` and the legend font and colour. Colormaps gain their gradient, log colour scale, contours and y autoscale; 2D histograms their bins and normalisation. A panel can be renamed with `panel.name = ...`.
-- An XY curve plotted without `labels=` now takes `line_style=` and other styling straight away. Its lines only appeared once its data had been processed, so styling applied right after plotting was silently lost.
-- An axis label or log scale you set now stays. When a product's data arrived, its metadata overwrote them. The plot-templates tutorial lost its log scales this way, and a label set right after `plot()` was replaced by the product's own label. Labels and scales you never touched still follow the metadata.
-- The metadata labels of a product loaded from a background thread could fail to appear. They are now applied on the GUI thread.
-- A panel holding only a sub-panel no longer shows its "Add a product to this panel" overlay on top of the sub-panel's plots.
-- A layer's markers are named after the layer in the legend, instead of "Component 0".
-- A layer that reads a product's data (`data: Vector` and the like) now gets only the samples on screen. It used to get everything the plot had loaded, including data fetched ahead around the view, so a "maximum on screen" marker could land outside the plot. Such a layer also reruns when you pan over data already loaded.
-- `panel.add_layer(layer, t=…)`: an input drawn on the plot (a time cursor, a time window, a threshold line) now starts where you ask. The cursor and the window started at their default and ignored your value; the threshold line was drawn at its default while the layer used your value.
-- A panel template saved as YAML can be loaded again. Saving wrote the axis ranges in a form the loader refuses, so "Import template" failed on any YAML file it had exported. YAML templates exported by older versions load too.
-- A coordinate system chosen for a product (for example SSC orbits in GSM) now crosses to the Speasy proxy and back. The proxy reads it as a product field; SciQLop sent it among the product's other inputs, and dropped it when loading a proxy link.
-- Templates keep both y axes and which one each graph draws on: a spectrogram's energy axis (right) and lines on the left or right axis. Before, only the left axis was saved, so a spectrogram lost its energy scale and range, a proxy link forced that axis to linear, and a line moved to the right axis came back on the left. A saved linear axis is now restored too. Templates and proxy links saved before this change keep each graph on its default axis, so their spectrograms stay on the right. Your saved templates are upgraded to the new format the first time SciQLop lists them.
-- Projection plots draw again. `panel.plot_data(t, xyz, plot_type=PlotType.Projection)` and products with more than three components, such as an MMS position with its magnitude, gave three empty panes with no error. A projection now uses the first three components. Data with fewer than three components raises an error instead of drawing nothing.
-- On a projection plot, every pane's legend now shows the graph's name: the product's name, or `name=` given to `plot_data`. The component names label the pane axes. Before, `name=` was ignored, each pane's legend showed one component, and the axes had no titles.
-- Planetary scenes: `panel.plot_scene("Earth environment")` draws the planet and its magnetopause and bow shock, summarised over the panel's time range; `add_trajectory("MMS1")` adds an orbit, converted to the scene's frame and unit. Earth, Mars and Mercury are built in; plugins register their own bodies, models and scenes.
-- Earth boundaries driven by the measured solar wind: "Shue 1998 (OMNI)" and "Jelínek 2012 (OMNI)" read OMNI 1-min pressure (and IMF Bz for Shue) over the plotted range, so the min/max band shows how far the boundary moved. Pick them in Models/Earth or with `set_boundary("magnetopause", "shue1998_omni")`; the nominal models stay the default and work offline. A time with no OMNI data has no section.
-- `scene_plot_of(plot)` (in `SciQLop.user_api.scenes`) gives back the scene plot behind a plot from `panel.plots`, a drop or a template, so `set_frame` and `add_trajectory` work on it too.
-- Products tree: Scenes/ and Models/ entries; drop a scene on a panel, a model on a scene plot, a spacecraft position on a scene plot.
-- Scene plots show their XY, XZ and YZ planes (they showed XY, YZ and ZX).
-- A section a plugin adds to the Properties panel is listed under its title in the inspector tree; it showed its id (e.g. `sciqlop.scenes.frame`).
-- Scene plot curves are named after what they show (Earth, Shue 1998 … min, MMS1) in the inspector tree, instead of Curve52 or Projection7.
-- A scene plot shows its legend on the first pane only; the same legend repeated on all three hid much of the scene.
-- A download that fails says so in plain words on the plot, with the server's name: "Could not download the data: amda.irap.omp.eu could not be reached. Check your connection, or try again later." It used to show the network library's message. The full error is still in the Logs pane.
-- A plot says "No data for X in this time range." when a product has nothing in the visible window. The note hides itself after a few seconds; Settings › Application › Plotting › "No data notice" turns it off or keeps it until data comes.
-- Several products on one plot each keep their own message. The last message used to replace the others, and one product recovering erased another one's error.
-- A failed export says what failed and what to try ("You are not allowed to write there. Choose another folder."), with the full error behind "Show Details". It used to show only the system's message. The same for saving an agent transcript.
-- A catalog error stays on the status bar until the next message and is recorded in the Logs pane. It used to vanish after 8 seconds with no trace.
-- Opening a template says on the status bar which products it could not find. They used to be skipped with only a log line.
-- Saving a template under a name that already exists asks before replacing it. Importing a template checks the file first: a file that is not a panel template is refused with an explanation and nothing is copied.
-- A plugin install, a removal or a SciQLop update that fails leads with a plain sentence when the cause is a known one: it does not work with the packages already in the workspace, the package index could not be reached, no such package, no write access, disk full. The installer's own reason follows. The full command line is no longer shown; it is in the Logs pane.
-- Adding a package to a workspace on the welcome page shows "Installing…" while it runs, then says "Installed X", "Already in this workspace" or "Could not install X" with the reason. The reason stays in the workspace details. It used to show nothing while installing and nothing on failure. Adding an example says which workspace folder it went to.
-- A wheel added to a workspace by its file path no longer breaks the workspace at the next start. The path was written as it was into the workspace's project file, which only accepts the `name @ file://…` form, so every start failed to sync with "project.dependencies must be pep508".
-- A virtual product error on a plot names the product once. It read "b_mag: b_mag0: …", the second name being an internal one. A wrong number of columns now says what to change: "Return 3 columns, or declare it MultiComponent with one label per column."
-- Dropping the wrong thing on a scene says what to do. A product with no coordinate frame: "… does not say which coordinate frame it is in (no COORDINATE_SYSTEM), so it cannot be placed in a scene. Drop a spacecraft position instead". A model of another planet: "Vignes 2000 MPB is a Mars model: drop it on a Mars scene. This scene is for Earth". The messages no longer start with "FrameError:" or "ValueError:".
-- A boundary model re-registered under another label moves in the products tree; the entry at its old label stayed behind.
-- A scene plot can switch frame: pick it in the plot's Properties panel (the frames centred on its body, e.g. GSE, GSM, SM for Earth) or call `scene_plot.set_frame("GSE")`. Boundaries and trajectories are redrawn in the new frame, and saved templates keep it.
-- A 3DView spacecraft dropped from the speasy tree (cdpp3dview/ACE) onto a scene plot was refused with "has no COORDINATE_SYSTEM". It is now fetched from 3DView in the scene's frame.
+- **Data with more than one axis besides time**, such as a particle distribution, can be plotted. An editor asks what to do with each axis: keep it, pick one value, or sum, average or integrate it. Right-click › Reduce opens it again, also on a spectrogram. A phase space density can be shown as an energy flux.
+- Right-click a plot to edit it: "Properties" for its look and axes, "Inputs" for the adjustable inputs of its products.
+- Everything the Properties panel edits can be set from Python: `graph.lines`, `plot.axis("y")`, colormaps, legends, `panel.name`…
+- `panel.plot_product(product, time_offset=seconds)` overlays a product shifted in time, for example by one solar rotation.
+- "Copy Python code" is shorter, and its matplotlib version lines up spectrograms and lines and draws the catalogue events.
+- Contour lines go through the data, as in matplotlib, and maps with labelled contours move about 3 times faster.
+- A plot says why it is empty: no data in this time range, a server that cannot be reached, or an error in a virtual product.
+- The duration box of the time bar takes typed text (`90m`, `3d`, `1M`) and shows the real length after a zoom.
+- `panel.time_range` warns when it asks for more than the panel's zoom limit, 1 day by default. Before, asking for a month silently showed a day.
+- Export to an image: `panel.save()` takes `width`, `height` and `scale`, and matches the screen's resolution.
 
-### Updates
+Fixed:
 
-- A new SciQLop release no longer always means downloading a new installer. When your installer can run the new release, the welcome page offers "Update this workspace". It installs the release and the dependency versions it needs in the background; restart to switch to it. A new installer is proposed only when the release needs one: a newer launcher, a different Python, or startup code the old installer lacks. This works from installers of this version on. Older installers still get the download link.
-- A workspace can no longer be switched to a release its installer cannot run. "Reset environment" moves a workspace to the newest release the installer can run, not the newest release. A workspace's version badge only shows "outdated" for such releases.
-- New setting, Settings › Workspaces › "SciQLop version". "Latest release" is the default. New workspaces start on the newest release your installer can run, and the welcome page offers in-place updates. "Installer's version" keeps workspaces on the version your installer came with. A newer release then shows a link to the new installer. Once it is installed, the welcome page offers to move the workspace to it. Existing workspaces keep their version in both modes until you update them.
-- Release candidates: set Settings › Workspaces › "SciQLop version" to "Latest release candidate" to try a new version before it is released. The welcome page then offers candidates as updates, new workspaces start on them, and the version picker lists them as "(release candidate)". Only candidates newer than the latest release are shown; once the release is out, you are offered it like everyone else. Other workspaces can stay on the release. The release routine is in `docs/releasing.md`.
-- Each release says which installers can run it, in `pyproject.toml` under `[tool.sciqlop.launcher]`. When the native launcher or the bundled Python changes, a test fails until `minimum` is looked at.
+- An axis label or a log scale you set is no longer replaced when the data arrives. Styling applied right after `plot()` is no longer lost.
+- Panel templates keep both y axes, so a spectrogram keeps its energy scale, and keep a product's coordinate system. Your saved templates are upgraded by themselves.
+- Projection plots name their curves and axes, and can be removed with `panel.remove_plot(index)`.
+- `Ellipse` draws in data coordinates, and an ellipse or a `Pixmap` shows at once.
+- A spectrogram on a logarithmic x axis draws its columns in the right place. Curves whose x is not sorted show all their points.
+- Lines of large data no longer break into dashes at some zoom levels.
+- A layer gets only the samples on screen, so its "maximum on screen" is on the screen.
+- A plot can be widened whatever the tabs beside it.
+- Code copied from a panel can no longer contain anything else than what SciQLop wrote, whatever the names of the products.
 
-### Dependencies
+### Planetary scenes
 
-- uv 0.11 to 0.14. uv removes options in its 0.x releases, so a newer one is allowed once SciQLop is tested with it.
-- Speasy 1.11.0 at least. Frame rotation matrices now come from speasy's 3DView provider (`cdpp3dview/Transforms/<frame>`), in one place for scenes and the AI assistant's `sciqlop_transform` tool, and speasy keeps them in its cache. They stay out of the products tree: a 3×3 matrix is nothing to plot. The assistant's matrices name their frames the speasy way (`COORDINATE_SYSTEM` to `TARGET_SYSTEM`), no longer `from_frame`/`to_frame`. Scenes read a 3DView trajectory's frame from the tag speasy now puts on it, where SciQLop used to parse it out of the description.
-- Speasy 1.10.0 at least. It brings the data reductions that panel templates use (`reduce`), so a template's product is now always drawn reduced. Speasy no longer needs astroquery; pycdfpp moves to 0.20 and pysciqlop-cache to 0.4.
-- jupyqt 0.8.1 at least:
-  - A cell shows what it prints while it runs, and a plot shows without `plt.show()`.
-  - JupyterLab opens web links in your browser. Its copy buttons, printing and full screen work, and renaming a notebook onto another file asks first.
-  - In the agent chat, the text and pictures of a run come in the order the cell made them.
-- SciQLopPlots 0.54.1:
-  - Contour lines on spectrograms and 2D histograms go through the data, as in matplotlib. They followed the edges of the coloured cells, up to half a cell away. Each line has one label, and moving around a map with labelled contours is about 3 times faster.
-  - A spectrogram on a logarithmic x axis draws its columns where they belong.
-  - Lines and scatters whose x is not sorted show all their points, and no longer lose some when you zoom in.
-  - Dragging a span starts after 3 pixels and catches up with the mouse; the crosshair follows it during the drag.
-  - An image drawn on a plot takes the width and height it is given.
-  - A plot added to a panel gets a fair share of the height, and a parametric curve given only a name shows it in the legend.
-- SciQLopPlots 0.54.0. The product search shows only what matches: with smart search on, products listed before its answer came stayed in the list, matching or not.
-- SciQLopPlots 0.53.1, with PySide6 6.12.0 and PySide6-QtAds 5.1.1.1 (the build for PySide6 6.12). SciQLopPlots 0.53 reviewed its whole Python API: wrong arguments now raise an error where they used to be ignored, and several names were renamed (the old ones still work, with a warning). 0.53.1 fixes span clicks and drags, and says which time is under a pixel of a plot.
-- PySide6 6.12.0 destroys twice the widgets of a row that was filled before being added to a window's layout ([PYSIDE-3479](https://bugreports.qt.io/browse/PYSIDE-3479), fixed in 6.12.1). SciQLop corrects this at start, for its own code and for plugins, on 6.12.0 only.
-- agent-client-protocol 1.x works: the agent panel builds its messages without the helpers that 1.0 removed. Any release from 0.12 to 1.x is accepted.
-- SciQLopPlots 0.52.0:
-  - A curve plotted without labels can be styled right after `plot()` (line style, colour, width, markers). Before, the style was silently lost until the data came back.
-  - A projection plot in a panel that syncs its time axis no longer crashes SciQLop.
-  - Scene plots keep their fixed ±extent when the first data arrives, and the rescale shortcut works on them again.
-  - A PDF export fills the panel background, like PNG. Time labels no longer run together on narrow plots.
-  - While dragging a product over a panel, the handle between two plots no longer accepts a drop that would be lost.
-- SciQLopPlots 0.51.3:
-  - Showing a new message on a plot overlay that is already on screen now redraws it with the new text and level. It used to keep the old one until cleared.
-  - Lines of large, gap-free data (for example MMS FGM survey) no longer break into dashes at some zoom levels.
-  - The colour bar spans the data area only. It used to run past the x axis and cover the last time label.
-  - A plot made before its time range was set fits its data. A stale fetch for the panel's previous range used to take the plot's one-time fit, leaving the axis at 0..5.
-  - Axis and colour-bar labels too long for their plot are shortened in the middle, instead of being cut at both ends.
-  - A sub-panel follows its parent panel's time range, and plots side by side all keep their time labels.
-  - Reference curves on projection plots show their name, and the linked time marker appears once their data has arrived.
-  - `dsp.spectrogram(..., overlap=0)` now means no overlap. Leaving `overlap` out still gives half a window.
-  - Saving a plot that is on screen keeps its lines and fills.
-  - The default grid is dotted on screen too, as it already was in exports.
-  - Spans are no longer framed in black in exports, dashed span borders are dashed on screen, and a span on a lower layer stays under the data.
-  - Escape cancels a zoom or selection rectangle.
-  - Changing a colormap keeps a colour range set by hand.
-- SciQLopPlots 0.50.1. `TimeRange(start, stop)` accepts `np.datetime64` of any unit. Before, units coarser than nanoseconds raised `TypeError`, and nanoseconds were read as seconds, which put the range billions of years away (#150). Moving the mouse over a plot no longer aborts SciQLop when a text item sits far outside the view, for example at a time with no data (#151).
+- `panel.plot_scene("Earth environment")`, or Scenes in the products tree, draws the planet with its magnetopause and bow shock. Earth, Mars and Mercury are built in.
+- Drop a spacecraft position on a scene to add its orbit, or a boundary model to change the boundary. `add_trajectory` and `set_boundary` do the same from Python.
+- Shue 1998 and Jelínek 2012 can follow the measured solar wind (OMNI). The band then shows how far the boundary moved.
+- The frame (GSE, GSM, SM…) can be changed at any time in Properties or with `set_frame`.
 
 ### Virtual products
 
-- `out_of_process=4` lets a plugin's process answer up to four requests at once, so slow downloads no longer queue one behind the other. `out_of_process=True` still answers one at a time. The callback must be safe to run in several threads. Older versions of SciQLop read the number as `True`.
-- When the window stops responding for more than 3 seconds, SciQLop now writes what it was doing to a file in its `diagnostics` folder. The setting (Settings › Application › Profiling) was on by default but only worked in debug mode.
-- The first plot of an out-of-process virtual product no longer blocks the window while its process starts (up to 15 seconds before, on a busy computer). If that process stops, its plots now say so instead of showing as busy for ever, and a line has its name in the legend before its first data. Starting one such process no longer removes the results that another one is handing over.
-- Open plots follow their virtual product. Defining it again, with `create_virtual_product` or by re-running a `%%vp` cell, updates them at once, with its new labels and inputs; the inputs' values are kept. Before, they kept running the old function unless a `%%vp` cell changed nothing but the function's body. When the new version is drawn another way, or the product is removed, the plot says so and keeps its data, instead of showing "Internal C++ object already deleted". Products that run in another process still need to be plotted again.
-- Changing an input declared with `Depends(...)` and re-running the `%%vp` cell now uses the new input. The product silently kept the old one until SciQLop restarted. The same went for the type of `start` and `stop`.
-- The test call of a `%%vp` cell (`--debug`, or no return annotation) passes `start` and `stop` in the type the function asks for, as plots do. A function written for `datetime` or `np.datetime64` got plain numbers there, and failed only in the cell.
-- A virtual product that returns a calculation on Speasy variables shows the label it declares on its axis. Before, it showed the calculation (`divide(multiply(norm(imf…`) with the unit of its first input, e.g. nT for a speed.
-- An out-of-process virtual product no longer waits on the network for its first data. The worker loaded Speasy to check the result's type, and loading Speasy pings each data server; with one down, the first request hung for up to 30 seconds.
-- A product that fails to load now says why on its plot. Before, the error only went to the log, and the plot just stayed empty. This covers virtual products and data products alike, for example an archive that can't be reached.
-- Several virtual-product mistakes used to give an empty plot with no message. They are now errors shown on the plot:
-  - returning something other than a tuple, a `SpeasyVariable` or `None`, such as a DataFrame or a bare array;
-  - returning data entirely outside the requested time range, usually because the times are not seconds since 1970 (milliseconds, for example);
-  - returning `Colored(...)` without `colored=True`, or the reverse.
-- A virtual product may return a list instead of a tuple.
-- Out-of-process virtual products (`out_of_process=True`) now report the same mistakes on their plot. Before, their errors and colour mismatches only went to the log, and data outside the requested range drew nothing without a word.
-- `debug=True` now checks each result against the declared product type and labels. A vector with 2 columns instead of 3, or a misshaped spectrogram, is now reported. Its errors show on the plot instead of only in the log. It also no longer breaks on callbacks that take `datetime` arguments.
-- In a `%%vp --debug` cell, a number knob without both a `min` and a `max` is now a number box. Before, it was a slider from -10¹⁸ to 10¹⁸, so any drag jumped to an absurd value.
+- Defining a virtual product again updates the plots that show it. Before, they kept running the old function.
+- Mistakes show on the plot, in words: wrong type, wrong number of columns, data outside the time range. `debug=True` checks each result.
+- A `%%vp` product is named after its `--path`. Two cells with the same function name no longer replace each other.
+- Changing an input declared with `Depends(...)` takes effect at once.
+- `out_of_process=4` answers up to four requests at a time. An out-of-process product no longer blocks the window while it starts.
+- A product computed from Speasy variables shows the label it declares, not the calculation.
 
-### Plugins
+### Notebooks and JupyterLab
 
-- New plugin contract: a plugin defines `activate(ctx)` and adds what it provides through extension points with `ctx.contribute(...)`. `load(main_window)` still works.
-- `plugin.json` can list `dependencies` and `optional_dependencies` on other plugins, with version ranges. Plugins load in dependency order, and the plugin list shows why one did not load.
-- Plugins can add data providers, product and plot kinds, drop rules, panel kinds and panel extensions, commands, menu entries, shortcuts, export formats, Properties panel sections, magics, settings pages, docks, workspace sections, agent backends, tools and skills, quickstart shortcuts, guided tours, smart-search domains, catalog providers, panel template file formats, time-range presets and themes.
-- A plugin whose `activate` fails is removed with everything it added; the other plugins keep running. Disabling a plugin takes effect at the next restart.
-- **Provisional:** `activate(ctx)`, the extension points and their contribution classes may still change in the next minor release. Plugins using them should pin SciQLop below the next minor version. Kind ids saved in templates and workspaces stay stable.
-- The time-range bar offers "1M" (30 days), and the command palette's "Set time range" offers every duration the bar has.
-- "Set time range" in the command palette takes any typed duration: a number and a unit (m, h, d, w, M for 30 days, y), such as "2d", "90m" or "1w". Text it cannot read leaves the range unchanged and says so in the status bar. Before, anything other than 1h, 1d, 1w and 1M silently became one day.
-- `%install` now loads a new plugin right away, like the plugin store does. Before, you had to restart SciQLop. Only an upgrade of a plugin that is already loaded still asks for a restart. `install_packages()` and the agents' install tool behave the same way.
-- `%install gh:owner/repo@tag` installs a package straight from GitHub. A GitHub URL works too. The package name is taken from the repo name.
-- `%install name @ git+https://...` works without quotes. Before, the spaces split it into three separate arguments.
-- `%restart` restarts SciQLop into the same workspace, like the Restart button in the settings. `%install` now points at it when an upgraded package needs a restart.
-- A workspace's dependency list kept every version of a wheel ever added (sciqlop_cocat 0.1.0 … 0.7.0 at once), and asked uv to install them all. Adding a newer wheel, by path or URL, now replaces the older one, as `%install` already did. Wheel URLs and bare git URLs are also told apart by their package, not counted as one package named "https" or "git".
-- Plugins can declare command-line tools in `plugin.json` (`"tools"`). SciQLop installs each one with uv, in its own environment inside the workspace's `.tools` folder, when it is first needed, so a tool whose dependencies clash with SciQLop's (Mistral Vibe) still runs. An agent backend whose tool is missing offers to install it, and to update it when its plugin needs a newer version. Tools can be Python packages (installed with uv) or npm packages (with npm, for Node.js CLIs like opencode). "Remove unused workspace tools" in the command palette removes those no plugin uses anymore. Exported workspaces leave `.tools` out.
+- A cell shows what it prints while it runs, and a plot shows without `plt.show()`.
+- Images, PDFs and SVGs open in the JupyterLab pane. Web links open in your browser.
+- Notebooks start on SciQLop's kernel without asking. Renaming one onto another file asks first.
+- `%restart` restarts SciQLop. `%install` loads a new plugin right away and takes `gh:owner/repo@tag`.
 
-### Catalogs
+### Scripts without a window
 
-- Closing SciQLop after working with big catalogs no longer takes minutes or hours. SciQLop followed each event with its own small callback, and PySide re-reads all of them each time one event is destroyed: 40 000 events took 16 s to destroy, and four times longer each time the count doubled. One shared callback does the same work; 40 000 events now take 0.03 s.
-- The event table's time columns are titled "Start (UTC)" and "Stop (UTC)" and show milliseconds when an event has some, so two burst events in the same second can be told apart. An unlabelled event's menu title ends with "UTC".
-- "Zoom to event" on an event with no duration shows one hour on each side, like Jump mode. It used to set an empty range.
-- The event menu's "Show in catalog browser" is now "Show in Catalogs", the name of the pane.
-- An event's attributes are edited from the panel only in Edit mode, like moving or deleting it. In View and Jump mode the menu entry reads "Show attributes…" and the window only shows them.
-- Right-click a catalog event on a plot: the panel menu starts with that event. Edit attributes… opens a small editor next to the plot, which edits like the catalog browser's event table (read-only where the table is); Show in catalog browser, Zoom to event, Copy start and stop (UTC, two spreadsheet cells), and Delete (in edit mode, when the catalog allows it). Plugins' event menu entries show there too. With the current plotting library this needs the crosshair on (the default), to know which event is under the mouse.
-- Catalog providers can give a tooltip on every row of the catalog tree (`node_tooltip(node_type, path=None, catalog=None)`), not only on their own row, and on their context-menu actions (`ProviderAction(..., tooltip=...)`).
-- A provider's `status_changed` now repaints its project and folder rows too, so badges and "(read-only)" labels update right away.
-- A provider can say its permissions changed (`capabilities_changed.emit(catalog)`, or `None` for all of its catalogs): open event tables, plot overlays and the tree follow without closing anything or losing the selection.
-- A provider can send information that is not an error (`notice.emit("...")`); it shows in the status bar but isn't reported as a failure.
-- Quitting SciQLop while a catalog operation was still running (opening the catalog database at startup, a save) made it crash on exit. It now waits for that operation to finish.
-- A local catalog operation that failed in the background was never reported, and it blocked catalog refreshes until restart. It only showed up later, as a "Timeout loading events" message. The failure now shows right away, and the catalogs keep refreshing.
+- `sciqlop --batch script.py [args...]` runs a Python script inside SciQLop and exits with its exit code. It needs no display, so it works in a container or a cron job.
+- `panel.settle(timeout=None)` waits until a panel is ready to export.
+- `sciqlop --no-webengine` starts without the embedded browser. The welcome page, the Plugin Store and the chat need it.
 
-### Virtual products
+### Look and help
 
-- `%%vp --path` now names the product. Before, a product was tracked by its function name. A second cell with the same function name silently replaced the first product's code, whatever `--path` said. This happened most often with two notebooks sharing one kernel.
-- A new virtual product appeared in the product tree before it was fully set up. Code reacting to the new entry could find it without its function or its column names. It now appears only once it is ready.
+- All eight themes are cleaner and easier to read, in particular selected rows, muted text on dark themes, and date fields.
+- Help › Guides: sixteen short animations, each showing one thing to do. An empty panel offers them with "Show me how".
+- The guided tour goes from a first plot to a first event. SciQLop asks before starting it.
+- The tutorials are rewritten in plainer words, with four new ones: styling plots, interval timelines, orbits and scenes, scripts and long jobs.
+- New File menu: New plot panel (Ctrl+N), Switch workspace… and Quit (Ctrl+Q).
+- Error messages say what failed and what to try. The technical message is in the Logs pane.
+- A settings file with a bad value keeps its other values. Before, everything went back to the defaults.
 
-### Agents
+### Workspaces and updates
 
-- Several conversations can work at once. Opening another session, starting a new one, or switching to another agent no longer interrupts an answer in progress. That conversation finishes in the background, marked ⏳ in the session list, and clicking it shows it again. Before, opening another session while an answer streamed hid the answer and could send your next message to the wrong session. An approval or a question from a conversation you are not looking at says which agent asks and that it is in the background. On an agent without a session list (Albert, Copilot), an answer moved off screen could never be shown again, so New session in the middle of one asks to stop it first.
-- With no assistant installed, the Agents panel says so in plain words and offers "Open the Plugin Store". It showed a red error.
-- An assistant that fails to start can be retried with a "Try again" button, and one that needs a tool keeps an "Install…" button after you decline the offer. The message no longer starts with the error's class name.
-- The permission modes are "Read-only", "Ask before changes" and "Auto-approve" (they were "No writes", "Confirm writes" and "Yolo"). The approval question says what the assistant wants to do and shows code as code.
-- An agent plugin that failed to start, for example Albert without an API key, made every agent plugin loaded after it fail too. Now the chat panel shows the error, and you can pick another agent from the list.
-- In the chat, `$...$` inside an indented code block was rendered as math. It now stays code, like in fenced code blocks.
-- While an answer streamed in, the chat rebuilt its thinking parts on every update, even when they hadn't changed. It now rebuilds only the parts that changed.
-- Every SciQLop start added an empty "New session" to the session list of ACP agents such as opencode. SciQLop opens a throwaway session to read the model list, and it opened it in the workspace. Agents that can delete sessions (opencode 2) now get that session deleted right away; it opens in the workspace, so the model list includes providers from the workspace's agent config. Agents that can't (opencode 1) get it opened in a separate folder, which keeps it out of the list.
-- "Delete session…" now works for ACP agents that can delete sessions, such as opencode 2.
-- Typing `/` in the chat now completes opencode's commands and skills, as it does for Claude. They used to never appear: opencode only announces them once a session exists, and the chat asked only when it opened. The list comes from the session SciQLop opens at startup to read the models, and it is refreshed after every answer.
+- A new SciQLop release no longer always means a new installer: the welcome page offers "Update this workspace" when your installer can run it. This works from this version's installers on.
+- Settings › Workspaces › "SciQLop version" chooses what to follow: the latest release, release candidates, or your installer's version.
+- A workspace that cannot be prepared says why, and what to do.
+- Deleting a workspace says what is lost: its notebooks and files too.
+- Plugin Store: installs and updates asked for while another one runs wait their turn.
+
+### macOS
+
+- A file copied in Finder can be pasted into the chat.
+
+### For plugin authors
+
+- New contract: a plugin defines `activate(ctx)` and adds what it provides with `ctx.contribute(...)`: data providers, product and plot kinds, panels, commands, menus, shortcuts, export formats, settings pages, agent tools, guides, themes and more. `load(main_window)` still works.
+- **Provisional**: `activate(ctx)` and the extension points may change in the next minor release. Pin SciQLop below it. Kind ids saved in templates and workspaces stay stable.
+- `plugin.json` can list `dependencies` on other plugins, and command-line `tools` that SciQLop installs in their own environment.
+- A plugin that fails to activate is removed with all it added, and the others keep running.
+- Catalog providers can give tooltips, badges on event rows, their own "New" entries, and notices. `capabilities_changed` tells open tables and plots that permissions changed.
+- Gone: `speasy_provider.explore_nodes`, `make_product` and `get_components`. The products tree follows Speasy's inventory by itself.
+- SciQLopPlots raises an error for wrong arguments that it used to ignore. Renamed functions still work under their old names, with a warning.
 
 ### Dependencies
 
-- SciQLopPlots 0.49.0 (from 0.47.1), with Qt and PySide6 6.11.2 and PySide6-QtAds 5.1.1. A line plotted from one column can now be coloured by a third variable and shows a colour scale, like multi-column lines (SciQLopPlots#113). Plots of plain arrays, colour maps and waterfalls now fit their data when first shown. N-D projection plots can be saved as PNG, JPG, BMP or PDF.
+- PySide6 6.12.0, SciQLopPlots 0.54.1, jupyqt 0.8.1, cocat-rs 0.13.33, agent-client-protocol 0.12 to 1.x, uv 0.11 to 0.14.
+- For now SciQLop's main requires Speasy's main, until Speasy 1.12 is released. A workspace that follows SciQLop's main needs git on the computer meanwhile.
 
 ## v0.14.2 — 2026-12-22
 

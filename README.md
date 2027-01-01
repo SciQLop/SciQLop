@@ -26,10 +26,12 @@ Using SciQLop will let you:
 - explore multivariate time series effortlessly, with lightning-fast and transparent downloads as you scroll, zoom in,
   and zoom out,
 - visualize custom products with simple Python code executed on-the-fly,
+- see orbits in space with the magnetopause and the bow shock of Earth, Mars or Mercury,
 - easily label time intervals and make or edit catalogs of events graphically and rapidly,
 - collaborate on catalog editing in real time with other users,
 - analyze your data in Jupyter notebooks side by side with interactive plots,
-- extend SciQLop with community plugins from the built-in App Store,
+- make plots from a script, without a window,
+- extend SciQLop with community plugins from the built-in Plugin Store,
 - get help from an AI assistant that can plot products, fetch data, and inspect your workspace.
 
 <p align="center">
@@ -44,7 +46,7 @@ SciQLop aims at being this tool! A simple lightweight yet powerful graphical int
 brought by the Jupyter notebook integration, that focuses on providing users with the easiest possible way to explore,
 label and analyze huge amounts of data.
 SciQLop is also the right tool for teaching space physics and in-situ spacecraft data handling to students
-effortlessly — a built-in guided tour walks new users through their first plot.
+effortlessly — a built-in guided tour takes new users from their first plot to their first event.
 
 # Try It Now
 
@@ -86,6 +88,7 @@ Dedicated IPython magics make common operations one-liners:
 - `%install <packages>` — install packages into the workspace venv
 - `%workspace` — inspect and manage the current workspace
 - `%job` — submit, inspect, and cancel background jobs
+- `%restart` — restart SciQLop in the same workspace
 
 <p align="center">
 <img src="pictures/sciqlop_jupyterlab_plot_side_by_side.png" alt="SciQLop Jupyter integration" width="80%"/>
@@ -99,9 +102,11 @@ SciQLop provides a powerful catalog system for labeling and browsing events in y
   (public catalogues, AMDA, plugin lists), whichever provider they come from
 - **Visual overlays**: catalogs are displayed as color-coded vertical spans on your plots
 - **Color mapping**: color events by any metadata column (categorical or continuous with matplotlib colormaps)
-- **Graphical editing**: Shift+drag to create new events, drag span edges to resize, click to jump to an event
+- **Graphical editing**: in Edit mode, Shift+click where an event starts and click where it stops, then drag its edges
+  to resize it; in Jump mode, pick an event to go to it
+- **Smart catalogs**: save a search such as `tag:shock confidence:>=0.7` and the catalog fills itself
 - **Full API from notebooks**: `catalogs.list()`, `catalogs.get()`, `catalogs.create()`, `catalogs.save()`,
-  `catalogs.add_events()`, `catalogs.remove_events()` and `catalogs.remove()`
+  `catalogs.add_events()`, `catalogs.remove_events()`, `catalogs.filter()`, `catalogs.create_smart()` and more
 
 <p align="center">
 <img src="pictures/sciqlop_catalogs.png" alt="SciQLop catalogs" width="80%"/>
@@ -118,13 +123,14 @@ Catalogs from older SciQLop versions (tscat, "My Catalogs") are imported at the 
 
 ## AI Assistant
 
-SciQLop ships an agent chat dock with pluggable AI backends — Claude Code, GitHub Copilot, OpenCode, and
-Albert — installable from the App Store. The assistant has access to dedicated tools: it can plot products,
+SciQLop ships an agent chat dock with pluggable AI backends — Claude Code, Mistral Vibe, GitHub Copilot, OpenCode,
+Kimi and Albert — installable from the Plugin Store. The assistant has access to dedicated tools: it can plot products,
 fetch and describe data, run notebook cells, and inspect your workspace, all under your control.
 
 - Name things with `@` (products, catalogs, files), `#` (what is on screen) and `/` (commands), or drag them into the chat.
 - It asks before it changes anything, and what it did to your plots can be undone.
 - The times and products it mentions are links to your plots, and its Python code runs where you read it.
+- Several conversations can work at once, each in its tab, with the same agent or with different ones.
 
 ## Command Palette
 
@@ -145,14 +151,14 @@ by `.sciqlop` TOML manifests and managed from the welcome page.
 <img src="pictures/sciqlop_welcome.png" alt="SciQLop welcome page" width="80%"/>
 </p>
 
-## App Store
+## Plugin Store
 
-Browse and install community plugins directly from within SciQLop. The built-in App Store fetches a
+Browse and install community plugins directly from within SciQLop. The built-in Plugin Store fetches a
 [live registry](https://github.com/SciQLop/sciqlop-appstore), shows descriptions, tags, and GitHub stars, and
-handles installation and updates via uv. Plugins are hot-loaded into the running application without restart.
+handles installation and updates via uv. A new plugin is loaded into the running application; an update needs a restart.
 
 <p align="center">
-<img src="pictures/sciqlop_appstore.png" alt="SciQLop AppStore" width="80%"/>
+<img src="pictures/sciqlop_appstore.png" alt="SciQLop Plugin Store" width="80%"/>
 </p>
 
 ## Virtual Products
@@ -178,6 +184,28 @@ ace_b_magnitude_virtual_prod = create_virtual_product(
 )
 ```
 
+## Planetary Scenes
+
+`panel.plot_scene("Earth environment")` draws a planet with its magnetopause and bow shock. Drop a spacecraft position
+on it to add its orbit. Earth, Mars and Mercury are built in, and the boundaries of Earth can follow the measured solar
+wind.
+
+## Scripts Without a Window
+
+`sciqlop --batch script.py` runs a Python script inside SciQLop without a window, for example to save quicklooks from a
+container or a cron job:
+
+```python
+from SciQLop.user_api import TimeRange
+from SciQLop.user_api.plot import create_plot_panel
+
+panel = create_plot_panel()
+panel.time_range = TimeRange("2015-10-16T13:00", "2015-10-16T13:10")
+panel.plot("speasy/cda/MMS/MMS1/FGM/MMS1_FGM_SRVY_L2/mms1_fgm_b_gse_srvy_l2")
+panel.settle()
+panel.save("quicklook.png")
+```
+
 ## Panel Templates
 
 Save and restore complete plot layouts (time range, products, axis settings, markers) as templates.
@@ -185,7 +213,7 @@ Templates are stored as YAML files and can be shared, imported, or instantiated 
 
 ## Theming
 
-SciQLop ships with four built-in palettes (light, dark, neutral, space) that can be switched at runtime from the
+SciQLop ships with eight built-in themes, light and dark, that can be switched at runtime from the
 settings panel. Icons automatically adapt to the current background color.
 
 <p align="center">
@@ -199,13 +227,14 @@ any notebook renders directly into SciQLop panels.
 
 # Learn SciQLop
 
-- **Guided tour**: on first use, SciQLop walks you through creating your first plot.
-- **Tutorials**: step-by-step tutorials (basic plotting, catalogs, virtual products, plot templates, Python user API)
+- **Guided tour**: on first use, SciQLop offers to take you from your first plot to your first event.
+- **Guides**: short animations, each showing one thing to do, under Help › Guides.
+- **Tutorials**: step-by-step tutorials (plotting, catalogs, virtual products, templates, scenes, scripts)
   are available on the [SciQLop website](https://sciqlop.github.io/tutorials/).
 - **Bundled examples**: a growing list of Jupyter notebooks demonstrating common tasks, browsable from the welcome
   page and installed into your workspace on first use — see the [examples](SciQLop/examples) folder.
-- **Workshlop**: our annual hands-on training workshop — see the
-  [Workshlop 2026 page](https://sciqlop.github.io/workshlops/Workshlop-2026) (3rd edition, Sept 15–17, Paris).
+- **Workshlop**: our annual hands-on training workshop — see the page of the
+  [2026 edition](https://sciqlop.github.io/workshlops/Workshlop-2026).
 
 # How to Install SciQLop
 
