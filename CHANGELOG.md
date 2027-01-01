@@ -162,6 +162,7 @@ Fixed:
 ### Look and help
 
 - All eight themes are cleaner and easier to read, in particular selected rows, muted text on dark themes, and date fields.
+- Changing the theme takes a fraction of a second, instead of several.
 - Help › Guides: sixteen short animations, each showing one thing to do. An empty panel offers them with "Show me how".
 - The guided tour goes from a first plot to a first event. SciQLop asks before starting it.
 - The tutorials are rewritten in plainer words, with four new ones: styling plots, interval timelines, orbits and scenes, scripts and long jobs.

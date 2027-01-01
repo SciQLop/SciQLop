@@ -510,6 +510,9 @@ class SciQLopMainWindow(QtWidgets.QMainWindow):
         from SciQLop.components.products.sidebar_smart_search import setup_sidebar_smart_search
         setup_sidebar_smart_search(self.productTree)
 
+        from SciQLop.components.products.search_list import measure_one_row_for_all
+        measure_one_row_for_all(self.productTree)
+
         self.catalogs_browser = CatalogBrowser(self)
         self.catalogs_browser.setWindowIcon(theme_icon("catalogue"))
         self.add_side_pan(self.catalogs_browser)
