@@ -143,6 +143,7 @@ Fixed:
 - Mistakes show on the plot, in words: wrong type, wrong number of columns, data outside the time range. `debug=True` checks each result.
 - A `%%vp` product is named after its `--path`. Two cells with the same function name no longer replace each other.
 - Changing an input declared with `Depends(...)` takes effect at once.
+- A `%%vp` cell no longer prints a block of internal details under it.
 - `out_of_process=4` answers up to four requests at a time. An out-of-process product no longer blocks the window while it starts.
 - A product computed from Speasy variables shows the label it declares, not the calculation.
 

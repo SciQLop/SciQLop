@@ -378,3 +378,18 @@ def ns_test(start: float, stop: float) -> Scalar:
     # Verify the function actually used MY_CONST (42 points)
     data = entry.wrapper(0.0, 1.0)
     assert len(data[0]) == 42
+
+
+@pytest.mark.parametrize("options", ["", " --debug --start 0 --stop 10"])
+def test_a_vp_cell_shows_no_internal_values(qtbot, qapp, main_window, options):
+    """The cell's result was the function, the parsed options and the type description:
+    a dozen lines of internals under every %%vp cell."""
+    from IPython.core.interactiveshell import InteractiveShell
+    from SciQLop.user_api.virtual_products.magic import vp_magic
+
+    shell = InteractiveShell()
+    shell.register_magic_function(vp_magic, magic_kind="cell", magic_name="vp")
+    result = shell.run_cell(f"%%vp{options}\n{VP_CELL_SCALAR.lstrip()}")
+
+    assert result.success
+    assert result.result is None

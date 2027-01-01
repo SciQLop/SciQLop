@@ -335,8 +335,6 @@ def vp_magic(line: str, cell: str, local_ns=None):
         except Exception:
             _get_log().warning("ipywidgets binding failed", exc_info=True)
 
-    return func, args, type_info
-
 
 def _vp_magic_impl(line: str, cell: str, local_ns=None, **kwargs):
     """Backward-compatible entry point used by integration tests."""

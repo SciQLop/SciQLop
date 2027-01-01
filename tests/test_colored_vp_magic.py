@@ -34,7 +34,7 @@ def test_same_declaration_is_hot_swapped():
 
 
 def test_vp_magic_registers_a_colored_vp_from_a_string_annotation(qtbot, qapp, main_window):
-    from SciQLop.user_api.virtual_products.magic import vp_magic
+    from SciQLop.user_api.virtual_products.magic import vp_magic, _registry
     from SciQLop.components.plotting.backend.data_provider import providers
     cell = (
         "from __future__ import annotations\n"
@@ -43,17 +43,19 @@ def test_vp_magic_registers_a_colored_vp_from_a_string_annotation(qtbot, qapp, m
         "    t = np.linspace(start, stop, 8)\n"
         "    return Colored((t, np.zeros((8, 3))), color=t)\n"
     )
-    _func, _args, info = vp_magic("--start 0 --stop 10", cell, local_ns={})
-    assert info.colored is True and info.labels == ["X", "Y", "Z"]
+    user_ns = {}
+    vp_magic("--start 0 --stop 10", cell, local_ns=user_ns)
+    entry = _registry.get("colored_vp")
+    assert entry.colored is True and entry.labels == ["X", "Y", "Z"]
     provider = next(p for p in providers.values()
-                    if getattr(getattr(p, "_callback", None), "callback", None) is _func)
+                    if getattr(getattr(p, "_callback", None), "callback", None) is user_ns["colored_vp"])
     assert provider.color_axis(None) is not None
 
 
 def test_vp_magic_reads_a_plain_string_annotation(qtbot, qapp, main_window):
     """Under `from __future__ import annotations` the annotation is a string; it
     used to be ignored, so the type was guessed from the data and labels were lost."""
-    from SciQLop.user_api.virtual_products.magic import vp_magic
+    from SciQLop.user_api.virtual_products.magic import vp_magic, _registry
     cell = (
         "from __future__ import annotations\n"
         "def plain_str_vp(start: float, stop: float) -> Vector['Bx', 'By', 'Bz']:\n"
@@ -61,5 +63,5 @@ def test_vp_magic_reads_a_plain_string_annotation(qtbot, qapp, main_window):
         "    t = np.linspace(start, stop, 8)\n"
         "    return t, np.zeros((8, 3))\n"
     )
-    _func, _args, info = vp_magic("--start 0 --stop 10", cell, local_ns={})
-    assert info.labels == ["Bx", "By", "Bz"]
+    vp_magic("--start 0 --stop 10", cell, local_ns={})
+    assert _registry.get("plain_str_vp").labels == ["Bx", "By", "Bz"]
